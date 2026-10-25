@@ -11,6 +11,7 @@ import (
 	"github.com/xtls/xray-core/common/protocol/bittorrent"
 	"github.com/xtls/xray-core/common/protocol/http"
 	"github.com/xtls/xray-core/common/protocol/quic"
+	"github.com/xtls/xray-core/common/protocol/stun"
 	"github.com/xtls/xray-core/common/protocol/tls"
 )
 
@@ -42,6 +43,7 @@ func NewSniffer(fakeDNS dns.FakeDNSEngine) *Sniffer {
 			{func(c context.Context, b []byte) (SniffResult, error) { return bittorrent.SniffBittorrent(b) }, false, net.Network_TCP},
 			{func(c context.Context, b []byte) (SniffResult, error) { return quic.SniffQUIC(b) }, false, net.Network_UDP},
 			{func(c context.Context, b []byte) (SniffResult, error) { return bittorrent.SniffUTP(b) }, false, net.Network_UDP},
+			{func(c context.Context, b []byte) (SniffResult, error) { return stun.SniffSTUN(b) }, false, net.Network_UDP},
 		},
 	}
 	if fakeDNS != nil {
