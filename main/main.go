@@ -12,7 +12,7 @@ func main() {
 	os.Args = getArgsV4Compatible()
 
 	base.RootCommand.Long = "Xray is a platform for building proxies."
-	base.RootCommand.Commands = append(base.RootCommand.Commands, cmdRun, cmdVersion)
+	base.RootCommand.Commands = append(base.RootCommand.Commands, cmdRun, cmdLookup, cmdVersion)
 	base.RootCommand.Commands = append(base.RootCommand.Commands, all.Commands...)
 	base.Execute()
 }
