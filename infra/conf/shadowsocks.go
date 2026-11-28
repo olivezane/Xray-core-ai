@@ -166,9 +166,6 @@ func buildShadowsocks2022(v *ShadowsocksServerConfig) (any, error) {
 	return config, nil
 }
 
-// ShadowsocksServerTarget is one server of a shadowsocks outbound.
-type ShadowsocksServerTarget = coreconfig.ShadowsocksTarget
-
 // ShadowsocksClientConfig is the settings of a shadowsocks outbound.
 type ShadowsocksClientConfig struct {
 	coreconfig.ShadowsocksClient
@@ -177,56 +174,39 @@ type ShadowsocksClientConfig struct {
 func (v *ShadowsocksClientConfig) Build() (any, error) {
 	errors.PrintNonRemovalDeprecatedFeatureWarning("Shadowsocks (with no Forward Secrecy, etc.)", "VLESS Encryption")
 
-	if v.Address != nil {
-		v.Servers = []*ShadowsocksServerTarget{
-			{
-				Address:  v.Address,
-				Port:     v.Port,
-				Level:    v.Level,
-				Email:    v.Email,
-				Cipher:   v.Cipher,
-				Password: v.Password,
-			},
-		}
-	}
-	if len(v.Servers) != 1 {
-		return nil, errors.New(`Shadowsocks settings: "servers" should have one and only one member. Multiple endpoints in "servers" should use multiple Shadowsocks outbounds and routing balancer instead`)
-	}
-
-	server := v.Servers[0]
-	if server.Address == nil {
+	if v.Address == nil {
 		return nil, errors.New("Shadowsocks server address is not set.")
 	}
-	if server.Port == 0 {
+	if v.Port == 0 {
 		return nil, errors.New("Invalid Shadowsocks port.")
 	}
-	if server.Password == "" {
+	if v.Password == "" {
 		return nil, errors.New("Shadowsocks password is not specified.")
 	}
 
-	if _, err := shadowsocks_2022.GetCipherMethod(server.Cipher); err == nil {
+	if _, err := shadowsocks_2022.GetCipherMethod(v.Cipher); err == nil {
 		config := new(shadowsocks_2022.ClientConfig)
-		config.Address = BuildAddress(server.Address)
-		config.Port = uint32(server.Port)
-		config.Method = server.Cipher
-		config.Key = server.Password
+		config.Address = BuildAddress(v.Address)
+		config.Port = uint32(v.Port)
+		config.Method = v.Cipher
+		config.Key = v.Password
 		return config, nil
 	}
+
 	config := new(shadowsocks.ClientConfig)
-	account := &shadowsocks.Account{
-		Password: server.Password,
-	}
-	account.CipherType = cipherFromString(server.Cipher)
-	if account.CipherType == shadowsocks.CipherType_UNKNOWN {
-		return nil, errors.New("unknown cipher method: ", server.Cipher)
+	if cipherFromString(v.Cipher) == shadowsocks.CipherType_UNKNOWN {
+		return nil, errors.New("unknown cipher method: ", v.Cipher)
 	}
 	ss := &protocol.ServerEndpoint{
-		Address: BuildAddress(server.Address),
-		Port:    uint32(server.Port),
+		Address: BuildAddress(v.Address),
+		Port:    uint32(v.Port),
 		User: &protocol.User{
-			Level:   uint32(server.Level),
-			Email:   server.Email,
-			Account: serial.ToTypedMessage(account),
+			Level: uint32(v.Level),
+			Email: v.Email,
+			Account: serial.ToTypedMessage(&shadowsocks.Account{
+				Password:   v.Password,
+				CipherType: cipherFromString(v.Cipher),
+			}),
 		},
 	}
 	config.Server = ss

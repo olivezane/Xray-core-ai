@@ -18,22 +18,14 @@ type SocksServer struct {
 	UserLevel  uint32          `json:"userLevel"`
 }
 
-// SocksRemote is one endpoint of a socks outbound.
-type SocksRemote struct {
-	Address *Address          `json:"address"`
-	Port    uint16            `json:"port"`
-	Users   []json.RawMessage `json:"users"`
-}
-
 // SocksClient is the settings of a socks outbound.
 type SocksClient struct {
-	Address  *Address       `json:"address"`
-	Port     uint16         `json:"port"`
-	Level    uint32         `json:"level"`
-	Email    string         `json:"email"`
-	Username string         `json:"user"`
-	Password string         `json:"pass"`
-	Servers  []*SocksRemote `json:"servers"`
+	Address  *Address `json:"address"`
+	Port     uint16   `json:"port"`
+	Level    uint32   `json:"level"`
+	Email    string   `json:"email"`
+	Username string   `json:"user"`
+	Password string   `json:"pass"`
 }
 
 // HTTPAccount is one user of an HTTP inbound.
@@ -50,13 +42,6 @@ type HTTPServer struct {
 	UserLevel   uint32         `json:"userLevel"`
 }
 
-// HTTPRemote is one endpoint of an HTTP outbound.
-type HTTPRemote struct {
-	Address *Address          `json:"address"`
-	Port    uint16            `json:"port"`
-	Users   []json.RawMessage `json:"users"`
-}
-
 // HTTPClient is the settings of an HTTP outbound.
 type HTTPClient struct {
 	Address  *Address          `json:"address"`
@@ -65,29 +50,16 @@ type HTTPClient struct {
 	Email    string            `json:"email"`
 	Username string            `json:"user"`
 	Password string            `json:"pass"`
-	Servers  []*HTTPRemote     `json:"servers"`
 	Headers  map[string]string `json:"headers"`
 }
 
-// TrojanTarget is one server of a trojan outbound.
-type TrojanTarget struct {
+// TrojanClient is the settings of a trojan outbound.
+type TrojanClient struct {
 	Address  *Address `json:"address"`
 	Port     uint16   `json:"port"`
 	Level    byte     `json:"level"`
 	Email    string   `json:"email"`
 	Password string   `json:"password"`
-	Flow     string   `json:"flow"`
-}
-
-// TrojanClient is the settings of a trojan outbound.
-type TrojanClient struct {
-	Address  *Address        `json:"address"`
-	Port     uint16          `json:"port"`
-	Level    byte            `json:"level"`
-	Email    string          `json:"email"`
-	Password string          `json:"password"`
-	Flow     string          `json:"flow"`
-	Servers  []*TrojanTarget `json:"servers"`
 }
 
 // TrojanFallback is one fallback of a trojan inbound.
@@ -105,7 +77,6 @@ type TrojanUser struct {
 	Password string `json:"password"`
 	Level    byte   `json:"level"`
 	Email    string `json:"email"`
-	Flow     string `json:"flow"`
 }
 
 // TrojanServer is the settings of a trojan inbound.
@@ -148,28 +119,20 @@ type Multiplex struct {
 	XudpProxyUDP443 string `json:"xudpProxyUDP443"`
 }
 
-// VLessVnext is one endpoint of a VLESS outbound.
-type VLessVnext struct {
-	Address *Address          `json:"address"`
-	Port    uint16            `json:"port"`
-	Users   []json.RawMessage `json:"users"`
-}
-
 // VLessOutbound is the settings of a VLESS outbound.
 type VLessOutbound struct {
-	Address    *Address        `json:"address"`
-	Port       uint16          `json:"port"`
-	Level      uint32          `json:"level"`
-	Email      string          `json:"email"`
-	Id         string          `json:"id"`
-	Flow       string          `json:"flow"`
-	Seed       string          `json:"seed"`
-	Encryption string          `json:"encryption"`
-	Multiplex  *Multiplex      `json:"multiplex"`
-	Reverse    *VLessReverse   `json:"reverse"`
-	Testpre    uint32          `json:"testpre"`
-	Testseed   []uint32        `json:"testseed"`
-	Vnext      []*VLessVnext   `json:"vnext"`
+	Address    *Address      `json:"address"`
+	Port       uint16        `json:"port"`
+	Level      uint32        `json:"level"`
+	Email      string        `json:"email"`
+	Id         string        `json:"id"`
+	Flow       string        `json:"flow"`
+	Seed       string        `json:"seed"`
+	Encryption string        `json:"encryption"`
+	Multiplex  *Multiplex    `json:"multiplex"`
+	Reverse    *VLessReverse `json:"reverse"`
+	Testpre    uint32        `json:"testpre"`
+	Testseed   []uint32      `json:"testseed"`
 }
 
 // VMessAccount is one user of a VMess inbound or outbound.
@@ -191,24 +154,16 @@ type VMessInbound struct {
 	Defaults *VMessDefault     `json:"default"`
 }
 
-// VMessOutboundTarget is one endpoint of a VMess outbound.
-type VMessOutboundTarget struct {
-	Address *Address          `json:"address"`
-	Port    uint16            `json:"port"`
-	Users   []json.RawMessage `json:"users"`
-}
-
 // VMessOutbound is the settings of a VMess outbound.
 type VMessOutbound struct {
-	Address     *Address               `json:"address"`
-	Port        uint16                 `json:"port"`
-	Level       uint32                 `json:"level"`
-	Email       string                 `json:"email"`
-	ID          string                 `json:"id"`
-	Security    string                 `json:"security"`
-	Experiments string                 `json:"experiments"`
-	Receivers   []*VMessOutboundTarget `json:"vnext"`
-	Multiplex   *Multiplex             `json:"multiplex"`
+	Address     *Address   `json:"address"`
+	Port        uint16     `json:"port"`
+	Level       uint32     `json:"level"`
+	Email       string     `json:"email"`
+	ID          string     `json:"id"`
+	Security    string     `json:"security"`
+	Experiments string     `json:"experiments"`
+	Multiplex   *Multiplex `json:"multiplex"`
 }
 
 // MasqueClient is the settings of a MASQUE outbound.
@@ -299,25 +254,14 @@ type ShadowsocksServer struct {
 	NetworkList *NetworkList       `json:"network"`
 }
 
-// ShadowsocksTarget is one server of a shadowsocks outbound.
-type ShadowsocksTarget struct {
+// ShadowsocksClient is the settings of a shadowsocks outbound.
+type ShadowsocksClient struct {
 	Address  *Address `json:"address"`
 	Port     uint16   `json:"port"`
 	Level    byte     `json:"level"`
 	Email    string   `json:"email"`
 	Cipher   string   `json:"method"`
 	Password string   `json:"password"`
-}
-
-// ShadowsocksClient is the settings of a shadowsocks outbound.
-type ShadowsocksClient struct {
-	Address  *Address             `json:"address"`
-	Port     uint16               `json:"port"`
-	Level    byte                 `json:"level"`
-	Email    string               `json:"email"`
-	Cipher   string               `json:"method"`
-	Password string               `json:"password"`
-	Servers  []*ShadowsocksTarget `json:"servers"`
 }
 
 // Tun is the settings of a Tun inbound.

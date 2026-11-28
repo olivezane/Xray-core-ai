@@ -1,9 +1,6 @@
 package conf
 
 import (
-	"encoding/json"
-
-	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/serial"
 	coreconfig "github.com/xtls/xray-core/core/config"
@@ -61,9 +58,6 @@ func (v *SocksServerConfig) Build() (any, error) {
 	return config, nil
 }
 
-// SocksRemoteConfig is one endpoint of a socks outbound.
-type SocksRemoteConfig = coreconfig.SocksRemote
-
 // SocksClientConfig is the settings of a socks outbound.
 type SocksClientConfig struct {
 	coreconfig.SocksClient
@@ -71,51 +65,24 @@ type SocksClientConfig struct {
 
 func (v *SocksClientConfig) Build() (any, error) {
 	config := new(socks.ClientConfig)
-	if v.Address != nil {
-		v.Servers = []*SocksRemoteConfig{
-			{
-				Address: v.Address,
-				Port:    v.Port,
-			},
-		}
-		if len(v.Username) > 0 {
-			v.Servers[0].Users = []json.RawMessage{{}}
-		}
-	}
-	if len(v.Servers) != 1 {
-		return nil, errors.New(`SOCKS settings: "servers" should have one and only one member. Multiple endpoints in "servers" should use multiple SOCKS outbounds and routing balancer instead`)
-	}
-	serverConfig := v.Servers[0]
-	if len(serverConfig.Users) > 1 {
-		return nil, errors.New(`SOCKS servers: "users" should have one member at most. Multiple members in "users" should use multiple SOCKS outbounds and routing balancer instead`)
-	}
+
 	server := &protocol.ServerEndpoint{
-		Address: BuildAddress(serverConfig.Address),
-		Port:    uint32(serverConfig.Port),
+		Address: BuildAddress(v.Address),
+		Port:    uint32(v.Port),
 	}
-	if len(serverConfig.Users) == 1 {
-		rawUser := serverConfig.Users[0]
-		user := new(protocol.User)
-		if v.Address != nil {
-			user.Level = v.Level
-			user.Email = v.Email
-		} else {
-			if err := json.Unmarshal(rawUser, user); err != nil {
-				return nil, errors.New("failed to parse Socks user").Base(err)
-			}
+	if len(v.Username) > 0 {
+		account := &SocksAccount{
+			Username: v.Username,
+			Password: v.Password,
 		}
-		account := new(SocksAccount)
-		if v.Address != nil {
-			account.Username = v.Username
-			account.Password = v.Password
-		} else {
-			if err := json.Unmarshal(rawUser, account); err != nil {
-				return nil, errors.New("failed to parse socks account").Base(err)
-			}
+		user := &protocol.User{
+			Level:   v.Level,
+			Email:   v.Email,
+			Account: serial.ToTypedMessage(buildSocksAccount(account)),
 		}
-		user.Account = serial.ToTypedMessage(buildSocksAccount(account))
 		server.User = user
 	}
+
 	config.Server = server
 	return config, nil
 }

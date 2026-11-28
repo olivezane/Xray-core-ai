@@ -17,10 +17,6 @@ import (
 	"github.com/xtls/xray-core/proxy/trojan"
 )
 
-// TrojanServerTarget is configuration of a single trojan server
-// TrojanServerTarget is one server of a trojan outbound.
-type TrojanServerTarget = coreconfig.TrojanTarget
-
 // TrojanClientConfig is configuration of trojan servers
 type TrojanClientConfig struct {
 	coreconfig.TrojanClient
@@ -30,46 +26,26 @@ type TrojanClientConfig struct {
 func (c *TrojanClientConfig) Build() (any, error) {
 	errors.PrintNonRemovalDeprecatedFeatureWarning("Trojan (with no Flow, etc.)", "VLESS with Flow & Seed")
 
-	if c.Address != nil {
-		c.Servers = []*TrojanServerTarget{
-			{
-				Address:  c.Address,
-				Port:     c.Port,
-				Level:    c.Level,
-				Email:    c.Email,
-				Password: c.Password,
-				Flow:     c.Flow,
-			},
-		}
-	}
-	if len(c.Servers) != 1 {
-		return nil, errors.New(`Trojan settings: "servers" should have one and only one member. Multiple endpoints in "servers" should use multiple Trojan outbounds and routing balancer instead`)
-	}
-
 	config := &trojan.ClientConfig{}
 
-	rec := c.Servers[0]
-	if rec.Address == nil {
+	if c.Address == nil {
 		return nil, errors.New("Trojan server address is not set.")
 	}
-	if rec.Port == 0 {
+	if c.Port == 0 {
 		return nil, errors.New("Invalid Trojan port.")
 	}
-	if rec.Password == "" {
+	if c.Password == "" {
 		return nil, errors.New("Trojan password is not specified.")
-	}
-	if rec.Flow != "" {
-		return nil, errors.PrintRemovedFeatureError(`Flow for Trojan`, ``)
 	}
 
 	config.Server = &protocol.ServerEndpoint{
-		Address: BuildAddress(rec.Address),
-		Port:    uint32(rec.Port),
+		Address: BuildAddress(c.Address),
+		Port:    uint32(c.Port),
 		User: &protocol.User{
-			Level: uint32(rec.Level),
-			Email: rec.Email,
+			Level: uint32(c.Level),
+			Email: c.Email,
 			Account: serial.ToTypedMessage(&trojan.Account{
-				Password: rec.Password,
+				Password: c.Password,
 			}),
 		},
 	}
@@ -102,9 +78,6 @@ func (c *TrojanServerConfig) Build() (any, error) {
 
 	processClient := func(idx int) error {
 		rawUser := c.Users[idx]
-		if rawUser.Flow != "" {
-			return errors.PrintRemovedFeatureError(`Flow for Trojan`, ``)
-		}
 
 		config.Users[idx] = &protocol.User{
 			Level: uint32(rawUser.Level),

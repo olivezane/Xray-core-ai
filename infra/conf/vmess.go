@@ -97,9 +97,6 @@ func (c *VMessInboundConfig) Build() (any, error) {
 	return config, nil
 }
 
-// VMessOutboundTarget is one endpoint of a VMess outbound.
-type VMessOutboundTarget = coreconfig.VMessOutboundTarget
-
 // VMessOutboundConfig is the settings of a VMess outbound.
 type VMessOutboundConfig struct {
 	coreconfig.VMessOutbound
@@ -114,58 +111,30 @@ func (c *VMessOutboundConfig) Build() (any, error) {
 		return nil, err
 	}
 	config := &outbound.Config{Multiplex: multiplex}
-	if c.Address != nil {
-		c.Receivers = []*VMessOutboundTarget{
-			{
-				Address: c.Address,
-				Port:    c.Port,
-				Users:   []json.RawMessage{{}},
-			},
-		}
-	}
-	if len(c.Receivers) != 1 {
-		return nil, errors.New(`VMess settings: "vnext" should have one and only one member. Multiple endpoints in "vnext" should use multiple VMess outbounds and routing balancer instead`)
-	}
-	rec := c.Receivers[0]
-	if len(rec.Users) != 1 {
-		return nil, errors.New(`VMess vnext: "users" should have one and only one member. Multiple members in "users" should use multiple VMess outbounds and routing balancer instead`)
-	}
-	if rec.Address == nil {
-		return nil, errors.New(`VMess vnext: "address" is not set`)
-	}
-	spec := &protocol.ServerEndpoint{
-		Address: BuildAddress(rec.Address),
-		Port:    uint32(rec.Port),
-	}
-	rawUser := rec.Users[0]
-	user := new(protocol.User)
-	if c.Address != nil {
-		user.Level = c.Level
-		user.Email = c.Email
-	} else {
-		if err := json.Unmarshal(rawUser, user); err != nil {
-			return nil, errors.New("invalid VMess user").Base(err)
-		}
-	}
-	account := new(VMessAccount)
-	if c.Address != nil {
-		account.ID = c.ID
-		account.Security = c.Security
-		account.Experiments = c.Experiments
-	} else {
-		if err := json.Unmarshal(rawUser, account); err != nil {
-			return nil, errors.New("invalid VMess user").Base(err)
-		}
-	}
 
-	u, err := uuid.ParseString(account.ID)
+	if c.Address == nil {
+		return nil, errors.New(`VMess: "address" is not set`)
+	}
+	uid, err := uuid.ParseString(c.ID)
 	if err != nil {
 		return nil, err
 	}
-	account.ID = u.String()
 
-	user.Account = serial.ToTypedMessage(buildVMessAccount(account))
-	spec.User = user
+	account := &VMessAccount{
+		ID:          uid.String(),
+		Security:    c.Security,
+		Experiments: c.Experiments,
+	}
+	spec := &protocol.ServerEndpoint{
+		Address: BuildAddress(c.Address),
+		Port:    uint32(c.Port),
+		User: &protocol.User{
+			Level:   c.Level,
+			Email:   c.Email,
+			Account: serial.ToTypedMessage(buildVMessAccount(account)),
+		},
+	}
+
 	config.Receiver = spec
 	return config, nil
 }
