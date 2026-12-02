@@ -353,11 +353,11 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		t := &Handler{config: config.(*Config)}
-		err := core.RequireFeatures(ctx, func(pm policy.Manager, dispatcher routing.Dispatcher) error {
-			return t.Init(ctx, pm, dispatcher)
-		})
-		return t, err
-	},
+			t := &Handler{config: config.(*Config)}
+			err := core.RequireFeatures(ctx, func(pm policy.Manager, dispatcher routing.Dispatcher) error {
+				return t.Init(ctx, pm, dispatcher)
+			})
+			return t, err
+		},
 	},
 }

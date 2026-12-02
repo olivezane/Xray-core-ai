@@ -3,7 +3,6 @@ package vmess
 import (
 	"strings"
 
-
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/uuid"

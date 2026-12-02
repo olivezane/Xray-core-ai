@@ -29,7 +29,6 @@ import (
 	"github.com/xtls/xray-core/proxy/dokodemo"
 	"github.com/xtls/xray-core/proxy/freedom"
 	hyproxy "github.com/xtls/xray-core/proxy/hysteria"
-	_ "github.com/xtls/xray-core/transport/internet/transports"
 	hyaccount "github.com/xtls/xray-core/proxy/hysteria/account"
 	"github.com/xtls/xray-core/proxy/vless"
 	vin "github.com/xtls/xray-core/proxy/vless/inbound"
@@ -41,6 +40,7 @@ import (
 	splithttp "github.com/xtls/xray-core/transport/internet/splithttp"
 	transtcp "github.com/xtls/xray-core/transport/internet/tcp"
 	xtls "github.com/xtls/xray-core/transport/internet/tls"
+	_ "github.com/xtls/xray-core/transport/internet/transports"
 )
 
 var (
@@ -946,8 +946,6 @@ func defaultApps(cfg *core.Config) *core.Config {
 	return cfg
 }
 
-
-
 func runXrayPair(t *testing.T, serverCfg, clientCfg *core.Config) (*core.Instance, *core.Instance) {
 	t.Helper()
 	serverCmd := runXray(t, serverCfg)
@@ -1369,4 +1367,3 @@ func mustDecodeHex(t *testing.T, s string) []byte {
 	}
 	return out
 }
-

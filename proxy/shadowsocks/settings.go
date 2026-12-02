@@ -13,10 +13,10 @@ import (
 type CipherType int32
 
 const (
-	CipherType_UNKNOWN CipherType = 0
-	CipherType_AES_128_GCM CipherType = 5
-	CipherType_AES_256_GCM CipherType = 6
-	CipherType_CHACHA20_POLY1305 CipherType = 7
+	CipherType_UNKNOWN            CipherType = 0
+	CipherType_AES_128_GCM        CipherType = 5
+	CipherType_AES_256_GCM        CipherType = 6
+	CipherType_CHACHA20_POLY1305  CipherType = 7
 	CipherType_XCHACHA20_POLY1305 CipherType = 8
 )
 
@@ -39,9 +39,9 @@ func (x CipherType) String() string {
 
 // Account is settings this package reads.
 type Account struct {
-	Password string `json:"password,omitempty"`
+	Password   string     `json:"password,omitempty"`
 	CipherType CipherType `json:"cipherType,omitempty"`
-	IvCheck bool `json:"ivCheck,omitempty"`
+	IvCheck    bool       `json:"ivCheck,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -51,8 +51,8 @@ func (*Account) SettingsName() string {
 
 // ServerConfig is settings this package reads.
 type ServerConfig struct {
-	Users []*protocol.User `json:"users,omitempty"`
-	Network []net.Network `json:"network,omitempty"`
+	Users   []*protocol.User `json:"users,omitempty"`
+	Network []net.Network    `json:"network,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

@@ -3,10 +3,9 @@ package conf
 import (
 	"strings"
 
-
 	"github.com/xtls/xray-core/app/observatory/burst"
-	coreconfig "github.com/xtls/xray-core/core/config"
 	"github.com/xtls/xray-core/app/router"
+	coreconfig "github.com/xtls/xray-core/core/config"
 )
 
 const (

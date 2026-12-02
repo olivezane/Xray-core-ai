@@ -221,13 +221,13 @@ var ConfigObjects = []common.ConfigObject{
 		// by name like one.
 		Also: []interface{}{(*proxyman.ReceiverConfig)(nil), (*proxyman.SniffingConfig)(nil)},
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return New(ctx, config.(*proxyman.InboundConfig))
-	},
+			return New(ctx, config.(*proxyman.InboundConfig))
+		},
 	},
 	{
 		Config: (*core.InboundHandlerConfig)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return NewHandler(ctx, config.(*core.InboundHandlerConfig))
-	},
+			return NewHandler(ctx, config.(*core.InboundHandlerConfig))
+		},
 	},
 }

@@ -24,7 +24,6 @@ var (
 	signOutput = cmdSign.Flag.String("o", "", "Output file, or - for stdout. Default: input file.")
 )
 
-
 func executeSign(cmd *base.Command, args []string) {
 	if len(args) != 1 {
 		cmd.Usage()

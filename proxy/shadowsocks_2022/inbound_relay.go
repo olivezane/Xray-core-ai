@@ -269,7 +269,7 @@ var ConfigObjectsShadowsocks2022InboundRelay = []common.ConfigObject{
 	{
 		Config: (*RelayServerConfig)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return NewRelayServer(ctx, config.(*RelayServerConfig))
-	},
+			return NewRelayServer(ctx, config.(*RelayServerConfig))
+		},
 	},
 }

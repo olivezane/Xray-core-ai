@@ -1,7 +1,6 @@
 package kcp
 
-import (
-)
+import ()
 
 func (c *Config) GetSendingInFlightSize() uint32 {
 	size := c.UplinkCapacity * 1024 * 1024 / c.Mtu / (1000 / c.Tti)

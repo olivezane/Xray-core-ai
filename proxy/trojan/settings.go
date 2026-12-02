@@ -44,8 +44,8 @@ func (*ClientConfig) SettingsName() string {
 
 // ServerConfig is settings this package reads.
 type ServerConfig struct {
-	Users []*protocol.User `json:"users,omitempty"`
-	Fallbacks []*Fallback `json:"fallbacks,omitempty"`
+	Users     []*protocol.User `json:"users,omitempty"`
+	Fallbacks []*Fallback      `json:"fallbacks,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

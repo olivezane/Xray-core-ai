@@ -10,9 +10,9 @@ import (
 	"github.com/xtls/xray-core/app/observatory/burst"
 	"github.com/xtls/xray-core/app/stats"
 	statsservice "github.com/xtls/xray-core/app/stats/command"
-	"github.com/xtls/xray-core/testing/configs"
 	"github.com/xtls/xray-core/common"
 	. "github.com/xtls/xray-core/infra/conf"
+	"github.com/xtls/xray-core/testing/configs"
 )
 
 func TestAPIConfigBuildsStatsAndCommander(t *testing.T) {

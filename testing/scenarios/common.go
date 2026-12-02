@@ -25,9 +25,9 @@ import (
 	// The scenarios build xray instances in process, so they need the stream
 	// transports and headers wired the same way the binary has them, plus what
 	// the binary installs through main/distro/all's Wire.
+	"github.com/xtls/xray-core/main/distro/all"
 	_ "github.com/xtls/xray-core/transport/internet/headers"
 	_ "github.com/xtls/xray-core/transport/internet/transports"
-	"github.com/xtls/xray-core/main/distro/all"
 )
 
 // init stands in for main, which calls all.Wire in the binary.
@@ -176,7 +176,6 @@ func withDefaultApps(config *core.Config) *core.Config {
 	config.App = append(config.App, serial.ToTypedMessage(&proxyman.OutboundConfig{}))
 	return config
 }
-
 
 func testTCPConn(port net.Port, payloadSize int, timeout time.Duration) func() error {
 	return func() error {

@@ -112,12 +112,12 @@ func TestMarshalConfigJson(t *testing.T) {
 		}
 	}
 	for _, app := range bc.App {
-	for _, in := range bc.Inbound {
-		marshalled = append(marshalled, in.Tag)
-	}
-	for _, out := range bc.Outbound {
-		marshalled = append(marshalled, out.Tag)
-	}
+		for _, in := range bc.Inbound {
+			marshalled = append(marshalled, in.Tag)
+		}
+		for _, out := range bc.Outbound {
+			marshalled = append(marshalled, out.Tag)
+		}
 		marshal(app)
 	}
 	for _, in := range bc.Inbound {

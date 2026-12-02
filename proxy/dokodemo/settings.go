@@ -9,12 +9,12 @@ import (
 
 // Config is settings this package reads.
 type Config struct {
-	AllowedNetworks []net.Network `json:"allowedNetworks,omitempty"`
-	RewriteAddress *net.IPOrDomain `json:"rewriteAddress,omitempty"`
-	RewritePort uint32 `json:"rewritePort,omitempty"`
-	PortMap map[string]string `json:"portMap,omitempty"`
-	FollowRedirect bool `json:"followRedirect,omitempty"`
-	UserLevel uint32 `json:"userLevel,omitempty"`
+	AllowedNetworks []net.Network     `json:"allowedNetworks,omitempty"`
+	RewriteAddress  *net.IPOrDomain   `json:"rewriteAddress,omitempty"`
+	RewritePort     uint32            `json:"rewritePort,omitempty"`
+	PortMap         map[string]string `json:"portMap,omitempty"`
+	FollowRedirect  bool              `json:"followRedirect,omitempty"`
+	UserLevel       uint32            `json:"userLevel,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

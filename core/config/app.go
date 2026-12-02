@@ -80,10 +80,10 @@ type StrategyConfig struct {
 
 // Balancer is one balancing rule of the "routing" section.
 type Balancer struct {
-	Tag         string        `json:"tag"`
-	Selectors   StringList    `json:"selector"`
+	Tag         string         `json:"tag"`
+	Selectors   StringList     `json:"selector"`
 	Strategy    StrategyConfig `json:"strategy"`
-	FallbackTag string        `json:"fallbackTag"`
+	FallbackTag string         `json:"fallbackTag"`
 }
 
 // Router is the "routing" section: the rules, the domain strategy and the
@@ -131,14 +131,14 @@ type Root struct {
 	// streamSettings, and its presence is an error.
 	Transport json.RawMessage `json:"transport"`
 
-	Env             Env      `json:"env"`
-	LogConfig       *Log     `json:"log"`
-	RouterConfig    *Router  `json:"routing"`
-	DNSConfig       *DNS     `json:"dns"`
+	Env             Env        `json:"env"`
+	LogConfig       *Log       `json:"log"`
+	RouterConfig    *Router    `json:"routing"`
+	DNSConfig       *DNS       `json:"dns"`
 	InboundConfigs  []Inbound  `json:"inbounds"`
 	OutboundConfigs []Outbound `json:"outbounds"`
 	Policy          *PolicySet `json:"policy"`
-	API             *API     `json:"api"`
+	API             *API       `json:"api"`
 	// Deprecated: removed blocks, kept only to warn.
 	Metrics          json.RawMessage `json:"metrics"`
 	Stats            json.RawMessage `json:"stats"`

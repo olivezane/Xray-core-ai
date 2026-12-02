@@ -19,7 +19,6 @@ type FakeDNSPoolElementConfig = coreconfig.FakeDNSPool
 // FakeDNSConfig is the fake DNS section of the configuration model.
 type FakeDNSConfig = coreconfig.FakeDNS
 
-
 // BuildFakeDNS converts the fake DNS section to its message.
 func BuildFakeDNS(f *coreconfig.FakeDNS) (*fakedns.FakeDnsPoolMulti, error) {
 	pools := f.Pools()

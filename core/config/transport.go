@@ -170,25 +170,25 @@ type TLSCertificate struct {
 
 // TLS is the TLS security setting.
 type TLS struct {
-	AllowInsecure           bool         `json:"allowInsecure"`
+	AllowInsecure           bool              `json:"allowInsecure"`
 	Certs                   []*TLSCertificate `json:"certificates"`
-	ServerName              string       `json:"serverName"`
-	ALPN                    *StringList  `json:"alpn"`
-	EnableSessionResumption bool         `json:"enableSessionResumption"`
-	DisableSystemRoot       bool         `json:"disableSystemRoot"`
-	MinVersion              string       `json:"minVersion"`
-	MaxVersion              string       `json:"maxVersion"`
-	CipherSuites            string       `json:"cipherSuites"`
-	Fingerprint             string       `json:"fingerprint"`
-	RejectUnknownSNI        bool         `json:"rejectUnknownSni"`
-	CurvePreferences        *StringList  `json:"curvePreferences"`
-	MasterKeyLog            string       `json:"masterKeyLog"`
-	PinnedPeerCertSha256    string       `json:"pinnedPeerCertSha256"`
-	VerifyPeerCertByName    string       `json:"verifyPeerCertByName"`
-	ECHServerKeys           string       `json:"echServerKeys"`
-	ECHConfigList           string       `json:"echConfigList"`
-	ECHSocketSettings       *Socket       `json:"echSockopt"`
-	UseSystemCA             bool         `json:"useSystemCA"`
+	ServerName              string            `json:"serverName"`
+	ALPN                    *StringList       `json:"alpn"`
+	EnableSessionResumption bool              `json:"enableSessionResumption"`
+	DisableSystemRoot       bool              `json:"disableSystemRoot"`
+	MinVersion              string            `json:"minVersion"`
+	MaxVersion              string            `json:"maxVersion"`
+	CipherSuites            string            `json:"cipherSuites"`
+	Fingerprint             string            `json:"fingerprint"`
+	RejectUnknownSNI        bool              `json:"rejectUnknownSni"`
+	CurvePreferences        *StringList       `json:"curvePreferences"`
+	MasterKeyLog            string            `json:"masterKeyLog"`
+	PinnedPeerCertSha256    string            `json:"pinnedPeerCertSha256"`
+	VerifyPeerCertByName    string            `json:"verifyPeerCertByName"`
+	ECHServerKeys           string            `json:"echServerKeys"`
+	ECHConfigList           string            `json:"echConfigList"`
+	ECHSocketSettings       *Socket           `json:"echSockopt"`
+	UseSystemCA             bool              `json:"useSystemCA"`
 }
 
 // CustomSockopt is one raw socket option of a configuration.
@@ -230,28 +230,28 @@ func (h *HappyEyeballs) UnmarshalJSON(data []byte) error {
 
 // Socket is the "sockopt" section: how the sockets of a connection are set up.
 type Socket struct {
-	Mark                  int32              `json:"mark"`
+	Mark int32 `json:"mark"`
 	// TFO is a boolean or a number, so it decodes into a generic value that the
 	// boundary turns into the three states of the setting.
-	TFO                   interface{}        `json:"tcpFastOpen"`
-	TProxy                string             `json:"tproxy"`
-	AcceptProxyProtocol   bool               `json:"acceptProxyProtocol"`
-	DomainStrategy        string             `json:"domainStrategy"`
-	DialerProxy           string             `json:"dialerProxy"`
-	TCPKeepAliveInterval  int32              `json:"tcpKeepAliveInterval"`
-	TCPKeepAliveIdle      int32              `json:"tcpKeepAliveIdle"`
-	TCPCongestion         string             `json:"tcpCongestion"`
-	TCPWindowClamp        int32              `json:"tcpWindowClamp"`
-	TCPMaxSeg             int32              `json:"tcpMaxSeg"`
-	Penetrate             bool               `json:"penetrate"`
-	TCPUserTimeout        int32              `json:"tcpUserTimeout"`
-	V6only                bool               `json:"v6only"`
-	Interface             string             `json:"interface"`
-	TcpMptcp              bool               `json:"tcpMptcp"`
-	CustomSockopt         []*CustomSockopt   `json:"customSockopt"`
-	AddressPortStrategy   string             `json:"addressPortStrategy"`
-	HappyEyeballsSettings *HappyEyeballs     `json:"happyEyeballs"`
-	TrustedXForwardedFor  []string           `json:"trustedXForwardedFor"`
+	TFO                   interface{}      `json:"tcpFastOpen"`
+	TProxy                string           `json:"tproxy"`
+	AcceptProxyProtocol   bool             `json:"acceptProxyProtocol"`
+	DomainStrategy        string           `json:"domainStrategy"`
+	DialerProxy           string           `json:"dialerProxy"`
+	TCPKeepAliveInterval  int32            `json:"tcpKeepAliveInterval"`
+	TCPKeepAliveIdle      int32            `json:"tcpKeepAliveIdle"`
+	TCPCongestion         string           `json:"tcpCongestion"`
+	TCPWindowClamp        int32            `json:"tcpWindowClamp"`
+	TCPMaxSeg             int32            `json:"tcpMaxSeg"`
+	Penetrate             bool             `json:"penetrate"`
+	TCPUserTimeout        int32            `json:"tcpUserTimeout"`
+	V6only                bool             `json:"v6only"`
+	Interface             string           `json:"interface"`
+	TcpMptcp              bool             `json:"tcpMptcp"`
+	CustomSockopt         []*CustomSockopt `json:"customSockopt"`
+	AddressPortStrategy   string           `json:"addressPortStrategy"`
+	HappyEyeballsSettings *HappyEyeballs   `json:"happyEyeballs"`
+	TrustedXForwardedFor  []string         `json:"trustedXForwardedFor"`
 }
 
 // ProxyProtocol is the PROXY protocol header settings of a mask.
@@ -407,10 +407,10 @@ type XMC struct {
 
 // Realm is the realm mask setting.
 type Realm struct {
-	Url         string            `json:"url"`
-	StunServers []string          `json:"stunServers"`
-	TlsConfig   *TLS              `json:"tlsConfig"`
-	IPMode      string            `json:"ipMode"`
+	Url         string             `json:"url"`
+	StunServers []string           `json:"stunServers"`
+	TlsConfig   *TLS               `json:"tlsConfig"`
+	IPMode      string             `json:"ipMode"`
 	PortMapping *realm.PortMapping `json:"portMapping"`
 }
 
@@ -420,23 +420,23 @@ type Bandwidth string
 
 // QuicParams is the QUIC setting of the transports that speak QUIC.
 type QuicParams struct {
-	Congestion                    string `json:"congestion"`
-	Debug                         bool   `json:"debug"`
-	BbrProfile                    string `json:"bbrProfile"`
+	Congestion                    string    `json:"congestion"`
+	Debug                         bool      `json:"debug"`
+	BbrProfile                    string    `json:"bbrProfile"`
 	BrutalUp                      Bandwidth `json:"brutalUp"`
 	BrutalDown                    Bandwidth `json:"brutalDown"`
-	BrutalDisableLossCompensation bool   `json:"brutalDisableLossCompensation"`
-	InitStreamReceiveWindow       uint64 `json:"initStreamReceiveWindow"`
-	MaxStreamReceiveWindow        uint64 `json:"maxStreamReceiveWindow"`
-	InitConnectionReceiveWindow   uint64 `json:"initConnectionReceiveWindow"`
-	MaxConnectionReceiveWindow    uint64 `json:"maxConnectionReceiveWindow"`
-	MaxIdleTimeout                int64  `json:"maxIdleTimeout"`
-	KeepAlivePeriod               int64  `json:"keepAlivePeriod"`
-	DisablePathMTUDiscovery       bool   `json:"disablePathMTUDiscovery"`
-	DisableChromeParrot           bool   `json:"disableChromeParrot"`
-	DisableGSO                    bool   `json:"disableGSO"`
-	MaxIncomingStreams            int64  `json:"maxIncomingStreams"`
-	DisableStatelessReset         bool   `json:"disableStatelessReset"`
+	BrutalDisableLossCompensation bool      `json:"brutalDisableLossCompensation"`
+	InitStreamReceiveWindow       uint64    `json:"initStreamReceiveWindow"`
+	MaxStreamReceiveWindow        uint64    `json:"maxStreamReceiveWindow"`
+	InitConnectionReceiveWindow   uint64    `json:"initConnectionReceiveWindow"`
+	MaxConnectionReceiveWindow    uint64    `json:"maxConnectionReceiveWindow"`
+	MaxIdleTimeout                int64     `json:"maxIdleTimeout"`
+	KeepAlivePeriod               int64     `json:"keepAlivePeriod"`
+	DisablePathMTUDiscovery       bool      `json:"disablePathMTUDiscovery"`
+	DisableChromeParrot           bool      `json:"disableChromeParrot"`
+	DisableGSO                    bool      `json:"disableGSO"`
+	MaxIncomingStreams            int64     `json:"maxIncomingStreams"`
+	DisableStatelessReset         bool      `json:"disableStatelessReset"`
 }
 
 // XDNSResolver is one resolver of the xdns mask.
@@ -556,26 +556,26 @@ type SplitHTTP struct {
 // Stream is the "streamSettings" section: the transport, its security and its
 // socket settings.
 type Stream struct {
-	Address             *Address        `json:"address"`
-	Port                uint16          `json:"port"`
+	Address             *Address           `json:"address"`
+	Port                uint16             `json:"port"`
 	Method              *TransportProtocol `json:"method"`
 	Network             *TransportProtocol `json:"network"`
-	Security            string          `json:"security"`
-	FinalMask           *FinalMask      `json:"finalmask"`
-	TLSSettings         *TLS            `json:"tlsSettings"`
-	REALITYSettings     *Reality        `json:"realitySettings"`
-	RAWSettings         *TCP            `json:"rawSettings"`
-	TCPSettings         *TCP            `json:"tcpSettings"`
-	XHTTPSettings       *SplitHTTP      `json:"xhttpSettings"`
-	SplitHTTPSettings   *SplitHTTP      `json:"splithttpSettings"`
-	KCPSettings         *KCP            `json:"kcpSettings"`
-	GRPCSettings        *GRPC           `json:"grpcSettings"`
-	WSSettings          *WebSocket      `json:"wsSettings"`
-	HTTPUPGRADESettings *HttpUpgrade    `json:"httpupgradeSettings"`
-	HysteriaSettings    *Hysteria       `json:"hysteriaSettings"`
-	MASQUESettings      *Masque         `json:"masqueSettings"`
-	XDRIVESettings      *XDrive         `json:"xdriveSettings"`
-	SocketSettings      *Socket         `json:"sockopt"`
+	Security            string             `json:"security"`
+	FinalMask           *FinalMask         `json:"finalmask"`
+	TLSSettings         *TLS               `json:"tlsSettings"`
+	REALITYSettings     *Reality           `json:"realitySettings"`
+	RAWSettings         *TCP               `json:"rawSettings"`
+	TCPSettings         *TCP               `json:"tcpSettings"`
+	XHTTPSettings       *SplitHTTP         `json:"xhttpSettings"`
+	SplitHTTPSettings   *SplitHTTP         `json:"splithttpSettings"`
+	KCPSettings         *KCP               `json:"kcpSettings"`
+	GRPCSettings        *GRPC              `json:"grpcSettings"`
+	WSSettings          *WebSocket         `json:"wsSettings"`
+	HTTPUPGRADESettings *HttpUpgrade       `json:"httpupgradeSettings"`
+	HysteriaSettings    *Hysteria          `json:"hysteriaSettings"`
+	MASQUESettings      *Masque            `json:"masqueSettings"`
+	XDRIVESettings      *XDrive            `json:"xdriveSettings"`
+	SocketSettings      *Socket            `json:"sockopt"`
 }
 
 // TransportProtocol is a transport name as a configuration writes it: "raw",

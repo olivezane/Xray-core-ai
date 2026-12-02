@@ -12,9 +12,9 @@ import (
 type Certificate_Usage int32
 
 const (
-	Certificate_ENCIPHERMENT Certificate_Usage = 0
+	Certificate_ENCIPHERMENT     Certificate_Usage = 0
 	Certificate_AUTHORITY_VERIFY Certificate_Usage = 1
-	Certificate_AUTHORITY_ISSUE Certificate_Usage = 2
+	Certificate_AUTHORITY_ISSUE  Certificate_Usage = 2
 )
 
 func (x Certificate_Usage) String() string {
@@ -32,14 +32,14 @@ func (x Certificate_Usage) String() string {
 
 // Certificate is settings this package reads.
 type Certificate struct {
-	Certificate []byte `json:"certificate,omitempty"`
-	Key []byte `json:"key,omitempty"`
-	Usage Certificate_Usage `json:"usage,omitempty"`
-	OcspStapling uint64 `json:"ocspStapling,omitempty"`
-	CertificatePath string `json:"certificatePath,omitempty"`
-	KeyPath string `json:"keyPath,omitempty"`
-	OneTimeLoading bool `json:"OneTimeLoading,omitempty"`
-	BuildChain bool `json:"buildChain,omitempty"`
+	Certificate     []byte            `json:"certificate,omitempty"`
+	Key             []byte            `json:"key,omitempty"`
+	Usage           Certificate_Usage `json:"usage,omitempty"`
+	OcspStapling    uint64            `json:"ocspStapling,omitempty"`
+	CertificatePath string            `json:"certificatePath,omitempty"`
+	KeyPath         string            `json:"keyPath,omitempty"`
+	OneTimeLoading  bool              `json:"OneTimeLoading,omitempty"`
+	BuildChain      bool              `json:"buildChain,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -49,24 +49,24 @@ func (*Certificate) SettingsName() string {
 
 // Config is settings this package reads.
 type Config struct {
-	Certificate []*Certificate `json:"certificate,omitempty"`
-	ServerName string `json:"serverName,omitempty"`
-	NextProtocol []string `json:"nextProtocol,omitempty"`
-	EnableSessionResumption bool `json:"enableSessionResumption,omitempty"`
-	DisableSystemRoot bool `json:"disableSystemRoot,omitempty"`
-	MinVersion string `json:"minVersion,omitempty"`
-	MaxVersion string `json:"maxVersion,omitempty"`
-	CipherSuites string `json:"cipherSuites,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-	RejectUnknownSni bool `json:"rejectUnknownSni,omitempty"`
-	MasterKeyLog string `json:"masterKeyLog,omitempty"`
-	CurvePreferences []string `json:"curvePreferences,omitempty"`
-	VerifyPeerCertByName []string `json:"verifyPeerCertByName,omitempty"`
-	EchServerKeys []byte `json:"echServerKeys,omitempty"`
-	EchConfigList string `json:"echConfigList,omitempty"`
-	EchSocketSettings *internet.SocketConfig `json:"echSocketSettings,omitempty"`
-	PinnedPeerCertSha256 [][]byte `json:"pinnedPeerCertSha256,omitempty"`
-	UseSystemCa bool `json:"useSystemCa,omitempty"`
+	Certificate             []*Certificate         `json:"certificate,omitempty"`
+	ServerName              string                 `json:"serverName,omitempty"`
+	NextProtocol            []string               `json:"nextProtocol,omitempty"`
+	EnableSessionResumption bool                   `json:"enableSessionResumption,omitempty"`
+	DisableSystemRoot       bool                   `json:"disableSystemRoot,omitempty"`
+	MinVersion              string                 `json:"minVersion,omitempty"`
+	MaxVersion              string                 `json:"maxVersion,omitempty"`
+	CipherSuites            string                 `json:"cipherSuites,omitempty"`
+	Fingerprint             string                 `json:"fingerprint,omitempty"`
+	RejectUnknownSni        bool                   `json:"rejectUnknownSni,omitempty"`
+	MasterKeyLog            string                 `json:"masterKeyLog,omitempty"`
+	CurvePreferences        []string               `json:"curvePreferences,omitempty"`
+	VerifyPeerCertByName    []string               `json:"verifyPeerCertByName,omitempty"`
+	EchServerKeys           []byte                 `json:"echServerKeys,omitempty"`
+	EchConfigList           string                 `json:"echConfigList,omitempty"`
+	EchSocketSettings       *internet.SocketConfig `json:"echSocketSettings,omitempty"`
+	PinnedPeerCertSha256    [][]byte               `json:"pinnedPeerCertSha256,omitempty"`
+	UseSystemCa             bool                   `json:"useSystemCa,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

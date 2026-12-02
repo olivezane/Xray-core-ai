@@ -176,7 +176,7 @@ var ConfigObjectsCommander = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
-		return NewCommander(ctx, cfg.(*Config))
-	},
+			return NewCommander(ctx, cfg.(*Config))
+		},
 	},
 }

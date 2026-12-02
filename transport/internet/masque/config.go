@@ -2,7 +2,6 @@ package masque
 
 import (
 	"time"
-
 )
 
 const protocolName = "masque"

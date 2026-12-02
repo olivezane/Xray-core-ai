@@ -283,7 +283,7 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return NewManager(ctx, config.(*Config))
-	},
+			return NewManager(ctx, config.(*Config))
+		},
 	},
 }

@@ -7,7 +7,7 @@ import "encoding/json"
 
 // Expr is an operation over its arguments.
 type Expr struct {
-	Op   string   `json:"op,omitempty"`
+	Op   string     `json:"op,omitempty"`
 	Args []*ExprArg `json:"args,omitempty"`
 }
 
@@ -22,11 +22,21 @@ type isExprArg_Value interface {
 
 // The variants of ExprArg.
 type (
-	ExprArg_Bytes    struct{ Bytes []byte `json:"bytes,omitempty"` }
-	ExprArg_U64      struct{ U64 uint64 `json:"u64,omitempty"` }
-	ExprArg_Var      struct{ Var string `json:"var,omitempty"` }
-	ExprArg_Metadata struct{ Metadata string `json:"metadata,omitempty"` }
-	ExprArg_Expr     struct{ Expr *Expr `json:"expr,omitempty"` }
+	ExprArg_Bytes struct {
+		Bytes []byte `json:"bytes,omitempty"`
+	}
+	ExprArg_U64 struct {
+		U64 uint64 `json:"u64,omitempty"`
+	}
+	ExprArg_Var struct {
+		Var string `json:"var,omitempty"`
+	}
+	ExprArg_Metadata struct {
+		Metadata string `json:"metadata,omitempty"`
+	}
+	ExprArg_Expr struct {
+		Expr *Expr `json:"expr,omitempty"`
+	}
 )
 
 func (*ExprArg_Bytes) isExprArg_Value()    {}

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 
-
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/protocol"
 )

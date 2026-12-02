@@ -9,8 +9,8 @@ import (
 
 // Config is settings this package reads.
 type Config struct {
-	Tag string `json:"tag,omitempty"`
-	Listen string `json:"listen,omitempty"`
+	Tag     string                 `json:"tag,omitempty"`
+	Listen  string                 `json:"listen,omitempty"`
 	Service []*serial.TypedMessage `json:"service,omitempty"`
 }
 

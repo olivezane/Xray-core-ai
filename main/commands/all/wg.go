@@ -16,7 +16,6 @@ From private key: {{.Exec}} wg -i "private key (base64.StdEncoding)"
 `,
 }
 
-
 var input_wireguard = cmdWG.Flag.String("i", "", "")
 
 func executeWG(cmd *base.Command, args []string) {

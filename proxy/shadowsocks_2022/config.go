@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 
-
 	"github.com/xtls/xray-core/common/protocol"
 )
 

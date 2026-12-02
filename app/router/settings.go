@@ -16,18 +16,18 @@ import (
 type Config_DomainStrategy int32
 
 const (
-	Config_AsIs      Config_DomainStrategy = 0
-	Config_UseIp     Config_DomainStrategy = 1
+	Config_AsIs         Config_DomainStrategy = 0
+	Config_UseIp        Config_DomainStrategy = 1
 	Config_IpIfNonMatch Config_DomainStrategy = 2
-	Config_IpOnDemand Config_DomainStrategy = 3
+	Config_IpOnDemand   Config_DomainStrategy = 3
 )
 
 // Config is the settings of the router.
 type Config struct {
 	DomainStrategy Config_DomainStrategy `json:"domainStrategy,omitempty"`
-	Rule           []*RoutingRule       `json:"rule,omitempty"`
-	BalancingRule  []*BalancingRule     `json:"balancingRule,omitempty"`
-	Script         string               `json:"script,omitempty"`
+	Rule           []*RoutingRule        `json:"rule,omitempty"`
+	BalancingRule  []*BalancingRule      `json:"balancingRule,omitempty"`
+	Script         string                `json:"script,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -41,7 +41,7 @@ type RoutingRule struct {
 	// below.
 	TargetTag isRoutingRule_TargetTag `json:"-"`
 
-	RuleTag   string `json:"ruleTag,omitempty"`
+	RuleTag string `json:"ruleTag,omitempty"`
 	// List of domains for target domain matching.
 	Domain []*geodata.DomainRule `json:"domain,omitempty"`
 	// List of IPs for target IP address matching.
@@ -53,17 +53,17 @@ type RoutingRule struct {
 	// List of IPs for source IP address matching.
 	SourceIp []*geodata.IPRule `json:"sourceIp,omitempty"`
 	// List of ports for source port matching.
-	SourcePortList *net.PortList `json:"sourcePortList,omitempty"`
-	UserEmail      []string      `json:"userEmail,omitempty"`
-	InboundTag     []string      `json:"inboundTag,omitempty"`
-	Protocol       []string      `json:"protocol,omitempty"`
+	SourcePortList *net.PortList     `json:"sourcePortList,omitempty"`
+	UserEmail      []string          `json:"userEmail,omitempty"`
+	InboundTag     []string          `json:"inboundTag,omitempty"`
+	Protocol       []string          `json:"protocol,omitempty"`
 	Attributes     map[string]string `json:"attributes,omitempty"`
 	// List of IPs for local IP address matching.
 	LocalIp []*geodata.IPRule `json:"localIp,omitempty"`
 	// List of ports for local port matching.
-	LocalPortList  *net.PortList `json:"localPortList,omitempty"`
-	VlessRouteList *net.PortList `json:"vlessRouteList,omitempty"`
-	Process        []string      `json:"process,omitempty"`
+	LocalPortList  *net.PortList  `json:"localPortList,omitempty"`
+	VlessRouteList *net.PortList  `json:"vlessRouteList,omitempty"`
+	Process        []string       `json:"process,omitempty"`
 	Webhook        *WebhookConfig `json:"webhook,omitempty"`
 	// List of operating systems for matching the one Xray itself is running on.
 	LocalOs []string `json:"localOs,omitempty"`
@@ -173,11 +173,11 @@ type WebhookConfig struct {
 
 // BalancingRule is one balancer of the router.
 type BalancingRule struct {
-	Tag              string               `json:"tag,omitempty"`
-	OutboundSelector []string             `json:"outboundSelector,omitempty"`
-	Strategy         string               `json:"strategy,omitempty"`
-	StrategySettings any `json:"-"`
-	FallbackTag      string               `json:"fallbackTag,omitempty"`
+	Tag              string   `json:"tag,omitempty"`
+	OutboundSelector []string `json:"outboundSelector,omitempty"`
+	Strategy         string   `json:"strategy,omitempty"`
+	StrategySettings any      `json:"-"`
+	FallbackTag      string   `json:"fallbackTag,omitempty"`
 }
 
 // StrategyWeight is one weighted match of the least-load strategy.

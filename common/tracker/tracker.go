@@ -38,9 +38,9 @@ type Entry struct {
 	// OutboundTag and Destination describe a dialed connection.
 	OutboundTag string
 	Destination net.Destination
-	Network net.Network
-	Start   time.Time
-	Conn    net.Conn
+	Network     net.Network
+	Start       time.Time
+	Conn        net.Conn
 	// Stream is the identifier of the logical stream inside a multiplexed
 	// connection, e.g. a VLESS mux session. Zero means the whole connection.
 	Stream uint64

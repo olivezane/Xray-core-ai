@@ -228,13 +228,13 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
-		s := new(service)
+			s := new(service)
 
-		core.RequireFeatures(ctx, func(sm feature_stats.Manager) {
-			s.statsManager = sm
-		})
+			core.RequireFeatures(ctx, func(sm feature_stats.Manager) {
+				s.statsManager = sm
+			})
 
-		return s, nil
-	},
+			return s, nil
+		},
 	},
 }

@@ -1,7 +1,6 @@
 package http
 
 import (
-
 	"github.com/xtls/xray-core/common/protocol"
 )
 

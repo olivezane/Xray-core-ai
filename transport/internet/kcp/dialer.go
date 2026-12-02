@@ -80,4 +80,3 @@ func DialKCP(ctx context.Context, dest net.Destination, streamSettings *internet
 
 	return iConn, nil
 }
-

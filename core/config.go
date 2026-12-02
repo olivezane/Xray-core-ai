@@ -171,5 +171,3 @@ func LoadConfig(formatName string, input interface{}) (*Config, error) {
 
 	return nil, errors.New("Unable to load config")
 }
-
-

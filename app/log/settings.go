@@ -12,10 +12,10 @@ import (
 type LogType int32
 
 const (
-	LogType_None LogType = 0
+	LogType_None    LogType = 0
 	LogType_Console LogType = 1
-	LogType_File LogType = 2
-	LogType_Event LogType = 3
+	LogType_File    LogType = 2
+	LogType_Event   LogType = 3
 )
 
 func (x LogType) String() string {
@@ -35,13 +35,13 @@ func (x LogType) String() string {
 
 // Config is settings this package reads.
 type Config struct {
-	ErrorLogType LogType `json:"errorLogType,omitempty"`
+	ErrorLogType  LogType      `json:"errorLogType,omitempty"`
 	ErrorLogLevel log.Severity `json:"errorLogLevel,omitempty"`
-	ErrorLogPath string `json:"errorLogPath,omitempty"`
-	AccessLogType LogType `json:"accessLogType,omitempty"`
-	AccessLogPath string `json:"accessLogPath,omitempty"`
-	EnableDnsLog bool `json:"enableDnsLog,omitempty"`
-	MaskAddress string `json:"maskAddress,omitempty"`
+	ErrorLogPath  string       `json:"errorLogPath,omitempty"`
+	AccessLogType LogType      `json:"accessLogType,omitempty"`
+	AccessLogPath string       `json:"accessLogPath,omitempty"`
+	EnableDnsLog  bool         `json:"enableDnsLog,omitempty"`
+	MaskAddress   string       `json:"maskAddress,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

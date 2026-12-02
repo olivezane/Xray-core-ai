@@ -5,7 +5,7 @@ package geodata
 
 // Asset is settings this package reads.
 type Asset struct {
-	Url string `json:"url,omitempty"`
+	Url  string `json:"url,omitempty"`
 	File string `json:"file,omitempty"`
 }
 
@@ -16,9 +16,9 @@ func (*Asset) SettingsName() string {
 
 // Config is settings this package reads.
 type Config struct {
-	Cron string `json:"cron,omitempty"`
-	Outbound string `json:"outbound,omitempty"`
-	Assets []*Asset `json:"assets,omitempty"`
+	Cron     string   `json:"cron,omitempty"`
+	Outbound string   `json:"outbound,omitempty"`
+	Assets   []*Asset `json:"assets,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

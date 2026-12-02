@@ -22,7 +22,6 @@ var cmdHash = &base.Command{
 	`,
 }
 
-
 var input = cmdHash.Flag.String("cert", "fullchain.pem", "The file path of the certificate")
 
 func executeHash(cmd *base.Command, args []string) {

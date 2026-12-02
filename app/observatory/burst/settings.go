@@ -5,8 +5,8 @@ package burst
 
 // Config is settings this package reads.
 type Config struct {
-	SubjectSelector []string `json:"subjectSelector,omitempty"`
-	PingConfig *HealthPingConfig `json:"pingConfig,omitempty"`
+	SubjectSelector []string          `json:"subjectSelector,omitempty"`
+	PingConfig      *HealthPingConfig `json:"pingConfig,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -16,12 +16,12 @@ func (*Config) SettingsName() string {
 
 // HealthPingConfig is settings this package reads.
 type HealthPingConfig struct {
-	Destination string `json:"destination,omitempty"`
-	Connectivity string `json:"connectivity,omitempty"`
-	Interval int64 `json:"interval,omitempty"`
-	SamplingCount int32 `json:"samplingCount,omitempty"`
-	Timeout int64 `json:"timeout,omitempty"`
-	HttpMethod string `json:"httpMethod,omitempty"`
+	Destination   string `json:"destination,omitempty"`
+	Connectivity  string `json:"connectivity,omitempty"`
+	Interval      int64  `json:"interval,omitempty"`
+	SamplingCount int32  `json:"samplingCount,omitempty"`
+	Timeout       int64  `json:"timeout,omitempty"`
+	HttpMethod    string `json:"httpMethod,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

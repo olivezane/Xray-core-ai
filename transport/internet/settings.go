@@ -15,15 +15,15 @@ import (
 type DomainStrategy int32
 
 const (
-	DomainStrategy_AS_IS DomainStrategy = 0
-	DomainStrategy_USE_IP DomainStrategy = 1
-	DomainStrategy_USE_IP4 DomainStrategy = 2
-	DomainStrategy_USE_IP6 DomainStrategy = 3
-	DomainStrategy_USE_IP46 DomainStrategy = 4
-	DomainStrategy_USE_IP64 DomainStrategy = 5
-	DomainStrategy_FORCE_IP DomainStrategy = 6
-	DomainStrategy_FORCE_IP4 DomainStrategy = 7
-	DomainStrategy_FORCE_IP6 DomainStrategy = 8
+	DomainStrategy_AS_IS      DomainStrategy = 0
+	DomainStrategy_USE_IP     DomainStrategy = 1
+	DomainStrategy_USE_IP4    DomainStrategy = 2
+	DomainStrategy_USE_IP6    DomainStrategy = 3
+	DomainStrategy_USE_IP46   DomainStrategy = 4
+	DomainStrategy_USE_IP64   DomainStrategy = 5
+	DomainStrategy_FORCE_IP   DomainStrategy = 6
+	DomainStrategy_FORCE_IP4  DomainStrategy = 7
+	DomainStrategy_FORCE_IP6  DomainStrategy = 8
 	DomainStrategy_FORCE_IP46 DomainStrategy = 9
 	DomainStrategy_FORCE_IP64 DomainStrategy = 10
 )
@@ -61,12 +61,12 @@ func (x DomainStrategy) String() string {
 type AddressPortStrategy int32
 
 const (
-	AddressPortStrategy_None AddressPortStrategy = 0
-	AddressPortStrategy_SrvPortOnly AddressPortStrategy = 1
-	AddressPortStrategy_SrvAddressOnly AddressPortStrategy = 2
+	AddressPortStrategy_None              AddressPortStrategy = 0
+	AddressPortStrategy_SrvPortOnly       AddressPortStrategy = 1
+	AddressPortStrategy_SrvAddressOnly    AddressPortStrategy = 2
 	AddressPortStrategy_SrvPortAndAddress AddressPortStrategy = 3
-	AddressPortStrategy_TxtPortOnly AddressPortStrategy = 4
-	AddressPortStrategy_TxtAddressOnly AddressPortStrategy = 5
+	AddressPortStrategy_TxtPortOnly       AddressPortStrategy = 4
+	AddressPortStrategy_TxtAddressOnly    AddressPortStrategy = 5
 	AddressPortStrategy_TxtPortAndAddress AddressPortStrategy = 6
 )
 
@@ -95,8 +95,8 @@ func (x AddressPortStrategy) String() string {
 type SocketConfig_TProxyMode int32
 
 const (
-	SocketConfig_Off SocketConfig_TProxyMode = 0
-	SocketConfig_TProxy SocketConfig_TProxyMode = 1
+	SocketConfig_Off      SocketConfig_TProxyMode = 0
+	SocketConfig_TProxy   SocketConfig_TProxyMode = 1
 	SocketConfig_Redirect SocketConfig_TProxyMode = 2
 )
 
@@ -116,7 +116,7 @@ func (x SocketConfig_TProxyMode) String() string {
 // TransportConfig is settings this package reads.
 type TransportConfig struct {
 	ProtocolName string `json:"protocolName,omitempty"`
-	Settings any `json:"-"`
+	Settings     any    `json:"-"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -126,16 +126,16 @@ func (*TransportConfig) SettingsName() string {
 
 // StreamConfig is settings this package reads.
 type StreamConfig struct {
-	Address *net.IPOrDomain `json:"address,omitempty"`
-	Port uint32 `json:"port,omitempty"`
-	ProtocolName string `json:"protocolName,omitempty"`
+	Address           *net.IPOrDomain    `json:"address,omitempty"`
+	Port              uint32             `json:"port,omitempty"`
+	ProtocolName      string             `json:"protocolName,omitempty"`
 	TransportSettings []*TransportConfig `json:"transportSettings,omitempty"`
-	SecurityType string `json:"securityType,omitempty"`
-	SecuritySettings []any `json:"-"`
-	Udpmasks []any `json:"-"`
-	Tcpmasks []any `json:"-"`
-	QuicParams *QuicParams `json:"quicParams,omitempty"`
-	SocketSettings *SocketConfig `json:"socketSettings,omitempty"`
+	SecurityType      string             `json:"securityType,omitempty"`
+	SecuritySettings  []any              `json:"-"`
+	Udpmasks          []any              `json:"-"`
+	Tcpmasks          []any              `json:"-"`
+	QuicParams        *QuicParams        `json:"quicParams,omitempty"`
+	SocketSettings    *SocketConfig      `json:"socketSettings,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -145,22 +145,22 @@ func (*StreamConfig) SettingsName() string {
 
 // QuicParams is settings this package reads.
 type QuicParams struct {
-	Congestion string `json:"congestion,omitempty"`
-	BbrProfile string `json:"bbrProfile,omitempty"`
-	BrutalUp uint64 `json:"brutalUp,omitempty"`
-	BrutalDown uint64 `json:"brutalDown,omitempty"`
-	BrutalDisableLossCompensation bool `json:"brutalDisableLossCompensation,omitempty"`
-	InitStreamReceiveWindow uint64 `json:"initStreamReceiveWindow,omitempty"`
-	MaxStreamReceiveWindow uint64 `json:"maxStreamReceiveWindow,omitempty"`
-	InitConnReceiveWindow uint64 `json:"initConnReceiveWindow,omitempty"`
-	MaxConnReceiveWindow uint64 `json:"maxConnReceiveWindow,omitempty"`
-	MaxIdleTimeout int64 `json:"maxIdleTimeout,omitempty"`
-	KeepAlivePeriod int64 `json:"keepAlivePeriod,omitempty"`
-	DisablePathMtuDiscovery bool `json:"disablePathMtuDiscovery,omitempty"`
-	DisableChromeParrot bool `json:"disableChromeParrot,omitempty"`
-	DisableGSO bool `json:"disableGSO,omitempty"`
-	MaxIncomingStreams int64 `json:"maxIncomingStreams,omitempty"`
-	DisableStatelessReset bool `json:"disableStatelessReset,omitempty"`
+	Congestion                    string `json:"congestion,omitempty"`
+	BbrProfile                    string `json:"bbrProfile,omitempty"`
+	BrutalUp                      uint64 `json:"brutalUp,omitempty"`
+	BrutalDown                    uint64 `json:"brutalDown,omitempty"`
+	BrutalDisableLossCompensation bool   `json:"brutalDisableLossCompensation,omitempty"`
+	InitStreamReceiveWindow       uint64 `json:"initStreamReceiveWindow,omitempty"`
+	MaxStreamReceiveWindow        uint64 `json:"maxStreamReceiveWindow,omitempty"`
+	InitConnReceiveWindow         uint64 `json:"initConnReceiveWindow,omitempty"`
+	MaxConnReceiveWindow          uint64 `json:"maxConnReceiveWindow,omitempty"`
+	MaxIdleTimeout                int64  `json:"maxIdleTimeout,omitempty"`
+	KeepAlivePeriod               int64  `json:"keepAlivePeriod,omitempty"`
+	DisablePathMtuDiscovery       bool   `json:"disablePathMtuDiscovery,omitempty"`
+	DisableChromeParrot           bool   `json:"disableChromeParrot,omitempty"`
+	DisableGSO                    bool   `json:"disableGSO,omitempty"`
+	MaxIncomingStreams            int64  `json:"maxIncomingStreams,omitempty"`
+	DisableStatelessReset         bool   `json:"disableStatelessReset,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -170,37 +170,37 @@ func (*QuicParams) SettingsName() string {
 
 // CustomSockopt is settings this package reads.
 type CustomSockopt struct {
-	System string `json:"system,omitempty"`
+	System  string `json:"system,omitempty"`
 	Network string `json:"network,omitempty"`
-	Level string `json:"level,omitempty"`
-	Opt string `json:"opt,omitempty"`
-	Value string `json:"value,omitempty"`
-	Type string `json:"type,omitempty"`
+	Level   string `json:"level,omitempty"`
+	Opt     string `json:"opt,omitempty"`
+	Value   string `json:"value,omitempty"`
+	Type    string `json:"type,omitempty"`
 }
 
 // SocketConfig is settings this package reads.
 type SocketConfig struct {
-	Mark int32 `json:"mark,omitempty"`
-	Tfo int32 `json:"tfo,omitempty"`
-	Tproxy SocketConfig_TProxyMode `json:"tproxy,omitempty"`
-	ReceiveOriginalDestAddress bool `json:"receiveOriginalDestAddress,omitempty"`
-	AcceptProxyProtocol bool `json:"acceptProxyProtocol,omitempty"`
-	DomainStrategy DomainStrategy `json:"domainStrategy,omitempty"`
-	DialerProxy string `json:"dialerProxy,omitempty"`
-	TcpKeepAliveInterval int32 `json:"tcpKeepAliveInterval,omitempty"`
-	TcpKeepAliveIdle int32 `json:"tcpKeepAliveIdle,omitempty"`
-	TcpCongestion string `json:"tcpCongestion,omitempty"`
-	Interface string `json:"interface,omitempty"`
-	V6Only bool `json:"v6only,omitempty"`
-	TcpWindowClamp int32 `json:"tcpWindowClamp,omitempty"`
-	TcpUserTimeout int32 `json:"tcpUserTimeout,omitempty"`
-	TcpMaxSeg int32 `json:"tcpMaxSeg,omitempty"`
-	Penetrate bool `json:"penetrate,omitempty"`
-	TcpMptcp bool `json:"tcpMptcp,omitempty"`
-	CustomSockopt []*CustomSockopt `json:"customSockopt,omitempty"`
-	AddressPortStrategy AddressPortStrategy `json:"addressPortStrategy,omitempty"`
-	HappyEyeballs *HappyEyeballsConfig `json:"happyEyeballs,omitempty"`
-	TrustedXForwardedFor []string `json:"trustedXForwardedFor,omitempty"`
+	Mark                       int32                   `json:"mark,omitempty"`
+	Tfo                        int32                   `json:"tfo,omitempty"`
+	Tproxy                     SocketConfig_TProxyMode `json:"tproxy,omitempty"`
+	ReceiveOriginalDestAddress bool                    `json:"receiveOriginalDestAddress,omitempty"`
+	AcceptProxyProtocol        bool                    `json:"acceptProxyProtocol,omitempty"`
+	DomainStrategy             DomainStrategy          `json:"domainStrategy,omitempty"`
+	DialerProxy                string                  `json:"dialerProxy,omitempty"`
+	TcpKeepAliveInterval       int32                   `json:"tcpKeepAliveInterval,omitempty"`
+	TcpKeepAliveIdle           int32                   `json:"tcpKeepAliveIdle,omitempty"`
+	TcpCongestion              string                  `json:"tcpCongestion,omitempty"`
+	Interface                  string                  `json:"interface,omitempty"`
+	V6Only                     bool                    `json:"v6only,omitempty"`
+	TcpWindowClamp             int32                   `json:"tcpWindowClamp,omitempty"`
+	TcpUserTimeout             int32                   `json:"tcpUserTimeout,omitempty"`
+	TcpMaxSeg                  int32                   `json:"tcpMaxSeg,omitempty"`
+	Penetrate                  bool                    `json:"penetrate,omitempty"`
+	TcpMptcp                   bool                    `json:"tcpMptcp,omitempty"`
+	CustomSockopt              []*CustomSockopt        `json:"customSockopt,omitempty"`
+	AddressPortStrategy        AddressPortStrategy     `json:"addressPortStrategy,omitempty"`
+	HappyEyeballs              *HappyEyeballsConfig    `json:"happyEyeballs,omitempty"`
+	TrustedXForwardedFor       []string                `json:"trustedXForwardedFor,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -210,9 +210,9 @@ func (*SocketConfig) SettingsName() string {
 
 // HappyEyeballsConfig is settings this package reads.
 type HappyEyeballsConfig struct {
-	PrioritizeIpv6 bool `json:"prioritizeIpv6,omitempty"`
-	Interleave uint32 `json:"interleave,omitempty"`
-	TryDelayMs uint64 `json:"tryDelayMs,omitempty"`
+	PrioritizeIpv6   bool   `json:"prioritizeIpv6,omitempty"`
+	Interleave       uint32 `json:"interleave,omitempty"`
+	TryDelayMs       uint64 `json:"tryDelayMs,omitempty"`
 	MaxConcurrentTry uint32 `json:"maxConcurrentTry,omitempty"`
 }
 
@@ -229,7 +229,7 @@ func (*HappyEyeballsConfig) SettingsName() string {
 func (c *TransportConfig) MarshalJSON() ([]byte, error) {
 	type plain TransportConfig
 	return json.Marshal(struct {
-		ProtocolName string `json:"protocolName,omitempty"`
+		ProtocolName string               `json:"protocolName,omitempty"`
 		Settings     *serial.TypedMessage `json:"settings,omitempty"`
 	}{
 		ProtocolName: c.ProtocolName,
@@ -240,7 +240,7 @@ func (c *TransportConfig) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON reads the settings of a transport as the type they name.
 func (c *TransportConfig) UnmarshalJSON(b []byte) error {
 	var in struct {
-		ProtocolName string `json:"protocolName,omitempty"`
+		ProtocolName string               `json:"protocolName,omitempty"`
 		Settings     *serial.TypedMessage `json:"settings,omitempty"`
 	}
 	if err := json.Unmarshal(b, &in); err != nil {
@@ -258,16 +258,16 @@ func (c *TransportConfig) UnmarshalJSON(b []byte) error {
 // MarshalJSON writes a stream setting as the named values they are.
 func (c *StreamConfig) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Address           *net.IPOrDomain    `json:"address,omitempty"`
-		Port              uint32             `json:"port,omitempty"`
-		ProtocolName      string             `json:"protocolName,omitempty"`
-		TransportSettings []*TransportConfig `json:"transportSettings,omitempty"`
-		SecurityType      string             `json:"securityType,omitempty"`
+		Address           *net.IPOrDomain        `json:"address,omitempty"`
+		Port              uint32                 `json:"port,omitempty"`
+		ProtocolName      string                 `json:"protocolName,omitempty"`
+		TransportSettings []*TransportConfig     `json:"transportSettings,omitempty"`
+		SecurityType      string                 `json:"securityType,omitempty"`
 		SecuritySettings  []*serial.TypedMessage `json:"securitySettings,omitempty"`
 		Udpmasks          []*serial.TypedMessage `json:"udpmasks,omitempty"`
 		Tcpmasks          []*serial.TypedMessage `json:"tcpmasks,omitempty"`
-		QuicParams        *QuicParams        `json:"quicParams,omitempty"`
-		SocketSettings    *SocketConfig      `json:"socketSettings,omitempty"`
+		QuicParams        *QuicParams            `json:"quicParams,omitempty"`
+		SocketSettings    *SocketConfig          `json:"socketSettings,omitempty"`
 	}{
 		Address:           c.Address,
 		Port:              c.Port,
@@ -285,16 +285,16 @@ func (c *StreamConfig) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON reads a stream setting as the types they name.
 func (c *StreamConfig) UnmarshalJSON(b []byte) error {
 	var in struct {
-		Address           *net.IPOrDomain    `json:"address,omitempty"`
-		Port              uint32             `json:"port,omitempty"`
-		ProtocolName      string             `json:"protocolName,omitempty"`
-		TransportSettings []*TransportConfig `json:"transportSettings,omitempty"`
-		SecurityType      string             `json:"securityType,omitempty"`
+		Address           *net.IPOrDomain        `json:"address,omitempty"`
+		Port              uint32                 `json:"port,omitempty"`
+		ProtocolName      string                 `json:"protocolName,omitempty"`
+		TransportSettings []*TransportConfig     `json:"transportSettings,omitempty"`
+		SecurityType      string                 `json:"securityType,omitempty"`
 		SecuritySettings  []*serial.TypedMessage `json:"securitySettings,omitempty"`
 		Udpmasks          []*serial.TypedMessage `json:"udpmasks,omitempty"`
 		Tcpmasks          []*serial.TypedMessage `json:"tcpmasks,omitempty"`
-		QuicParams        *QuicParams        `json:"quicParams,omitempty"`
-		SocketSettings    *SocketConfig      `json:"socketSettings,omitempty"`
+		QuicParams        *QuicParams            `json:"quicParams,omitempty"`
+		SocketSettings    *SocketConfig          `json:"socketSettings,omitempty"`
 	}
 	if err := json.Unmarshal(b, &in); err != nil {
 		return err

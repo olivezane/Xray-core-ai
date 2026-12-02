@@ -13,8 +13,8 @@ type Family int32
 
 const (
 	Family_Dual Family = 0
-	Family_V4 Family = 1
-	Family_V6 Family = 2
+	Family_V4   Family = 1
+	Family_V6   Family = 2
 )
 
 func (x Family) String() string {
@@ -32,8 +32,8 @@ func (x Family) String() string {
 
 // PortMapping is settings this package reads.
 type PortMapping struct {
-	Enabled bool `json:"enabled,omitempty"`
-	Timeout int64 `json:"timeout,omitempty"`
+	Enabled  bool  `json:"enabled,omitempty"`
+	Timeout  int64 `json:"timeout,omitempty"`
 	Lifetime int64 `json:"lifetime,omitempty"`
 }
 
@@ -44,14 +44,14 @@ func (*PortMapping) SettingsName() string {
 
 // Config is settings this package reads.
 type Config struct {
-	Scheme string `json:"scheme,omitempty"`
-	Host string `json:"host,omitempty"`
-	Port string `json:"port,omitempty"`
-	Token string `json:"token,omitempty"`
-	ID string `json:"ID,omitempty"`
-	StunServers []string `json:"stunServers,omitempty"`
-	TlsConfig *tls.Config `json:"tlsConfig,omitempty"`
-	IPMode string `json:"IPMode,omitempty"`
+	Scheme      string       `json:"scheme,omitempty"`
+	Host        string       `json:"host,omitempty"`
+	Port        string       `json:"port,omitempty"`
+	Token       string       `json:"token,omitempty"`
+	ID          string       `json:"ID,omitempty"`
+	StunServers []string     `json:"stunServers,omitempty"`
+	TlsConfig   *tls.Config  `json:"tlsConfig,omitempty"`
+	IPMode      string       `json:"IPMode,omitempty"`
 	PortMapping *PortMapping `json:"portMapping,omitempty"`
 }
 

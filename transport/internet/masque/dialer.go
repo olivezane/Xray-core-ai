@@ -340,4 +340,3 @@ func setUserAgent(header http.Header) {
 		header.Del("User-Agent")
 	}
 }
-

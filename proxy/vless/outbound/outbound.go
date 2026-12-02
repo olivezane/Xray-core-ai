@@ -477,7 +477,7 @@ var ConfigObjects = []common.ConfigObject{
 		// name like one.
 		Also: []interface{}{(*vless.Account)(nil)},
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return New(ctx, config.(*Config))
-	},
+			return New(ctx, config.(*Config))
+		},
 	},
 }

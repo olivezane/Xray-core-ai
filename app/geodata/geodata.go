@@ -154,7 +154,7 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
-		return New(ctx, cfg.(*Config))
-	},
+			return New(ctx, cfg.(*Config))
+		},
 	},
 }

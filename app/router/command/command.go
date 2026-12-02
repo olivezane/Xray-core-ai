@@ -152,8 +152,8 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
-		s := core.MustFromContext(ctx)
-		return &service{v: s}, nil
-	},
+			s := core.MustFromContext(ctx)
+			return &service{v: s}, nil
+		},
 	},
 }

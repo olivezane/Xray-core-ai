@@ -16,12 +16,12 @@ var ConfigObjects = []common.ConfigObject{
 		// name like one: it is the account of a wireguard user.
 		Also: []interface{}{(*PeerConfig)(nil)},
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		deviceConfig := config.(*DeviceConfig)
-		if deviceConfig.IsClient {
-			return NewClient(ctx, deviceConfig)
-		} else {
-			return NewServer(ctx, deviceConfig)
-		}
-	},
+			deviceConfig := config.(*DeviceConfig)
+			if deviceConfig.IsClient {
+				return NewClient(ctx, deviceConfig)
+			} else {
+				return NewServer(ctx, deviceConfig)
+			}
+		},
 	},
 }

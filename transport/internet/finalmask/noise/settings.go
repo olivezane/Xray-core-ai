@@ -11,13 +11,13 @@ import (
 type Segment_Kind int32
 
 const (
-	Segment_BYTES Segment_Kind = 0
-	Segment_RANDOM Segment_Kind = 1
+	Segment_BYTES        Segment_Kind = 0
+	Segment_RANDOM       Segment_Kind = 1
 	Segment_RANDOM_ASCII Segment_Kind = 2
 	Segment_RANDOM_DIGIT Segment_Kind = 3
-	Segment_TIMESTAMP Segment_Kind = 4
-	Segment_COUNTER Segment_Kind = 5
-	Segment_NONCE Segment_Kind = 6
+	Segment_TIMESTAMP    Segment_Kind = 4
+	Segment_COUNTER      Segment_Kind = 5
+	Segment_NONCE        Segment_Kind = 6
 )
 
 func (x Segment_Kind) String() string {
@@ -43,10 +43,10 @@ func (x Segment_Kind) String() string {
 
 // Segment is settings this package reads.
 type Segment struct {
-	Kind Segment_Kind `json:"kind,omitempty"`
-	Bytes []byte `json:"bytes,omitempty"`
-	MinSize int64 `json:"minSize,omitempty"`
-	MaxSize int64 `json:"maxSize,omitempty"`
+	Kind    Segment_Kind `json:"kind,omitempty"`
+	Bytes   []byte       `json:"bytes,omitempty"`
+	MinSize int64        `json:"minSize,omitempty"`
+	MaxSize int64        `json:"maxSize,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -56,14 +56,14 @@ func (*Segment) SettingsName() string {
 
 // Item is settings this package reads.
 type Item struct {
-	RandMin int64 `json:"randMin,omitempty"`
-	RandMax int64 `json:"randMax,omitempty"`
-	RandRangeMin int32 `json:"randRangeMin,omitempty"`
-	RandRangeMax int32 `json:"randRangeMax,omitempty"`
-	Packet []byte `json:"packet,omitempty"`
-	DelayMin int64 `json:"delayMin,omitempty"`
-	DelayMax int64 `json:"delayMax,omitempty"`
-	Segments []*Segment `json:"segments,omitempty"`
+	RandMin      int64      `json:"randMin,omitempty"`
+	RandMax      int64      `json:"randMax,omitempty"`
+	RandRangeMin int32      `json:"randRangeMin,omitempty"`
+	RandRangeMax int32      `json:"randRangeMax,omitempty"`
+	Packet       []byte     `json:"packet,omitempty"`
+	DelayMin     int64      `json:"delayMin,omitempty"`
+	DelayMax     int64      `json:"delayMax,omitempty"`
+	Segments     []*Segment `json:"segments,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -73,10 +73,10 @@ func (*Item) SettingsName() string {
 
 // Config is settings this package reads.
 type Config struct {
-	ResetMin int64 `json:"resetMin,omitempty"`
-	ResetMax int64 `json:"resetMax,omitempty"`
-	Items []*Item `json:"items,omitempty"`
-	Script string `json:"script,omitempty"`
+	ResetMin int64   `json:"resetMin,omitempty"`
+	ResetMax int64   `json:"resetMax,omitempty"`
+	Items    []*Item `json:"items,omitempty"`
+	Script   string  `json:"script,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

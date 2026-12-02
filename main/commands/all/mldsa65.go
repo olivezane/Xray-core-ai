@@ -21,7 +21,6 @@ From seed: {{.Exec}} mldsa65 -i "seed (base64.RawURLEncoding)"
 `,
 }
 
-
 var input_mldsa65 = cmdMLDSA65.Flag.String("i", "", "")
 
 func executeMLDSA65(cmd *base.Command, args []string) {

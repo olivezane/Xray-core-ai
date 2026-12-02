@@ -10,10 +10,10 @@ import (
 
 // ServerConfig is settings this package reads.
 type ServerConfig struct {
-	Method string `json:"method,omitempty"`
-	Key string `json:"key,omitempty"`
-	Email string `json:"email,omitempty"`
-	Level int32 `json:"level,omitempty"`
+	Method  string        `json:"method,omitempty"`
+	Key     string        `json:"key,omitempty"`
+	Email   string        `json:"email,omitempty"`
+	Level   int32         `json:"level,omitempty"`
 	Network []net.Network `json:"network,omitempty"`
 }
 
@@ -24,10 +24,10 @@ func (*ServerConfig) SettingsName() string {
 
 // MultiUserServerConfig is settings this package reads.
 type MultiUserServerConfig struct {
-	Method string `json:"method,omitempty"`
-	Key string `json:"key,omitempty"`
-	Users []*protocol.User `json:"users,omitempty"`
-	Network []net.Network `json:"network,omitempty"`
+	Method  string           `json:"method,omitempty"`
+	Key     string           `json:"key,omitempty"`
+	Users   []*protocol.User `json:"users,omitempty"`
+	Network []net.Network    `json:"network,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -37,11 +37,11 @@ func (*MultiUserServerConfig) SettingsName() string {
 
 // RelayDestination is settings this package reads.
 type RelayDestination struct {
-	Key string `json:"key,omitempty"`
+	Key     string          `json:"key,omitempty"`
 	Address *net.IPOrDomain `json:"address,omitempty"`
-	Port uint32 `json:"port,omitempty"`
-	Email string `json:"email,omitempty"`
-	Level int32 `json:"level,omitempty"`
+	Port    uint32          `json:"port,omitempty"`
+	Email   string          `json:"email,omitempty"`
+	Level   int32           `json:"level,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -51,10 +51,10 @@ func (*RelayDestination) SettingsName() string {
 
 // RelayServerConfig is settings this package reads.
 type RelayServerConfig struct {
-	Method string `json:"method,omitempty"`
-	Key string `json:"key,omitempty"`
+	Method       string              `json:"method,omitempty"`
+	Key          string              `json:"key,omitempty"`
 	Destinations []*RelayDestination `json:"destinations,omitempty"`
-	Network []net.Network `json:"network,omitempty"`
+	Network      []net.Network       `json:"network,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -75,9 +75,9 @@ func (*Account) SettingsName() string {
 // ClientConfig is settings this package reads.
 type ClientConfig struct {
 	Address *net.IPOrDomain `json:"address,omitempty"`
-	Port uint32 `json:"port,omitempty"`
-	Method string `json:"method,omitempty"`
-	Key string `json:"key,omitempty"`
+	Port    uint32          `json:"port,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Key     string          `json:"key,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

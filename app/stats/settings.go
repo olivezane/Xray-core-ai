@@ -14,9 +14,9 @@ func (*Config) SettingsName() string {
 
 // ChannelConfig is settings this package reads.
 type ChannelConfig struct {
-	Blocking bool `json:"Blocking,omitempty"`
+	Blocking        bool  `json:"Blocking,omitempty"`
 	SubscriberLimit int32 `json:"SubscriberLimit,omitempty"`
-	BufferSize int32 `json:"BufferSize,omitempty"`
+	BufferSize      int32 `json:"BufferSize,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

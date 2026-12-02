@@ -5,17 +5,17 @@ package hysteria
 
 // Config is settings this package reads.
 type Config struct {
-	Auth string `json:"auth,omitempty"`
-	UdpIdleTimeout int64 `json:"udpIdleTimeout,omitempty"`
-	MasqType string `json:"masqType,omitempty"`
-	MasqFile string `json:"masqFile,omitempty"`
-	MasqUrl string `json:"masqUrl,omitempty"`
-	MasqUrlRewriteHost bool `json:"masqUrlRewriteHost,omitempty"`
-	MasqUrlXForwarded bool `json:"masqUrlXForwarded,omitempty"`
-	MasqUrlInsecure bool `json:"masqUrlInsecure,omitempty"`
-	MasqString string `json:"masqString,omitempty"`
-	MasqStringHeaders map[string]string `json:"masqStringHeaders,omitempty"`
-	MasqStringStatusCode int32 `json:"masqStringStatusCode,omitempty"`
+	Auth                 string            `json:"auth,omitempty"`
+	UdpIdleTimeout       int64             `json:"udpIdleTimeout,omitempty"`
+	MasqType             string            `json:"masqType,omitempty"`
+	MasqFile             string            `json:"masqFile,omitempty"`
+	MasqUrl              string            `json:"masqUrl,omitempty"`
+	MasqUrlRewriteHost   bool              `json:"masqUrlRewriteHost,omitempty"`
+	MasqUrlXForwarded    bool              `json:"masqUrlXForwarded,omitempty"`
+	MasqUrlInsecure      bool              `json:"masqUrlInsecure,omitempty"`
+	MasqString           string            `json:"masqString,omitempty"`
+	MasqStringHeaders    map[string]string `json:"masqStringHeaders,omitempty"`
+	MasqStringStatusCode int32             `json:"masqStringStatusCode,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

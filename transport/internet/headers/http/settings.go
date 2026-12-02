@@ -5,7 +5,7 @@ package http
 
 // Header is settings this package reads.
 type Header struct {
-	Name string `json:"name,omitempty"`
+	Name  string   `json:"name,omitempty"`
 	Value []string `json:"value,omitempty"`
 }
 
@@ -36,10 +36,10 @@ func (*Method) SettingsName() string {
 
 // RequestConfig is settings this package reads.
 type RequestConfig struct {
-	Version *Version `json:"version,omitempty"`
-	Method *Method `json:"method,omitempty"`
-	Uri []string `json:"uri,omitempty"`
-	Header []*Header `json:"header,omitempty"`
+	Version *Version  `json:"version,omitempty"`
+	Method  *Method   `json:"method,omitempty"`
+	Uri     []string  `json:"uri,omitempty"`
+	Header  []*Header `json:"header,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -49,7 +49,7 @@ func (*RequestConfig) SettingsName() string {
 
 // Status is settings this package reads.
 type Status struct {
-	Code string `json:"code,omitempty"`
+	Code   string `json:"code,omitempty"`
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -60,9 +60,9 @@ func (*Status) SettingsName() string {
 
 // ResponseConfig is settings this package reads.
 type ResponseConfig struct {
-	Version *Version `json:"version,omitempty"`
-	Status *Status `json:"status,omitempty"`
-	Header []*Header `json:"header,omitempty"`
+	Version *Version  `json:"version,omitempty"`
+	Status  *Status   `json:"status,omitempty"`
+	Header  []*Header `json:"header,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -72,7 +72,7 @@ func (*ResponseConfig) SettingsName() string {
 
 // Config is settings this package reads.
 type Config struct {
-	Request *RequestConfig `json:"request,omitempty"`
+	Request  *RequestConfig  `json:"request,omitempty"`
 	Response *ResponseConfig `json:"response,omitempty"`
 }
 

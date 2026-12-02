@@ -227,7 +227,7 @@ var ConfigObjectsShadowsocks2022Outbound = []common.ConfigObject{
 		// crosses the API by name like one.
 		Also: []interface{}{(*Account)(nil)},
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return NewClient(ctx, config.(*ClientConfig))
-	},
+			return NewClient(ctx, config.(*ClientConfig))
+		},
 	},
 }

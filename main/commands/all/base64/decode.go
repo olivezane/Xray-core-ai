@@ -27,7 +27,6 @@ Examples:
 
 var decodeGzipEnabled = cmdDecode.Flag.Bool("gzip", false, "Decompress the decoded bytes with gzip.")
 
-
 func executeDecode(cmd *base.Command, args []string) {
 	if len(args) == 0 || len(args) > 2 {
 		cmd.Usage()

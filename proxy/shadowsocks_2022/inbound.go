@@ -185,7 +185,7 @@ var ConfigObjectsShadowsocks2022Inbound = []common.ConfigObject{
 	{
 		Config: (*ServerConfig)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return NewServer(ctx, config.(*ServerConfig))
-	},
+			return NewServer(ctx, config.(*ServerConfig))
+		},
 	},
 }

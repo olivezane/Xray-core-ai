@@ -3,7 +3,8 @@ package websocket
 import (
 	"net/http"
 
-	"github.com/xtls/xray-core/common/utils")
+	"github.com/xtls/xray-core/common/utils"
+)
 
 func (c *Config) GetNormalizedPath() string {
 	path := c.Path

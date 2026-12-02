@@ -294,13 +294,13 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		r := new(Router)
-		if err := core.RequireFeatures(ctx, func(d dns.Client, ohm outbound.Manager, dispatcher routing.Dispatcher) error {
-			return r.Init(ctx, config.(*Config), d, ohm, dispatcher)
-		}); err != nil {
-			return nil, err
-		}
-		return r, nil
-	},
+			r := new(Router)
+			if err := core.RequireFeatures(ctx, func(d dns.Client, ohm outbound.Manager, dispatcher routing.Dispatcher) error {
+				return r.Init(ctx, config.(*Config), d, ohm, dispatcher)
+			}); err != nil {
+				return nil, err
+			}
+			return r, nil
+		},
 	},
 }

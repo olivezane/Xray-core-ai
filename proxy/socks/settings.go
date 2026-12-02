@@ -13,7 +13,7 @@ import (
 type AuthType int32
 
 const (
-	AuthType_NO_AUTH AuthType = 0
+	AuthType_NO_AUTH  AuthType = 0
 	AuthType_PASSWORD AuthType = 1
 )
 
@@ -41,11 +41,11 @@ func (*Account) SettingsName() string {
 
 // ServerConfig is settings this package reads.
 type ServerConfig struct {
-	AuthType AuthType `json:"authType,omitempty"`
-	Accounts map[string]string `json:"accounts,omitempty"`
-	Address *net.IPOrDomain `json:"address,omitempty"`
-	UdpEnabled bool `json:"udpEnabled,omitempty"`
-	UserLevel uint32 `json:"userLevel,omitempty"`
+	AuthType   AuthType          `json:"authType,omitempty"`
+	Accounts   map[string]string `json:"accounts,omitempty"`
+	Address    *net.IPOrDomain   `json:"address,omitempty"`
+	UdpEnabled bool              `json:"udpEnabled,omitempty"`
+	UserLevel  uint32            `json:"userLevel,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

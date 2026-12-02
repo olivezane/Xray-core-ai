@@ -281,23 +281,23 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*FakeDnsPool)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		var f *Holder
-		var err error
-		if f, err = NewFakeDNSHolderConfigOnly(config.(*FakeDnsPool)); err != nil {
-			return nil, err
-		}
-		return f, nil
-	},
+			var f *Holder
+			var err error
+			if f, err = NewFakeDNSHolderConfigOnly(config.(*FakeDnsPool)); err != nil {
+				return nil, err
+			}
+			return f, nil
+		},
 	},
 	{
 		Config: (*FakeDnsPoolMulti)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		var f *HolderMulti
-		var err error
-		if f, err = NewFakeDNSHolderMulti(config.(*FakeDnsPoolMulti)); err != nil {
-			return nil, err
-		}
-		return f, nil
-	},
+			var f *HolderMulti
+			var err error
+			if f, err = NewFakeDNSHolderMulti(config.(*FakeDnsPoolMulti)); err != nil {
+				return nil, err
+			}
+			return f, nil
+		},
 	},
 }

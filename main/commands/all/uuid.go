@@ -19,7 +19,6 @@ UUIDv5 (from input): {{.Exec}} uuid -i "example"
 `,
 }
 
-
 var input = cmdUUID.Flag.String("i", "", "")
 
 func executeUUID(cmd *base.Command, args []string) {

@@ -312,7 +312,7 @@ var ConfigObjectsShadowsocks2022InboundMulti = []common.ConfigObject{
 	{
 		Config: (*MultiUserServerConfig)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return NewMultiServer(ctx, config.(*MultiUserServerConfig))
-	},
+			return NewMultiServer(ctx, config.(*MultiUserServerConfig))
+		},
 	},
 }

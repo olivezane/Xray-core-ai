@@ -46,7 +46,6 @@ Arguments:
 `,
 }
 
-
 var (
 	certDomainNames stringList
 	_               = func() bool {

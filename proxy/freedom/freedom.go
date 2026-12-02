@@ -911,17 +911,17 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		h := new(Handler)
-		if streamSettings, ok := session.StreamSettingsFromContext(ctx).(*internet.MemoryStreamConfig); ok && streamSettings.SocketSettings != nil {
-			h.resolveStrategy = streamSettings.SocketSettings.DomainStrategy
-			h.usesDialerProxy = len(streamSettings.SocketSettings.DialerProxy) > 0
-		}
-		if err := core.RequireFeatures(ctx, func(pm policy.Manager) error {
-			return h.Init(config.(*Config), pm)
-		}); err != nil {
-			return nil, err
-		}
-		return h, nil
-	},
+			h := new(Handler)
+			if streamSettings, ok := session.StreamSettingsFromContext(ctx).(*internet.MemoryStreamConfig); ok && streamSettings.SocketSettings != nil {
+				h.resolveStrategy = streamSettings.SocketSettings.DomainStrategy
+				h.usesDialerProxy = len(streamSettings.SocketSettings.DialerProxy) > 0
+			}
+			if err := core.RequireFeatures(ctx, func(pm policy.Manager) error {
+				return h.Init(config.(*Config), pm)
+			}); err != nil {
+				return nil, err
+			}
+			return h, nil
+		},
 	},
 }

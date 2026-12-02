@@ -1,7 +1,6 @@
 package conf
 
 import (
-	"sync"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -15,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 
 	googleuuid "github.com/google/uuid"
 	"github.com/xtls/xray-core/common"

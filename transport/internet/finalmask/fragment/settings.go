@@ -5,14 +5,14 @@ package fragment
 
 // Config is settings this package reads.
 type Config struct {
-	PacketsFrom int64 `json:"packetsFrom,omitempty"`
-	PacketsTo int64 `json:"packetsTo,omitempty"`
-	MaxSplitMin int64 `json:"maxSplitMin,omitempty"`
-	MaxSplitMax int64 `json:"maxSplitMax,omitempty"`
-	LengthsMin []int64 `json:"lengthsMin,omitempty"`
-	LengthsMax []int64 `json:"lengthsMax,omitempty"`
-	DelaysMin []int64 `json:"delaysMin,omitempty"`
-	DelaysMax []int64 `json:"delaysMax,omitempty"`
+	PacketsFrom int64   `json:"packetsFrom,omitempty"`
+	PacketsTo   int64   `json:"packetsTo,omitempty"`
+	MaxSplitMin int64   `json:"maxSplitMin,omitempty"`
+	MaxSplitMax int64   `json:"maxSplitMax,omitempty"`
+	LengthsMin  []int64 `json:"lengthsMin,omitempty"`
+	LengthsMax  []int64 `json:"lengthsMax,omitempty"`
+	DelaysMin   []int64 `json:"delaysMin,omitempty"`
+	DelaysMax   []int64 `json:"delaysMax,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

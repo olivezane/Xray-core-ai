@@ -42,9 +42,9 @@ func mergeConfigs(files []*core.ConfigSource) (*conf.Config, error) {
 			return nil, errors.New("failed to read config: ", file).Base(err)
 		}
 		decoder, found := ReaderDecoderFor(file.Format)
-	if !found {
-		return nil, errors.New("no decoder for format ", file.Format)
-	}
+		if !found {
+			return nil, errors.New("no decoder for format ", file.Format)
+		}
 		if file.Format == "json" && UseStrictJSON {
 			decoder = DecodeJSONConfigStrict
 		}

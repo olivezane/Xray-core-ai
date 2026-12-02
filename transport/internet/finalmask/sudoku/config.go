@@ -4,6 +4,7 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/transport/internet/finalmask"
 )
+
 // Config is the settings of the sudoku mask.
 type Config struct {
 	Password     string   `json:"password,omitempty"`
@@ -13,6 +14,7 @@ type Config struct {
 	PaddingMax   uint32   `json:"padding_max,omitempty"`
 	CustomTables []string `json:"custom_tables,omitempty"`
 }
+
 // SettingsName is what a configuration written for the API calls these settings.
 func (*Config) SettingsName() string {
 	return "xray.transport.internet.finalmask.sudoku.Config"

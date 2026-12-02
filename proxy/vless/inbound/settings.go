@@ -24,13 +24,13 @@ func (*Fallback) SettingsName() string {
 
 // Config is settings this package reads.
 type Config struct {
-	Users []*protocol.User `json:"users,omitempty"`
-	Fallbacks []*Fallback `json:"fallbacks,omitempty"`
-	Decryption string `json:"decryption,omitempty"`
-	XorMode uint32 `json:"xorMode,omitempty"`
-	SecondsFrom int64 `json:"secondsFrom,omitempty"`
-	SecondsTo int64 `json:"secondsTo,omitempty"`
-	Padding string `json:"padding,omitempty"`
+	Users       []*protocol.User `json:"users,omitempty"`
+	Fallbacks   []*Fallback      `json:"fallbacks,omitempty"`
+	Decryption  string           `json:"decryption,omitempty"`
+	XorMode     uint32           `json:"xorMode,omitempty"`
+	SecondsFrom int64            `json:"secondsFrom,omitempty"`
+	SecondsTo   int64            `json:"secondsTo,omitempty"`
+	Padding     string           `json:"padding,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

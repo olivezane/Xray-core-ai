@@ -17,7 +17,6 @@ For Std Encoding: {{.Exec}} x25519 --std-encoding
 `,
 }
 
-
 var (
 	input_stdEncoding = cmdX25519.Flag.Bool("std-encoding", false, "")
 	input_x25519      = cmdX25519.Flag.String("i", "", "")

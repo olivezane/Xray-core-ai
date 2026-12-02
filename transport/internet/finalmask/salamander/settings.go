@@ -15,9 +15,9 @@ func (*Config) SettingsName() string {
 
 // GeckoConfig is settings this package reads.
 type GeckoConfig struct {
-	Password string `json:"password,omitempty"`
-	MinPacketSize int32 `json:"MinPacketSize,omitempty"`
-	MaxPacketSize int32 `json:"MaxPacketSize,omitempty"`
+	Password      string `json:"password,omitempty"`
+	MinPacketSize int32  `json:"MinPacketSize,omitempty"`
+	MaxPacketSize int32  `json:"MaxPacketSize,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

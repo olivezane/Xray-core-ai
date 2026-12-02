@@ -9,11 +9,11 @@ import (
 
 // PeerConfig is settings this package reads.
 type PeerConfig struct {
-	PublicKey string `json:"publicKey,omitempty"`
-	PreSharedKey string `json:"preSharedKey,omitempty"`
-	Endpoint string `json:"endpoint,omitempty"`
-	KeepAlive string `json:"keepAlive,omitempty"`
-	AllowedIps []string `json:"allowedIps,omitempty"`
+	PublicKey    string   `json:"publicKey,omitempty"`
+	PreSharedKey string   `json:"preSharedKey,omitempty"`
+	Endpoint     string   `json:"endpoint,omitempty"`
+	KeepAlive    string   `json:"keepAlive,omitempty"`
+	AllowedIps   []string `json:"allowedIps,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -23,15 +23,15 @@ func (*PeerConfig) SettingsName() string {
 
 // DeviceConfig is settings this package reads.
 type DeviceConfig struct {
-	SecretKey string `json:"secretKey,omitempty"`
-	Endpoint []string `json:"endpoint,omitempty"`
-	Peers []*PeerConfig `json:"peers,omitempty"`
-	Users []*protocol.User `json:"users,omitempty"`
-	Mtu int32 `json:"mtu,omitempty"`
-	Reserved []byte `json:"reserved,omitempty"`
-	IsClient bool `json:"isClient,omitempty"`
-	NoKernelTun bool `json:"noKernelTun,omitempty"`
-	DNS []string `json:"DNS,omitempty"`
+	SecretKey   string           `json:"secretKey,omitempty"`
+	Endpoint    []string         `json:"endpoint,omitempty"`
+	Peers       []*PeerConfig    `json:"peers,omitempty"`
+	Users       []*protocol.User `json:"users,omitempty"`
+	Mtu         int32            `json:"mtu,omitempty"`
+	Reserved    []byte           `json:"reserved,omitempty"`
+	IsClient    bool             `json:"isClient,omitempty"`
+	NoKernelTun bool             `json:"noKernelTun,omitempty"`
+	DNS         []string         `json:"DNS,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

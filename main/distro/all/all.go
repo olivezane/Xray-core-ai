@@ -31,8 +31,8 @@ import (
 	appcommander "github.com/xtls/xray-core/app/commander"
 	applogcommand "github.com/xtls/xray-core/app/log/command"
 	appproxymancommand "github.com/xtls/xray-core/app/proxyman/command"
-	appstatscommand "github.com/xtls/xray-core/app/stats/command"
 	approutercommand "github.com/xtls/xray-core/app/router/command"
+	appstatscommand "github.com/xtls/xray-core/app/stats/command"
 
 	// Developer preview services
 	appobservatorycommand "github.com/xtls/xray-core/app/observatory/command"
@@ -72,9 +72,9 @@ import (
 	proxywireguard "github.com/xtls/xray-core/proxy/wireguard"
 
 	// Transports. The list itself is transport/internet/transports.
-	_ "github.com/xtls/xray-core/transport/internet/transports"
 	_ "github.com/xtls/xray-core/transport/internet/reality"
 	_ "github.com/xtls/xray-core/transport/internet/tls"
+	_ "github.com/xtls/xray-core/transport/internet/transports"
 
 	// Transport headers. The list itself is transport/internet/headers.
 	_ "github.com/xtls/xray-core/transport/internet/headers"

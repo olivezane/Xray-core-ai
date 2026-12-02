@@ -167,4 +167,3 @@ func ListenHTTPUpgrade(ctx context.Context, address net.Address, port net.Port, 
 	go serverInstance.keepAccepting()
 	return serverInstance, nil
 }
-

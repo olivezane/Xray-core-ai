@@ -289,14 +289,14 @@ type DNSOutboundRule struct {
 
 // DNSOutbound is the settings of a DNS outbound.
 type DNSOutbound struct {
-	RewriteNetwork Network             `json:"rewriteNetwork"`
-	RewriteAddress *Address            `json:"rewriteAddress"`
-	RewritePort    uint16              `json:"rewritePort"`
-	Network        Network             `json:"network"`
-	Address        *Address            `json:"address"`
-	Port           uint16              `json:"port"`
-	UserLevel      uint32              `json:"userLevel"`
-	Rules          []*DNSOutboundRule  `json:"rules"`
-	NonIPQuery     *string             `json:"nonIPQuery"`
-	BlockTypes     *[]int32            `json:"blockTypes"`
+	RewriteNetwork Network            `json:"rewriteNetwork"`
+	RewriteAddress *Address           `json:"rewriteAddress"`
+	RewritePort    uint16             `json:"rewritePort"`
+	Network        Network            `json:"network"`
+	Address        *Address           `json:"address"`
+	Port           uint16             `json:"port"`
+	UserLevel      uint32             `json:"userLevel"`
+	Rules          []*DNSOutboundRule `json:"rules"`
+	NonIPQuery     *string            `json:"nonIPQuery"`
+	BlockTypes     *[]int32           `json:"blockTypes"`
 }

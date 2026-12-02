@@ -9,8 +9,8 @@ import (
 
 // ClientConfig is settings this package reads.
 type ClientConfig struct {
-	Server *protocol.ServerEndpoint `json:"server,omitempty"`
-	RemoteDns []string `json:"remoteDns,omitempty"`
+	Server    *protocol.ServerEndpoint `json:"server,omitempty"`
+	RemoteDns []string                 `json:"remoteDns,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -30,9 +30,9 @@ func (*Account) SettingsName() string {
 
 // ServerConfig is settings this package reads.
 type ServerConfig struct {
-	Users []*protocol.User `json:"users,omitempty"`
-	Address []string `json:"address,omitempty"`
-	Mtu uint32 `json:"mtu,omitempty"`
+	Users   []*protocol.User `json:"users,omitempty"`
+	Address []string         `json:"address,omitempty"`
+	Mtu     uint32           `json:"mtu,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

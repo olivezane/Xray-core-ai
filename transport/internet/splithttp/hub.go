@@ -616,7 +616,6 @@ func getTLSConfig(streamSettings *internet.MemoryStreamConfig) *gotls.Config {
 	return config.GetTLSConfig()
 }
 
-
 type QListener struct {
 	http3.QUICListener
 	quicParams *internet.QuicParams

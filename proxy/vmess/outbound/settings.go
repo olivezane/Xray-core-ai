@@ -10,8 +10,8 @@ import (
 
 // Config is settings this package reads.
 type Config struct {
-	Receiver *protocol.ServerEndpoint `json:"Receiver,omitempty"`
-	Multiplex *vless.Multiplex `json:"multiplex,omitempty"`
+	Receiver  *protocol.ServerEndpoint `json:"Receiver,omitempty"`
+	Multiplex *vless.Multiplex         `json:"multiplex,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

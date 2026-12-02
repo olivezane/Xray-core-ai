@@ -20,9 +20,9 @@ func (*Account) SettingsName() string {
 
 // ServerConfig is settings this package reads.
 type ServerConfig struct {
-	Accounts map[string]string `json:"accounts,omitempty"`
-	AllowTransparent bool `json:"allowTransparent,omitempty"`
-	UserLevel uint32 `json:"userLevel,omitempty"`
+	Accounts         map[string]string `json:"accounts,omitempty"`
+	AllowTransparent bool              `json:"allowTransparent,omitempty"`
+	UserLevel        uint32            `json:"userLevel,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -32,7 +32,7 @@ func (*ServerConfig) SettingsName() string {
 
 // Header is settings this package reads.
 type Header struct {
-	Key string `json:"key,omitempty"`
+	Key   string `json:"key,omitempty"`
 	Value string `json:"value,omitempty"`
 }
 
@@ -44,7 +44,7 @@ func (*Header) SettingsName() string {
 // ClientConfig is settings this package reads.
 type ClientConfig struct {
 	Server *protocol.ServerEndpoint `json:"server,omitempty"`
-	Header []*Header `json:"header,omitempty"`
+	Header []*Header                `json:"header,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

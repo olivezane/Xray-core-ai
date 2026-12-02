@@ -27,7 +27,7 @@ var ConfigObjectsCommanderService = []common.ConfigObject{
 	{
 		Config: (*ReflectionConfig)(nil),
 		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
-		return reflectionService{}, nil
-	},
+			return reflectionService{}, nil
+		},
 	},
 }

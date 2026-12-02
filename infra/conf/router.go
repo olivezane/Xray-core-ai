@@ -8,7 +8,6 @@ import (
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/geodata"
 	coreconfig "github.com/xtls/xray-core/core/config"
-
 )
 
 // StrategyConfig is the strategy of a balancer, from the configuration model.

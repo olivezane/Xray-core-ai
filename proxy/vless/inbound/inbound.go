@@ -620,28 +620,28 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		var dc dns.Client
-		if err := core.RequireFeatures(ctx, func(d dns.Client) error {
-			dc = d
-			return nil
-		}); err != nil {
-			return nil, err
-		}
-
-		c := config.(*Config)
-
-		validator := new(vless.MemoryValidator)
-		for _, user := range c.Users {
-			u, err := user.ToMemoryUser()
-			if err != nil {
-				return nil, errors.New("failed to get VLESS user").Base(err)
+			var dc dns.Client
+			if err := core.RequireFeatures(ctx, func(d dns.Client) error {
+				dc = d
+				return nil
+			}); err != nil {
+				return nil, err
 			}
-			if err := validator.Add(u); err != nil {
-				return nil, errors.New("failed to initiate user").Base(err)
-			}
-		}
 
-		return New(ctx, c, dc, validator)
-	},
+			c := config.(*Config)
+
+			validator := new(vless.MemoryValidator)
+			for _, user := range c.Users {
+				u, err := user.ToMemoryUser()
+				if err != nil {
+					return nil, errors.New("failed to get VLESS user").Base(err)
+				}
+				if err := validator.Add(u); err != nil {
+					return nil, errors.New("failed to initiate user").Base(err)
+				}
+			}
+
+			return New(ctx, c, dc, validator)
+		},
 	},
 }

@@ -3,10 +3,10 @@ package metrics
 import (
 	"context"
 	"encoding/json"
-	"os"
 	stdnet "net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/xtls/xray-core/app/dispatcher"

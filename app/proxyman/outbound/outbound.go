@@ -197,13 +197,13 @@ var ConfigObjects = []common.ConfigObject{
 		// name like one.
 		Also: []interface{}{(*proxyman.SenderConfig)(nil)},
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return New(ctx, config.(*proxyman.OutboundConfig))
-	},
+			return New(ctx, config.(*proxyman.OutboundConfig))
+		},
 	},
 	{
 		Config: (*core.OutboundHandlerConfig)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		return NewHandler(ctx, config.(*core.OutboundHandlerConfig))
-	},
+			return NewHandler(ctx, config.(*core.OutboundHandlerConfig))
+		},
 	},
 }

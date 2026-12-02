@@ -14,7 +14,7 @@ type RuleAction int32
 
 const (
 	RuleAction_Direct RuleAction = 0
-	RuleAction_Drop RuleAction = 1
+	RuleAction_Drop   RuleAction = 1
 	RuleAction_Return RuleAction = 2
 	RuleAction_Hijack RuleAction = 3
 )
@@ -36,10 +36,10 @@ func (x RuleAction) String() string {
 
 // DNSRuleConfig is settings this package reads.
 type DNSRuleConfig struct {
-	Action RuleAction `json:"action,omitempty"`
-	QType []int32 `json:"qType,omitempty"`
+	Action RuleAction            `json:"action,omitempty"`
+	QType  []int32               `json:"qType,omitempty"`
 	Domain []*geodata.DomainRule `json:"domain,omitempty"`
-	RCode uint32 `json:"rCode,omitempty"`
+	RCode  uint32                `json:"rCode,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -49,9 +49,9 @@ func (*DNSRuleConfig) SettingsName() string {
 
 // Config is settings this package reads.
 type Config struct {
-	UserLevel uint32 `json:"userLevel,omitempty"`
-	Rule []*DNSRuleConfig `json:"rule,omitempty"`
-	RewriteServer *net.Endpoint `json:"rewriteServer,omitempty"`
+	UserLevel     uint32           `json:"userLevel,omitempty"`
+	Rule          []*DNSRuleConfig `json:"rule,omitempty"`
+	RewriteServer *net.Endpoint    `json:"rewriteServer,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

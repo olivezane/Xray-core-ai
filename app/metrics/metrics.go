@@ -245,7 +245,7 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
-		return NewMetricsHandler(ctx, cfg.(*Config))
-	},
+			return NewMetricsHandler(ctx, cfg.(*Config))
+		},
 	},
 }

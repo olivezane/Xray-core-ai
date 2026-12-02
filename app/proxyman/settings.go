@@ -20,12 +20,12 @@ func (*InboundConfig) SettingsName() string {
 
 // SniffingConfig is settings this package reads.
 type SniffingConfig struct {
-	Enabled bool `json:"enabled,omitempty"`
-	DestinationOverride []string `json:"destinationOverride,omitempty"`
-	DomainsExcluded []*geodata.DomainRule `json:"domainsExcluded,omitempty"`
-	IpsExcluded []*geodata.IPRule `json:"ipsExcluded,omitempty"`
-	MetadataOnly bool `json:"metadataOnly,omitempty"`
-	RouteOnly bool `json:"routeOnly,omitempty"`
+	Enabled             bool                  `json:"enabled,omitempty"`
+	DestinationOverride []string              `json:"destinationOverride,omitempty"`
+	DomainsExcluded     []*geodata.DomainRule `json:"domainsExcluded,omitempty"`
+	IpsExcluded         []*geodata.IPRule     `json:"ipsExcluded,omitempty"`
+	MetadataOnly        bool                  `json:"metadataOnly,omitempty"`
+	RouteOnly           bool                  `json:"routeOnly,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
@@ -35,11 +35,11 @@ func (*SniffingConfig) SettingsName() string {
 
 // ReceiverConfig is settings this package reads.
 type ReceiverConfig struct {
-	PortList *net.PortList `json:"portList,omitempty"`
-	Listen *net.IPOrDomain `json:"listen,omitempty"`
-	StreamSettings *internet.StreamConfig `json:"streamSettings,omitempty"`
-	ReceiveOriginalDestination bool `json:"receiveOriginalDestination,omitempty"`
-	SniffingSettings *SniffingConfig `json:"sniffingSettings,omitempty"`
+	PortList                   *net.PortList          `json:"portList,omitempty"`
+	Listen                     *net.IPOrDomain        `json:"listen,omitempty"`
+	StreamSettings             *internet.StreamConfig `json:"streamSettings,omitempty"`
+	ReceiveOriginalDestination bool                   `json:"receiveOriginalDestination,omitempty"`
+	SniffingSettings           *SniffingConfig        `json:"sniffingSettings,omitempty"`
 }
 
 // GetSniffingSettings is the sniffing of this receiver, never nil.
@@ -82,9 +82,9 @@ func (*OutboundConfig) SettingsName() string {
 
 // SenderConfig is settings this package reads.
 type SenderConfig struct {
-	Via *net.IPOrDomain `json:"via,omitempty"`
-	StreamSettings *internet.StreamConfig `json:"streamSettings,omitempty"`
-	ViaCidr string `json:"viaCidr,omitempty"`
+	Via            *net.IPOrDomain         `json:"via,omitempty"`
+	StreamSettings *internet.StreamConfig  `json:"streamSettings,omitempty"`
+	ViaCidr        string                  `json:"viaCidr,omitempty"`
 	TargetStrategy internet.DomainStrategy `json:"targetStrategy,omitempty"`
 }
 

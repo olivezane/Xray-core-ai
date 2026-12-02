@@ -29,8 +29,8 @@ func (*DefaultConfig) SettingsName() string {
 
 // Config is settings this package reads.
 type Config struct {
-	User []*protocol.User `json:"user,omitempty"`
-	Default *DefaultConfig `json:"default,omitempty"`
+	User    []*protocol.User `json:"user,omitempty"`
+	Default *DefaultConfig   `json:"default,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

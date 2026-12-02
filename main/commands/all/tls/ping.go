@@ -31,7 +31,6 @@ Arguments:
 `,
 }
 
-
 var pingIPStr = cmdPing.Flag.String("ip", "", "")
 
 func executePing(cmd *base.Command, args []string) {

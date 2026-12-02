@@ -9,8 +9,8 @@ import (
 
 // Config is the settings of the tcp transport.
 type Config struct {
-	HeaderSettings      any                 `json:"-"`
-	AcceptProxyProtocol bool                 `json:"accept_proxy_protocol,omitempty"`
+	HeaderSettings      any  `json:"-"`
+	AcceptProxyProtocol bool `json:"accept_proxy_protocol,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

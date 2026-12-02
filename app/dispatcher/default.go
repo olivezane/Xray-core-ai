@@ -507,16 +507,16 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config interface{}) (interface{}, error) {
-		d := new(DefaultDispatcher)
-		if err := core.RequireFeatures(ctx, func(om outbound.Manager, router routing.Router, pm policy.Manager, sm stats.Manager, dc dns.Client) error {
-			core.OptionalFeatures(ctx, func(fdns dns.FakeDNSEngine) {
-				d.fdns = fdns
-			})
-			return d.Init(config.(*Config), om, router, pm, sm)
-		}); err != nil {
-			return nil, err
-		}
-		return d, nil
-	},
+			d := new(DefaultDispatcher)
+			if err := core.RequireFeatures(ctx, func(om outbound.Manager, router routing.Router, pm policy.Manager, sm stats.Manager, dc dns.Client) error {
+				core.OptionalFeatures(ctx, func(fdns dns.FakeDNSEngine) {
+					d.fdns = fdns
+				})
+				return d.Init(config.(*Config), om, router, pm, sm)
+			}); err != nil {
+				return nil, err
+			}
+			return d, nil
+		},
 	},
 }

@@ -39,15 +39,15 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
-		s := core.MustFromContext(ctx)
-		sv := &service{v: s}
-		err := s.RequireFeatures(func(Observatory extension.Observatory) {
-			sv.observatory = Observatory
-		}, false)
-		if err != nil {
-			return nil, err
-		}
-		return sv, nil
-	},
+			s := core.MustFromContext(ctx)
+			sv := &service{v: s}
+			err := s.RequireFeatures(func(Observatory extension.Observatory) {
+				sv.observatory = Observatory
+			}, false)
+			if err != nil {
+				return nil, err
+			}
+			return sv, nil
+		},
 	},
 }

@@ -22,7 +22,6 @@ From seed: {{.Exec}} mlkem768 -i "seed (base64.RawURLEncoding)"
 `,
 }
 
-
 var input_mlkem768 = cmdMLKEM768.Flag.String("i", "", "")
 
 func executeMLKEM768(cmd *base.Command, args []string) {

@@ -10,8 +10,8 @@ import (
 
 // Config is settings this package reads.
 type Config struct {
-	Vnext *protocol.ServerEndpoint `json:"vnext,omitempty"`
-	Multiplex *vless.Multiplex `json:"multiplex,omitempty"`
+	Vnext     *protocol.ServerEndpoint `json:"vnext,omitempty"`
+	Multiplex *vless.Multiplex         `json:"multiplex,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

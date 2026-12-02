@@ -416,4 +416,3 @@ func (c *ServerConn) SetReadDeadline(time.Time) error {
 func (c *ServerConn) SetWriteDeadline(time.Time) error {
 	return nil
 }
-

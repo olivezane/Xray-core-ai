@@ -75,13 +75,13 @@ type Reply struct {
 
 // FirewallConfig is one rule of a freedom outbound.
 type FirewallConfig struct {
-	Action   RuleAction     `json:"action,omitempty"`
-	Networks []net.Network  `json:"networks,omitempty"`
-	PortList *net.PortList  `json:"port_list,omitempty"`
+	Action   RuleAction        `json:"action,omitempty"`
+	Networks []net.Network     `json:"networks,omitempty"`
+	PortList *net.PortList     `json:"port_list,omitempty"`
 	Ip       []*geodata.IPRule `json:"ip,omitempty"`
-	Delay    *Range         `json:"delay,omitempty"`
-	LogLevel *log.Severity  `json:"log_level,omitempty"`
-	Reply    *Reply         `json:"reply,omitempty"`
+	Delay    *Range            `json:"delay,omitempty"`
+	LogLevel *log.Severity     `json:"log_level,omitempty"`
+	Reply    *Reply            `json:"reply,omitempty"`
 }
 
 // Config is the settings of a freedom outbound.

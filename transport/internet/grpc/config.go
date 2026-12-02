@@ -3,7 +3,6 @@ package grpc
 import (
 	"net/url"
 	"strings"
-
 )
 
 // NewConfig returns the settings a stream settings entry naming this transport

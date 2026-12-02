@@ -1,6 +1,5 @@
 package httpupgrade
 
-
 func (c *Config) GetNormalizedPath() string {
 	path := c.Path
 	if path == "" {

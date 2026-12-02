@@ -16,7 +16,6 @@ Generate decryption/encryption json pair (VLESS Encryption).
 `,
 }
 
-
 func executeVLESSEnc(cmd *base.Command, args []string) {
 	privateKey, password, _, _ := genCurve25519(nil)
 	serverKey := base64.RawURLEncoding.EncodeToString(privateKey)
