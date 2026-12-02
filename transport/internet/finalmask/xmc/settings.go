@@ -39,6 +39,9 @@ type Config struct {
 	Paddings []*Padding `json:"paddings,omitempty"`
 	Yggdrasil *Yggdrasil `json:"yggdrasil,omitempty"`
 	NoPadding bool `json:"noPadding,omitempty"`
+	DataChannel string `json:"dataChannel,omitempty"`
+	PaddingChannel string `json:"paddingChannel,omitempty"`
+	ProtocolVersion uint32 `json:"protocolVersion,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

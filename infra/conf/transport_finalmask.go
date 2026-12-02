@@ -1044,7 +1044,21 @@ func buildXMC(c *coreconfig.XMC) (any, error) {
 	if noPadding && len(c.Paddings) > 0 {
 		return nil, fmt.Errorf("minecraft padding: noPadding and paddings are exclusive")
 	}
-	config := &xmc.Config{Hostname: c.Hostname, NoPadding: noPadding}
+	if err := xmc.ValidateProtocolVersion(c.ProtocolVersion); err != nil {
+		return nil, fmt.Errorf("minecraft protocolVersion: %w", err)
+	}
+	config := &xmc.Config{
+		Hostname:        c.Hostname,
+		NoPadding:       noPadding,
+		DataChannel:     c.DataChannel,
+		PaddingChannel:  c.PaddingChannel,
+		ProtocolVersion: c.ProtocolVersion,
+	}
+	dataChannel, paddingChannel, channelErr := config.ChannelIDs()
+	if channelErr != nil {
+		return nil, fmt.Errorf("minecraft channels: %w", channelErr)
+	}
+	config.DataChannel, config.PaddingChannel = dataChannel, paddingChannel
 	for i, turn := range c.Paddings {
 		minimum, maximum, err := ParseRangeString(turn.Length)
 		if err != nil {

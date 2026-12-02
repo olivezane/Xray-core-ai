@@ -396,6 +396,13 @@ type XMC struct {
 	Paddings  []XMCPaddingTurn `json:"paddings,omitempty"`
 	Yggdrasil *XMCYggdrasil    `json:"yggdrasil,omitempty"`
 	NoPadding bool             `json:"noPadding,omitempty"`
+	// Custom payload channels for the byte stream and the startup padding; empty
+	// keeps xmc:data / xmc:pad. Vanilla's "minecraft" namespace is rejected.
+	DataChannel    string `json:"dataChannel,omitempty"`
+	PaddingChannel string `json:"paddingChannel,omitempty"`
+	// Zero detects the peer's Minecraft protocol version and pins the newest
+	// known one when the peer does not answer.
+	ProtocolVersion uint32 `json:"protocolVersion,omitempty"`
 }
 
 // Realm is the realm mask setting.
