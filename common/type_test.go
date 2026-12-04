@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	. "github.com/xtls/xray-core/common"
+	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/serial"
 )
 
@@ -135,4 +136,26 @@ func contains(s, sub string) bool {
 		}
 		return false
 	})()
+}
+
+// TestProtobufSettingIsRefused checks that a setting carried as protobuf, which is what
+// an API client built for an older Xray sends, is refused where it is read with a
+// message that says why, instead of "is not a configuration of this build".
+func TestProtobufSettingIsRefused(t *testing.T) {
+	Must(SetConfigObjects([]ConfigObject{{
+		Config: (*NamedConfig)(nil),
+		New:    func(context.Context, interface{}) (interface{}, error) { return nil, nil },
+	}}))
+
+	// test.NamedConfig{value: 7} in protobuf wire format: field 1, varint 7.
+	settings := &serial.TypedMessage{Type: "test.NamedConfig", Value: []byte{0x08, 0x07}}
+	if _, err := CreateObject(context.Background(), settings); err == nil || !contains(err.Error(), "JSON") {
+		t.Error("a protobuf configuration is refused with ", err)
+	}
+
+	// The same setting as the account of a user, as the AddUser API reads it.
+	user := &protocol.User{Email: "a@b", Account: settings}
+	if _, err := user.ToMemoryUser(); err == nil || !contains(err.Error(), "JSON") {
+		t.Error("a protobuf account is refused with ", err)
+	}
 }

@@ -281,7 +281,7 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 		})
 		return errors.New("MASQUE: authentication failed for ", name)
 	}
-	inbound.User = user
+	inbound.SetUser(user)
 
 	t := newServerTunnel(conn, user)
 	for _, pool := range s.pools {

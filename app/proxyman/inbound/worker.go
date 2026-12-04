@@ -238,7 +238,7 @@ func (w *udpWorker) serve(ctx context.Context, conn *hub.PacketConn, source net.
 		w.sessions.unregister(entry)
 	}
 	conn.Close()
-	w.hub.RemoveConn(source)
+	w.hub.RemoveConn(source, conn)
 }
 
 func (w *udpWorker) Start() error {

@@ -84,6 +84,20 @@ func TestCommanderServesGRPCAndMetricsOnOnePort(t *testing.T) {
 	if !strings.Contains(string(body), "\"stats\"") {
 		t.Fatalf("metrics body missing stats: %s", body)
 	}
+
+	// pprof shares the same port.
+	pprofRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+listen+"/debug/pprof/goroutine?debug=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := http.DefaultClient.Do(pprofRequest)
+	if err != nil {
+		t.Fatalf("pprof request on the api port failed: %v", err)
+	}
+	defer profiles.Body.Close()
+	if profiles.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected pprof status: %d", profiles.StatusCode)
+	}
 }
 
 // TestCommanderAcceptsAServiceThatIsAPlainGoConfig checks that a service whose

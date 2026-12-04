@@ -162,10 +162,10 @@ func (i *RelayInbound) processTCP(ctx context.Context, conn net.Conn, dispatcher
 	conn.SetReadDeadline(time.Time{})
 
 	inbound := session.InboundFromContext(ctx)
-	inbound.User = &protocol.MemoryUser{
+	inbound.SetUser(&protocol.MemoryUser{
 		Email: targetDest.email,
 		Level: targetDest.level,
-	}
+	})
 
 	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 		From:   conn.RemoteAddr(),

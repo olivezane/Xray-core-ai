@@ -10,6 +10,15 @@ import (
 	"github.com/xtls/xray-core/testing/servers/tcp"
 )
 
+// wrappedConn hides a connection the way the tracker does, with an Unwrap method.
+type wrappedConn struct {
+	net.Conn
+}
+
+func (c *wrappedConn) Unwrap() net.Conn {
+	return c.Conn
+}
+
 func TestWriterCreation(t *testing.T) {
 	tcpServer := tcp.Server{}
 	dest, err := tcpServer.Start()
@@ -33,6 +42,19 @@ func TestWriterCreation(t *testing.T) {
 		writer2 := NewWriter(writer.(io.Writer))
 		if writer2 != writer {
 			t.Fatal("writer is not reused")
+		}
+	}
+
+	// The connection tracker wraps every dialed connection: the wrapper must not hide
+	// the TCP connection underneath, or every write loses writev.
+	{
+		writer := NewWriter(&wrappedConn{Conn: conn})
+		b2b, ok := writer.(*BufferToBytesWriter)
+		if !ok {
+			t.Fatal("a wrapped TCP connection is not written with writev")
+		}
+		if _, wrapped := b2b.Writer.(*wrappedConn); wrapped {
+			t.Fatal("the writer still writes through the wrapper")
 		}
 	}
 

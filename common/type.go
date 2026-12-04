@@ -171,10 +171,21 @@ func UnwrapSettingsOf(typed *serial.TypedMessage, configType reflect.Type) (inte
 	return value.Interface(), true
 }
 
+// SettingsNotJSON reports a setting that arrived in a form this build cannot read:
+// a configuration is a plain Go value now and a setting crosses the API as JSON
+// under the name its type declares, so only a client built for an older Xray
+// (one that sends protobuf settings) can send this.
+func SettingsNotJSON(name string) error {
+	return errors.New("setting ", name, " is not readable: settings cross the API as JSON now, so an API client built for an older Xray (protobuf settings) has to be updated; see docs/fork-changes.md")
+}
+
 // CreateObject creates an object by its config. The config type must be listed
 // in the table installed by SetConfigObjects.
 func CreateObject(ctx context.Context, config interface{}) (interface{}, error) {
 	config = UnwrapSettings(config)
+	if typed, ok := config.(*serial.TypedMessage); ok {
+		return nil, SettingsNotJSON(typed.Type)
+	}
 	configType := reflect.TypeOf(config)
 	creator, found := configObjects[configType]
 	if !found {

@@ -124,6 +124,6 @@ func TestPacketListenerAddress(t *testing.T) {
 
 	l := &PacketListener{activeSet: make(map[connID]*PacketConn)}
 	// Removing a session that does not exist must not panic.
-	l.RemoveConn(net.TCPDestination(net.LocalHostIP, 1))
+	l.RemoveConn(net.TCPDestination(net.LocalHostIP, 1), nil)
 	_ = time.Now
 }

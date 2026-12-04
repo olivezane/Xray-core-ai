@@ -32,7 +32,6 @@ type PacketConn struct {
 	done             *done.Instance
 	uplink           stats.Counter
 	downlink         stats.Counter
-	inactive         bool
 	cancel           context.CancelFunc
 }
 
@@ -40,15 +39,6 @@ type PacketConn struct {
 // connection stops whoever serves it.
 func (c *PacketConn) SetCancel(cancel context.CancelFunc) {
 	c.cancel = cancel
-}
-
-// Inactive reports whether the session was dropped, e.g. by the idle checker.
-func (c *PacketConn) Inactive() bool {
-	return c.inactive
-}
-
-func (c *PacketConn) setInactive() {
-	c.inactive = true
 }
 
 func (c *PacketConn) updateActivity() {
@@ -198,11 +188,9 @@ func (l *PacketListener) dispatch(b *buf.Buffer, source net.Destination, origina
 
 	common.Must(l.checker.Start())
 
-	go func() {
-		ctx, cancel := context.WithCancel(l.connCtx)
-		conn.cancel = cancel
-		l.handler(ctx, conn, source, originalDest)
-	}()
+	// The session derives its own context in the handler and records its cancel with
+	// SetCancel, so closing the connection stops whoever serves it.
+	go l.handler(l.connCtx, conn, source, originalDest)
 }
 
 func (l *PacketListener) getConnection(id connID, originalDest net.Destination) (*PacketConn, bool) {
@@ -238,10 +226,14 @@ func (l *PacketListener) getConnection(id connID, originalDest net.Destination) 
 	return conn, false
 }
 
-// RemoveConn drops the session of id, e.g. after the inbound served it.
-func (l *PacketListener) RemoveConn(source net.Destination) {
+// RemoveConn drops the session of the peer at source, but only when conn is
+// still the session of that peer: a session that just ended must not delete the
+// one that replaced it after an idle cleanup.
+func (l *PacketListener) RemoveConn(source net.Destination, conn *PacketConn) {
 	l.Lock()
-	delete(l.activeSet, connID{src: source})
+	if l.activeSet[connID{src: source}] == conn {
+		delete(l.activeSet, connID{src: source})
+	}
 	l.Unlock()
 }
 
@@ -256,10 +248,7 @@ func (l *PacketListener) clean() error {
 
 	for addr, conn := range l.activeSet {
 		if nowSec-atomic.LoadInt64(&conn.lastActivityTime) > 2*60 {
-			if !conn.inactive {
-				conn.setInactive()
-				delete(l.activeSet, addr)
-			}
+			delete(l.activeSet, addr)
 			conn.Close()
 		}
 	}
@@ -282,9 +271,6 @@ func (l *PacketListener) Close() error {
 		l.cancelConns()
 	}
 	for id, conn := range l.activeSet {
-		if !conn.inactive {
-			conn.setInactive()
-		}
 		delete(l.activeSet, id)
 		if err := conn.Close(); err != nil {
 			errs = append(errs, err)

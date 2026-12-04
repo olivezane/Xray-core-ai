@@ -93,9 +93,9 @@ func (s *Server) ProcessWithFirstbyte(ctx context.Context, network net.Network, 
 	inbound := session.InboundFromContext(ctx)
 	inbound.Name = "http"
 	inbound.CanSpliceCopy = 2
-	inbound.User = &protocol.MemoryUser{
+	inbound.SetUser(&protocol.MemoryUser{
 		Level: s.config.UserLevel,
-	}
+	})
 	if !proxy.IsRAWTransportWithoutSecurity(conn) {
 		inbound.CanSpliceCopy = 3
 	}
@@ -124,7 +124,7 @@ Start:
 			return common.Error2(conn.Write([]byte("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"proxy\"\r\n\r\n")))
 		}
 		if inbound != nil {
-			inbound.User.Email = user
+			inbound.SetUserEmail(user)
 		}
 	}
 

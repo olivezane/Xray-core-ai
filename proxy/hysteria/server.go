@@ -87,14 +87,14 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 	inbound := session.InboundFromContext(ctx)
 	inbound.Name = "hysteria"
 	inbound.CanSpliceCopy = 3
-	inbound.User = &protocol.MemoryUser{}
+	inbound.SetUser(&protocol.MemoryUser{})
 
 	iConn := stat.TryUnwrapStatsConn(conn)
 
 	if v, ok := iConn.(interface{ User() *protocol.MemoryUser }); ok {
 		user := v.User()
 		if user != nil {
-			inbound.User = user
+			inbound.SetUser(user)
 			inbound.VlessRoute = user.Account.(*account.MemoryAccount).VR
 		}
 	}

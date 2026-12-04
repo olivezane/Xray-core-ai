@@ -198,4 +198,31 @@ func TestCloseIfExistsToleratesNilConn(t *testing.T) {
 	}
 }
 
+// TestSessionsWhileUserIsSet checks that a snapshot of the connection table and a
+// proxy publishing its user can run at the same time. Meaningful under -race: a
+// plain field read would be reported there.
+func TestSessionsWhileUserIsSet(t *testing.T) {
+	registry := tracker.NewRegistry()
+	inbound := &session.Inbound{Tag: "socks"}
+	registry.Register(&tracker.Entry{Owner: "a", Inbound: inbound, Network: net.Network_TCP})
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := 0; i < 1000; i++ {
+			inbound.SetUser(&protocol.MemoryUser{Email: "a@b"})
+		}
+	})
+	wg.Go(func() {
+		for i := 0; i < 1000; i++ {
+			for _, s := range registry.Sessions() {
+				// Before the first publish the user is nil; after it, never half written.
+				if s.Email != "" && s.Email != "a@b" {
+					t.Fatalf("snapshot = %+v", s)
+				}
+			}
+		}
+	})
+	wg.Wait()
+}
+
 var _ = context.Background

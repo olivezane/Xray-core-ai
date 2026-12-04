@@ -35,10 +35,9 @@ func (l *Loopback) Process(ctx context.Context, link *transport.Link, _ internet
 
 	ctx = session.ContextWithContent(ctx, content)
 	inbound := &session.Inbound{}
-	originInbound := session.InboundFromContext(ctx)
-	if originInbound != nil {
-		// get a shallow copy to avoid modifying the inbound tag in upstream context
-		*inbound = *originInbound
+	if originInbound := session.InboundFromContext(ctx); originInbound != nil {
+		// get a copy to avoid modifying the inbound tag in upstream context
+		inbound = originInbound.Clone()
 	}
 	inbound.Tag = l.inboundTag
 	ctx = session.ContextWithInbound(ctx, inbound)

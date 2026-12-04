@@ -149,7 +149,7 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 			} else {
 				request, data, err = DecodeUDPPacket(s.validator, payload)
 				if err == nil {
-					inbound.User = request.User
+					inbound.SetUser(request.User)
 				}
 			}
 
@@ -218,7 +218,7 @@ func (s *Server) handleConnection(ctx context.Context, conn stat.Connection, dis
 	if inbound == nil {
 		panic("no inbound metadata")
 	}
-	inbound.User = request.User
+	inbound.SetUser(request.User)
 
 	dest := request.Destination()
 	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{

@@ -42,7 +42,6 @@ import (
 	appfakedns "github.com/xtls/xray-core/app/dns/fakedns"
 	appgeodata "github.com/xtls/xray-core/app/geodata"
 	applog "github.com/xtls/xray-core/app/log"
-	appmetrics "github.com/xtls/xray-core/app/metrics"
 	apppolicy "github.com/xtls/xray-core/app/policy"
 	approuter "github.com/xtls/xray-core/app/router"
 	appstats "github.com/xtls/xray-core/app/stats"
@@ -120,7 +119,6 @@ func configObjects() []common.ConfigObject {
 		appfakedns.ConfigObjects,
 		appgeodata.ConfigObjects,
 		applog.ConfigObjects,
-		appmetrics.ConfigObjects,
 		apppolicy.ConfigObjects,
 		approuter.ConfigObjects,
 		appstats.ConfigObjects,

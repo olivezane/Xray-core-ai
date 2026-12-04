@@ -4,6 +4,7 @@ package session // import "github.com/xtls/xray-core/common/session"
 import (
 	"context"
 	"math/rand"
+	"sync"
 
 	c "github.com/xtls/xray-core/common/ctx"
 	"github.com/xtls/xray-core/common/errors"
@@ -46,7 +47,13 @@ type Inbound struct {
 	// Name of the inbound proxy that handles the connection.
 	Name string
 	// User is the user that authenticates for the inbound. May be nil if the protocol allows anonymous traffic.
+	// A proxy publishes it with SetUser; the value is never edited in place afterwards, so
+	// a snapshot taken on another goroutine (the connection table of the instance) reads a
+	// whole user or none. Use GetUser/SetUser from another goroutine than the one serving
+	// the connection.
 	User *protocol.MemoryUser
+	// userMu guards User against the connection table reading it while the proxy sets it.
+	userMu sync.Mutex
 	// VlessRoute is the user-sent VLESS UUID's 7th<<8 | 8th bytes.
 	VlessRoute net.Port
 	// Used by splice copy. Conn is actually internet.Connection. May be nil.
@@ -56,6 +63,52 @@ type Inbound struct {
 	// CanSpliceCopy is a property for this connection
 	// 1 = can, 2 = after processing protocol info should be able to, 3 = cannot
 	CanSpliceCopy int
+}
+
+// SetUser publishes the user of this connection. The value must be treated as
+// immutable afterwards: replace it (SetUserEmail does), never edit it in place.
+func (i *Inbound) SetUser(user *protocol.MemoryUser) {
+	i.userMu.Lock()
+	i.User = user
+	i.userMu.Unlock()
+}
+
+// GetUser returns the user of this connection, or nil.
+func (i *Inbound) GetUser() *protocol.MemoryUser {
+	i.userMu.Lock()
+	defer i.userMu.Unlock()
+	return i.User
+}
+
+// SetUserEmail publishes a copy of the current user with email set, so that a
+// reader never sees the email being written into a user it already holds.
+func (i *Inbound) SetUserEmail(email string) {
+	i.userMu.Lock()
+	defer i.userMu.Unlock()
+	if i.User == nil {
+		return
+	}
+	user := *i.User
+	user.Email = email
+	i.User = &user
+}
+
+// Clone returns a copy of the metadata for a sub-session that replaces a field,
+// e.g. the source of a UDP session. The user is shared; it is immutable.
+// Keep in step with the fields of Inbound.
+func (i *Inbound) Clone() *Inbound {
+	return &Inbound{
+		Source:        i.Source,
+		Local:         i.Local,
+		Gateway:       i.Gateway,
+		Tag:           i.Tag,
+		Name:          i.Name,
+		User:          i.GetUser(),
+		VlessRoute:    i.VlessRoute,
+		Conn:          i.Conn,
+		Timer:         i.Timer,
+		CanSpliceCopy: i.CanSpliceCopy,
+	}
 }
 
 // Outbound is the metadata of an outbound connection.

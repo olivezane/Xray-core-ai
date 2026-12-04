@@ -17,7 +17,7 @@ func (u *User) GetTypedAccount() (Account, error) {
 	if rawAccount == any(u.Account) {
 		var err error
 		if rawAccount, err = u.Account.GetInstance(); err != nil {
-			return nil, err
+			return nil, errors.New(common.SettingsNotJSON(u.Account.Type), " (", err, ")")
 		}
 	}
 	if asAccount, ok := rawAccount.(AsAccount); ok {

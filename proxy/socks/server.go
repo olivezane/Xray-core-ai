@@ -65,9 +65,9 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 	inbound := session.InboundFromContext(ctx)
 	inbound.Name = "socks"
 	inbound.CanSpliceCopy = 2
-	inbound.User = &protocol.MemoryUser{
+	inbound.SetUser(&protocol.MemoryUser{
 		Level: s.config.UserLevel,
-	}
+	})
 	if !proxy.IsRAWTransportWithoutSecurity(conn) {
 		inbound.CanSpliceCopy = 3
 	}
@@ -131,7 +131,7 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 		return errors.New("failed to read request").Base(err)
 	}
 	if request.User != nil {
-		inbound.User.Email = request.User.Email
+		inbound.SetUserEmail(request.User.Email)
 	}
 
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
@@ -236,11 +236,11 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 		}
 		changeRemote.Do(func() {
 			if inbound != nil {
-				newInbound := *inbound
+				newInbound := inbound.Clone()
 				// change source to real remote UDP address
 				newInbound.Source = net.DestinationFromAddr(conn.RemoteAddr())
 				newInbound.Local = net.DestinationFromAddr(conn.LocalAddr())
-				inbound = &newInbound
+				inbound = newInbound
 				ctx = session.ContextWithInbound(ctx, inbound)
 				errors.LogInfo(ctx, "client UDP connection from ", inbound.Source)
 			}

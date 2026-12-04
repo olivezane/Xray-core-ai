@@ -217,7 +217,7 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 	inbound := session.InboundFromContext(ctx)
 	inbound.Name = "trojan"
 	inbound.CanSpliceCopy = 3
-	inbound.User = user
+	inbound.SetUser(user)
 	sessionPolicy = s.policyManager.ForLevel(user.Level)
 
 	if destination.Network == net.Network_UDP { // handle udp request

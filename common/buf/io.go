@@ -123,18 +123,22 @@ func NewReader(reader io.Reader) Reader {
 
 	_, isFile := reader.(*os.File)
 	if !isFile && useReadV() {
-		if sc, ok := reader.(syscall.Conn); ok {
+		iConn := reader
+		var counter stats.Counter
+		if statConn, ok := iConn.(*stat.CounterConnection); ok {
+			iConn = statConn.Connection
+			counter = statConn.ReadCounter
+		}
+		// The connection tracker wraps every dialed connection; readv needs what is inside.
+		if conn, ok := iConn.(net.Conn); ok {
+			iConn = stat.TryUnwrapStatsConn(conn)
+		}
+		if sc, ok := iConn.(syscall.Conn); ok {
 			rawConn, err := sc.SyscallConn()
 			if err != nil {
 				errors.LogInfoInner(context.Background(), err, "failed to get sysconn")
 			} else {
-				var counter stats.Counter
-
-				if statConn, ok := reader.(*stat.CounterConnection); ok {
-					reader = statConn.Connection
-					counter = statConn.ReadCounter
-				}
-				return NewReadVReader(reader, rawConn, counter)
+				return NewReadVReader(iConn, rawConn, counter)
 			}
 		}
 	}
@@ -174,8 +178,14 @@ func NewWriter(writer io.Writer) Writer {
 	}
 
 	iConn := writer
+	var counter stats.Counter
 	if statConn, ok := writer.(*stat.CounterConnection); ok {
 		iConn = statConn.Connection
+		counter = statConn.WriteCounter
+	}
+	// The connection tracker wraps every dialed connection; writev needs what is inside.
+	if conn, ok := iConn.(net.Conn); ok {
+		iConn = stat.TryUnwrapStatsConn(conn)
 	}
 
 	if isPacketWriter(iConn) {
@@ -184,11 +194,6 @@ func NewWriter(writer io.Writer) Writer {
 		}
 	}
 
-	var counter stats.Counter
-
-	if statConn, ok := writer.(*stat.CounterConnection); ok {
-		counter = statConn.WriteCounter
-	}
 	return &BufferToBytesWriter{
 		Writer:  iConn,
 		counter: counter,

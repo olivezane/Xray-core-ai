@@ -77,7 +77,7 @@ func (i *Inbound) Process(ctx context.Context, network net.Network, connection s
 	inbound := session.InboundFromContext(ctx)
 	inbound.Name = "shadowsocks-2022"
 	inbound.CanSpliceCopy = 3
-	inbound.User = i.user
+	inbound.SetUser(i.user)
 
 	if network == net.Network_TCP {
 		return i.processTCP(ctx, connection, dispatcher)

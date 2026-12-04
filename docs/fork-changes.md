@@ -66,6 +66,12 @@ JSON / YAML / TOML 配置写法一个字段都没变，只改扩展名即可。�
 ```bash
 xray run -dump -c config.pb > config.json
 ```
+**API 客户端也要跟着改**：设置现在按"类型自己声明的名字 + JSON"跨 gRPC，不再是 protobuf。
+用上游 `.proto` 生成的老客户端（面板、脚本、旧版 `xray api`）调用 `AddUser` / `AddInbound` /
+`AddOutbound` 会收到 `setting <name> is not readable: settings cross the API as JSON now` 的报错——
+这不是 bug，是这条设计变更的另一半。换成仓库自带的 `xray api`，或按同样的"名字 + JSON"
+构造 `TypedMessage` 即可；协议、线路格式、分享链接与上游仍然完全一致。
+
 
 得到的 `config.json` 新版可以直接读。
 

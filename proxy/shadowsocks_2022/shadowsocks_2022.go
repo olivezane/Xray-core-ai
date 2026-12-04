@@ -68,11 +68,11 @@ func (s *ServerUDPSession) EnsureLink(
 	sessCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	inbound := session.InboundFromContext(sessCtx)
 	if inbound != nil {
-		newInbound := *inbound
+		newInbound := inbound.Clone()
 		if s.User != nil {
-			newInbound.User = s.User
+			newInbound.SetUser(s.User)
 		}
-		sessCtx = session.ContextWithInbound(sessCtx, &newInbound)
+		sessCtx = session.ContextWithInbound(sessCtx, newInbound)
 	}
 	var email string
 	var level uint32

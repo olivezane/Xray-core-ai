@@ -235,7 +235,7 @@ func (i *MultiUserInbound) processTCP(ctx context.Context, conn net.Conn, dispat
 
 	// Dispatch Connection to Xray routing with matched User
 	inbound := session.InboundFromContext(ctx)
-	inbound.User = user
+	inbound.SetUser(user)
 
 	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 		From:   conn.RemoteAddr(),

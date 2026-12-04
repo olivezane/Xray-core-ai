@@ -23,15 +23,15 @@ func TestFrameEndpoints(t *testing.T) {
 	const localBytes = "0213c40300000000000000000000000000000001"
 	for _, tc := range []struct {
 		name, wire string
-		input      session.Inbound
+		input      *session.Inbound
 	}{
-		{"heartbeat", "0015" + targetBytes, session.Inbound{}},
-		{"source-only", "001d" + targetBytes + sourceBytes, session.Inbound{Source: src}},
-		{"both", "0031" + targetBytes + sourceBytes + localBytes, session.Inbound{Source: src, Local: local}},
+		{"heartbeat", "0015" + targetBytes, &session.Inbound{}},
+		{"source-only", "001d" + targetBytes + sourceBytes, &session.Inbound{Source: src}},
+		{"both", "0031" + targetBytes + sourceBytes + localBytes, &session.Inbound{Source: src, Local: local}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			frame := multiplex.FrameMetadata{
-				Target: target, SessionID: 7, SessionStatus: multiplex.SessionStatusNew, Inbound: &tc.input,
+				Target: target, SessionID: 7, SessionStatus: multiplex.SessionStatusNew, Inbound: tc.input,
 			}
 			wire := buf.New()
 			defer wire.Release()

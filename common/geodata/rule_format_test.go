@@ -1,10 +1,32 @@
 package geodata_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/xtls/xray-core/common/geodata"
+	"github.com/xtls/xray-core/common/platform"
 )
+
+// useRepoAssets points the asset lookup at the dat files of this repository: go
+// test runs the binary in a temporary directory, so the files next to it are
+// never the ones in the checkout. Tests that parse a geoip/geosite code cannot
+// run without them.
+func useRepoAssets(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat(platform.GetAssetLocation("geosite.dat")); err == nil {
+		return
+	}
+	// The test runs in the package directory, and the assets sit in resources/.
+	if dir, err := filepath.Abs(filepath.Join("..", "..", "resources")); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "geosite.dat")); err == nil {
+			os.Setenv(platform.AssetLocation, dir)
+			return
+		}
+	}
+	t.Skip("geosite.dat and geoip.dat are not available")
+}
 
 // Codes from geosite.dat/geoip.dat are upper-cased by the parser, so the
 // formatter renders them back that way.
@@ -27,6 +49,7 @@ func TestFormatNilRule(t *testing.T) {
 }
 
 func TestFormatDomainRule(t *testing.T) {
+	useRepoAssets(t)
 	for rule, want := range map[string]string{
 		"domain:example.com":       "domain:example.com",
 		"full:example.com":         "full:example.com",
@@ -47,6 +70,7 @@ func TestFormatDomainRule(t *testing.T) {
 }
 
 func TestFormatIPRule(t *testing.T) {
+	useRepoAssets(t)
 	for rule, want := range map[string]string{
 		"10.0.0.0/8":      "10.0.0.0/8",
 		"!192.168.0.0/16": "!192.168.0.0/16",

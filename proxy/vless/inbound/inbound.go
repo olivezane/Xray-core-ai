@@ -509,7 +509,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 		panic("no inbound metadata")
 	}
 	inbound.Name = "vless"
-	inbound.User = request.User
+	inbound.SetUser(request.User)
 	inbound.VlessRoute = net.PortFromBytes(userSentID[6:8])
 
 	account := request.User.Account.(*vless.MemoryAccount)

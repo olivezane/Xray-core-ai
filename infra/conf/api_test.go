@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/xtls/xray-core/app/commander"
-	"github.com/xtls/xray-core/app/metrics"
 	"github.com/xtls/xray-core/app/observatory"
 	"github.com/xtls/xray-core/app/observatory/burst"
 	"github.com/xtls/xray-core/app/stats"
@@ -18,7 +17,7 @@ import (
 func TestAPIConfigBuildsStatsAndCommander(t *testing.T) {
 	// The apps of this build are plain Go values now, so reading them back needs
 	// the names their settings give themselves.
-	configs.MustInstall(commander.ConfigObjectsCommander, commander.ConfigObjectsCommanderService, stats.ConfigObjects, observatory.ConfigObjects, burst.ConfigObjects, metrics.ConfigObjects)
+	configs.MustInstall(commander.ConfigObjectsCommander, commander.ConfigObjectsCommanderService, stats.ConfigObjects, observatory.ConfigObjects, burst.ConfigObjects)
 	tests := []struct {
 		name        string
 		raw         string
@@ -82,7 +81,6 @@ func TestAPIConfigBuildsStatsAndCommander(t *testing.T) {
 
 			var (
 				commanderConf   *commander.Config
-				metricsConf     *metrics.Config
 				observatoryConf *observatory.Config
 				burstConf       *burst.Config
 				hasStats        bool
@@ -94,8 +92,6 @@ func TestAPIConfigBuildsStatsAndCommander(t *testing.T) {
 				switch v := instance.(type) {
 				case *commander.Config:
 					commanderConf = v
-				case *metrics.Config:
-					metricsConf = v
 				case *stats.Config:
 					hasStats = true
 				case *observatory.Config:
@@ -110,9 +106,6 @@ func TestAPIConfigBuildsStatsAndCommander(t *testing.T) {
 			}
 			if got := commanderConf != nil; got != tt.api {
 				t.Fatalf("commander app built = %v, want %v", got, tt.api)
-			}
-			if metricsConf != nil {
-				t.Error("metrics app must not be built")
 			}
 			if got := observatoryConf != nil; got != tt.observatory {
 				t.Errorf("observatory app built = %v, want %v", got, tt.observatory)

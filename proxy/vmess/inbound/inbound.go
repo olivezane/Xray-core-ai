@@ -233,7 +233,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 	inbound := session.InboundFromContext(ctx)
 	inbound.Name = "vmess"
 	inbound.CanSpliceCopy = 3
-	inbound.User = request.User
+	inbound.SetUser(request.User)
 
 	bodyReader, err := svrSession.DecodeRequestBody(request, reader)
 	if err != nil {

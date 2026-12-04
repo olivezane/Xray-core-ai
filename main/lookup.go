@@ -608,8 +608,6 @@ func (r *lookupResult) print() {
 	}
 	if f := r.Final; f != nil {
 		switch {
-		case f.Default && f.Inbound == "vless-reverse":
-			fmt.Println("final:    blocked by the implicit firewall rule of a vless-reverse inbound (all destinations)")
 		case f.Default:
 			fmt.Printf("final:    blocked by the implicit firewall rule of a %s inbound (private IP)\n", f.Inbound)
 		case f.Index < 0:

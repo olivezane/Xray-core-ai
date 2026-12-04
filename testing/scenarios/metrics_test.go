@@ -7,64 +7,26 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/xtls/xray-core/app/metrics"
-	"github.com/xtls/xray-core/app/proxyman"
-	"github.com/xtls/xray-core/app/router"
+	"github.com/xtls/xray-core/app/commander"
+	appstats "github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
-	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/proxy/dokodemo"
-	"github.com/xtls/xray-core/proxy/freedom"
 	"github.com/xtls/xray-core/testing/servers/tcp"
 )
 
 const expectedMessage = "goroutine profile: total"
 
+// TestMetrics checks the debug endpoints the "api" block serves on its port next
+// to gRPC. The port is a real one here, so this also covers the listener.
 func TestMetrics(t *testing.T) {
-	tcpServer := tcp.Server{
-		MsgProcessor: xor,
-	}
-	dest, err := tcpServer.Start()
-	common.Must(err)
-	defer tcpServer.Close()
-
-	metricsPort := tcp.PickPort()
+	apiPort := tcp.PickPort()
 	clientConfig := &core.Config{
 		App: []any{
-			serial.ToTypedMessage(&metrics.Config{
-				Tag: "metrics_out",
+			serial.ToTypedMessage(&appstats.Config{}),
+			serial.ToTypedMessage(&commander.Config{
+				Listen: fmt.Sprintf("127.0.0.1:%d", apiPort),
 			}),
-			serial.ToTypedMessage(&router.Config{
-				Rule: []*router.RoutingRule{
-					{
-						InboundTag: []string{"metrics_in"},
-						TargetTag: &router.RoutingRule_Tag{
-							Tag: "metrics_out",
-						},
-					},
-				},
-			}),
-		},
-		Inbound: []*core.InboundHandlerConfig{
-			{
-				Tag: "metrics_in",
-				ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
-					PortList: &net.PortList{Range: []*net.PortRange{net.SinglePortRange(metricsPort)}},
-					Listen:   net.NewIPOrDomain(net.LocalHostIP),
-				}),
-				ProxySettings: serial.ToTypedMessage(&dokodemo.Config{
-					RewriteAddress:  net.NewIPOrDomain(dest.Address),
-					RewritePort:     uint32(dest.Port),
-					AllowedNetworks: []net.Network{net.Network_TCP},
-				}),
-			},
-		},
-		Outbound: []*core.OutboundHandlerConfig{
-			{
-				Tag:           "default-outbound",
-				ProxySettings: serial.ToTypedMessage(&freedom.Config{Firewall: []*freedom.FirewallConfig{{Action: freedom.RuleAction_Allow}}}),
-			},
 		},
 	}
 
@@ -72,11 +34,9 @@ func TestMetrics(t *testing.T) {
 	common.Must(err)
 	defer CloseAllServers(servers)
 
-	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/debug/pprof/goroutine?debug=1", metricsPort))
+	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/debug/pprof/goroutine?debug=1", apiPort))
 	common.Must(err)
-	if resp == nil {
-		t.Error("unexpected pprof nil response")
-	}
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Error("unexpected pprof status code")
 	}
@@ -84,15 +44,13 @@ func TestMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(body)[0:len(expectedMessage)] != expectedMessage {
+	if len(body) < len(expectedMessage) || string(body)[0:len(expectedMessage)] != expectedMessage {
 		t.Error("unexpected response body from pprof handler")
 	}
 
-	resp2, err2 := http.Get(fmt.Sprintf("http://127.0.0.1:%d/debug/vars", metricsPort))
+	resp2, err2 := http.Get(fmt.Sprintf("http://127.0.0.1:%d/debug/vars", apiPort))
 	common.Must(err2)
-	if resp2 == nil {
-		t.Error("unexpected expvars nil response")
-	}
+	defer resp2.Body.Close()
 	if resp2.StatusCode != http.StatusOK {
 		t.Error("unexpected expvars status code")
 	}
@@ -103,5 +61,8 @@ func TestMetrics(t *testing.T) {
 	var json2 map[string]interface{}
 	if json.Unmarshal(body2, &json2) != nil {
 		t.Error("unexpected response body from expvars handler")
+	}
+	if _, found := json2["stats"]; !found {
+		t.Error("expvars body missing stats")
 	}
 }
