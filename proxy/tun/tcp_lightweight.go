@@ -286,6 +286,7 @@ func (s *stack) DialTCP(ctx context.Context, remote netip.AddrPort) (net.Conn, e
 	// what the SYN offers, until the answer says what of it is taken
 	c.sack, c.stamps, c.rcvShift, c.opened = true, s.stamps, tcpWindowShift, opened
 	s.conns[f] = c
+	s.last.Store(c)
 	s.mu.Unlock()
 	s.opening.Add(1)
 	c.mu.Lock()

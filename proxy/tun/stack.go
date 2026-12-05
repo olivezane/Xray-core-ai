@@ -76,7 +76,9 @@ type stack struct {
 	bufs   buf.MultiBuffer
 	joined []byte
 
-	mu    sync.Mutex
+	mu sync.Mutex
+	// last is the connection of the segment that came before: they come in runs, and finding one in conns is dearer
+	last  atomic.Pointer[tcpConn]
 	conns map[flow]*tcpConn
 	// sockets are the ports that DialUDP has opened
 	sockets map[netip.AddrPort]*udpSocket
@@ -324,9 +326,15 @@ func (s *stack) handleTCP(p packet) {
 		rest:    p.rest,
 	}
 
-	s.mu.Lock()
-	c := s.conns[f]
-	s.mu.Unlock()
+	c := s.last.Load()
+	if c == nil || c.flow != f {
+		s.mu.Lock()
+		c = s.conns[f]
+		s.mu.Unlock()
+		if c != nil {
+			s.last.Store(c)
+		}
+	}
 	if c != nil && c.input(seg) {
 		return
 	}
@@ -348,6 +356,7 @@ func (s *stack) handleTCP(p packet) {
 		return
 	}
 	s.conns[f] = c
+	s.last.Store(c)
 	s.mu.Unlock()
 	s.opening.Add(1)
 	c.mu.Lock()
@@ -388,6 +397,10 @@ func (s *stack) remove(c *tcpConn) {
 	s.mu.Lock()
 	if s.conns[c.flow] == c {
 		delete(s.conns, c.flow)
+	}
+	if s.last.Load() == c {
+		// nil, or the segment of a connection that is gone is looked for in conns again
+		s.last.Store(nil)
 	}
 	s.mu.Unlock()
 }
