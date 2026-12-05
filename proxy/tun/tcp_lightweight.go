@@ -1082,7 +1082,9 @@ func (c *tcpConn) wait() error {
 func (c *tcpConn) taken(size int32) {
 	c.rcvLen -= size
 	// the system may also have stopped at the window that it was told
-	if c.err == nil && (c.rcvAcked != c.rcvNxt || c.rcvAdvertised < c.window/2) {
+	// an acknowledgment for every second segment, as RFC 1122 has it, and at once when the window that was
+	// told is half gone. The last one comes from tick if no other follows
+	if c.err == nil && (c.rcvNxt-c.rcvAcked >= uint32(c.mss) || c.rcvAdvertised < c.window/2) {
 		c.sendAck()
 	}
 }

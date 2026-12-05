@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"net/netip"
+	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"github.com/xtls/xray-core/common/buf"
@@ -44,11 +46,12 @@ func BenchmarkConnLookup(b *testing.B) {
 	})
 }
 
-// BenchmarkTCPReceiveOwned feeds in-order full-size segments of one established connection
-// through Stack.Input, with a reader draining what arrives. It is the TUN inbound data path.
-func BenchmarkTCPReceiveOwned(b *testing.B) {
+// receiveBench builds the stack and one established connection that a full-size segment of the
+// test's peer comes in on. It returns what takes the segments and how many were written as acks.
+func receiveBench(b *testing.B) (*stack, *tcpConn, []byte, func() float64) {
 	l := newLink()
-	l.out = func([]byte) {}
+	var acks atomic.Int64
+	l.out = func([]byte) { acks.Add(1) }
 	s := &stack{
 		ctx:     context.Background(),
 		tun:     l,
@@ -64,24 +67,66 @@ func BenchmarkTCPReceiveOwned(b *testing.B) {
 	c.rcvNxt, c.rcvAcked = 1001, 1001
 	c.sndWnd = 0xffff
 	s.conns[f] = c
-	go func() {
-		for {
+	s.last.Store(c)
+	p := &peer{src: f.src, dst: f.dst, seq: 1001, ack: c.sndNxt, window: 0xffff}
+	packet := p.bytes(1001, tcpAck|tcpPsh, nil, make([]byte, 1448))
+	seq := packet[len(packet)-1448-tcpHeaderSize+4:]
+	var steps atomic.Int64
+	return s, c, packet, func() float64 {
+		binary.BigEndian.PutUint32(seq, uint32(1001+1448*steps.Add(1)-1448))
+		return float64(acks.Load())
+	}
+}
+
+// BenchmarkTCPReceiveOwned is the TUN inbound data path: a full-size segment of one connection
+// comes in, the reader takes it and passes it on.
+func BenchmarkTCPReceiveOwned(b *testing.B) {
+	// drained: the reader takes every segment as it comes, which acks what no other segment did
+	b.Run("drained", func(b *testing.B) {
+		s, c, packet, next := receiveBench(b)
+		b.SetBytes(int64(len(packet) - ipv4HeaderSize - tcpHeaderSize))
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			next()
+			s.Input(packet)
 			mb, err := c.ReadMultiBuffer()
 			if err != nil {
-				return
+				b.Fatal(err)
 			}
 			buf.ReleaseMulti(mb)
 		}
-	}()
-	payload := make([]byte, 1448)
-	p := &peer{src: f.src, dst: f.dst, seq: 1001, ack: c.sndNxt, window: 0xffff}
-	packet := p.bytes(1001, tcpAck|tcpPsh, nil, payload)
-	seq := packet[len(packet)-len(payload)-tcpHeaderSize+4:]
-	b.SetBytes(int64(len(payload)))
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		binary.BigEndian.PutUint32(seq, p.seq)
-		s.Input(packet)
-		p.seq += uint32(len(payload))
-	}
+		b.ReportMetric(next()/float64(b.N), "acks/op")
+	})
+	// batched: the reader waits for more than one, as it does when what it passed it on to is slower
+	b.Run("batched", func(b *testing.B) {
+		s, c, packet, next := receiveBench(b)
+		var taken atomic.Int64
+		go func() {
+			for {
+				mb, err := c.ReadMultiBuffer()
+				if err != nil {
+					return
+				}
+				for _, b := range mb {
+					taken.Add(int64(b.Len()))
+				}
+				buf.ReleaseMulti(mb)
+			}
+		}()
+		const batch, size = 64, 1448
+		var sent int64
+		b.SetBytes(size)
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			next()
+			s.Input(packet)
+			sent += size
+			if i%batch == batch-1 {
+				for sent-taken.Load() >= batch*size {
+					runtime.Gosched()
+				}
+			}
+		}
+		b.ReportMetric(next()/float64(b.N), "acks/op")
+	})
 }

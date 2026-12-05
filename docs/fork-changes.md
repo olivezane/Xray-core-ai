@@ -159,8 +159,10 @@ DoQ 按声明的长度读取应答，解析失败不再把半截数据当结果�
 - XTLS Vision 的写路径加锁，mux 多会话并发写不再互相破坏 state；
   `IsCompleteRecord` 支持一条 TLS 记录跨多个 buffer（以前直接判 false，失去 splice）；
   寻找 TLS 记录头改用反向扫描，大 buffer 上快约 4 倍。
-- TUN 入站的 TCP 数据路径记住上一个分段的连接，每包省掉一次加锁的 map 查找
-  （查找 23ns → 2.5ns，约 10% 的每包成本）。
+- TUN 入站的 TCP 数据路径记住上一个分段的连接，省掉每包一次加锁的 map 查找
+  （查找 23ns → 2.5ns）。
+- TUN 入站回 ACK 改为每两个分段一个（RFC 1122）。读端每段取一次时 ACK 数减半，
+  每段成本 290ns → 230ns。
 - ECH / DoH 的 `X-Padding` 自适应：对方 `SETTINGS_MAX_HEADER_LIST_SIZE` 太小时自动
   去掉 padding 重试一次；整次查询共用 30 秒总超时（不退化成两次 30 秒）。
 - HTTPUpgrade 按 token 解析 `Connection` / `Upgrade`（`keep-alive, Upgrade` 现在能识别）。
