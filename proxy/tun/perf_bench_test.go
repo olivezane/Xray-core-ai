@@ -96,6 +96,9 @@ func BenchmarkTCPReceiveOwned(b *testing.B) {
 			buf.ReleaseMulti(mb)
 		}
 		b.ReportMetric(next()/float64(b.N), "acks/op")
+		if n := next() / float64(b.N); b.N > 100 && n > 0.6 {
+			b.Fatalf("%v acks per segment: an acknowledgment is not owed for every one", n)
+		}
 	})
 	// batched: the reader waits for more than one, as it does when what it passed it on to is slower
 	b.Run("batched", func(b *testing.B) {
