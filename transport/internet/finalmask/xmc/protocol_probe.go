@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xtls/xray-core/common/errors"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/transport/internet/finalmask"
 )
@@ -53,10 +54,10 @@ var protocolProbeCache = struct {
 // destination behind another transport, set protocol_version instead.
 func probeProtocolVersion(dest *xnet.Destination, hostname string, dialer *finalmask.Dialer) (Varint, string, error) {
 	if dest == nil {
-		return 0, "", fmt.Errorf("status probe: no destination")
+		return 0, "", errors.New("status probe: no destination")
 	}
 	if dialer == nil || dialer.DialTCP == nil {
-		return 0, "", fmt.Errorf("status probe: no TCP dialer")
+		return 0, "", errors.New("status probe: no TCP dialer")
 	}
 
 	conn, err := dialer.DialTCP(*dest)
@@ -100,7 +101,7 @@ func probeProtocolVersion(dest *xnet.Destination, hostname string, dialer *final
 		return 0, "", fmt.Errorf("status probe: decode status response: %w", err)
 	}
 	if status.Version.Protocol <= 0 {
-		return 0, "", fmt.Errorf("status probe: status response has no version")
+		return 0, "", errors.New("status probe: status response has no version")
 	}
 	return Varint(status.Version.Protocol), status.Version.Name, nil
 }

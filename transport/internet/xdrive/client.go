@@ -299,7 +299,7 @@ func newServiceClient(connCtx context.Context, h1Hosts *sync.Map, streamSettings
 					pktConn.Close()
 					return nil, err
 				}
-				stop := context.AfterFunc(connCtx, func() { qconn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeNoError), "") })
+				stop := context.AfterFunc(connCtx, func() { _ = qconn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeNoError), "") })
 				context.AfterFunc(qconn.Context(), func() { stop(); tr.Close(); pktConn.Close() })
 				if quicParams.Congestion != "reno" {
 					congestion.UseBBR(qconn, bbr.Profile(quicParams.BbrProfile))

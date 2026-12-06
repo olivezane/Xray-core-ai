@@ -177,10 +177,10 @@ func newYggdrasilConfig(api, username, password, player string) (*yggdrasilConfi
 		return nil, fmt.Errorf("invalid yggdrasil api scheme: %q", baseURL.Scheme)
 	}
 	if baseURL.Host == "" {
-		return nil, fmt.Errorf("invalid yggdrasil api: missing host")
+		return nil, errors.New("invalid yggdrasil api: missing host")
 	}
 	if baseURL.RawQuery != "" || baseURL.Fragment != "" {
-		return nil, fmt.Errorf("invalid yggdrasil api: query and fragment are not allowed")
+		return nil, errors.New("invalid yggdrasil api: query and fragment are not allowed")
 	}
 	baseURL.Path = strings.TrimSuffix(baseURL.Path, "/")
 
@@ -271,7 +271,7 @@ func (c *yggdrasilConfig) authenticate(ctx context.Context, client *http.Client,
 		return nil, fmt.Errorf("yggdrasil authenticate: %w", err)
 	}
 	if response.AccessToken == "" {
-		return nil, fmt.Errorf("yggdrasil authenticate: empty access token")
+		return nil, errors.New("yggdrasil authenticate: empty access token")
 	}
 	return &response, nil
 }
@@ -294,7 +294,7 @@ func (c *yggdrasilConfig) refresh(ctx context.Context, client *http.Client, acce
 		return nil, fmt.Errorf("yggdrasil refresh: %w", err)
 	}
 	if response.AccessToken == "" {
-		return nil, fmt.Errorf("yggdrasil refresh: empty access token")
+		return nil, errors.New("yggdrasil refresh: empty access token")
 	}
 	return &response, nil
 }
@@ -371,7 +371,7 @@ func (c *yggdrasilConfig) metadata(ctx context.Context, client *http.Client) (*y
 func parseYggdrasilPublicKey(value string) (*rsa.PublicKey, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return nil, fmt.Errorf("yggdrasil api does not expose signaturePublickey")
+		return nil, errors.New("yggdrasil api does not expose signaturePublickey")
 	}
 
 	var der []byte
@@ -391,7 +391,7 @@ func parseYggdrasilPublicKey(value string) (*rsa.PublicKey, error) {
 	}
 	key, ok := parsed.(*rsa.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf("signaturePublickey is not an RSA key")
+		return nil, errors.New("signaturePublickey is not an RSA key")
 	}
 	return key, nil
 }
@@ -438,7 +438,7 @@ func (c *yggdrasilConfig) selectProfile(response *yggdrasilAuthenticateResponse)
 		return response.AvailableProfiles[0], nil
 	}
 	if len(response.AvailableProfiles) == 0 {
-		return yggdrasilProfile{}, fmt.Errorf("yggdrasil account has no available profiles")
+		return yggdrasilProfile{}, errors.New("yggdrasil account has no available profiles")
 	}
 
 	names := make([]string, 0, len(response.AvailableProfiles))
@@ -492,7 +492,7 @@ var (
 
 func yggdrasilAuthFor(api, username, password, player string) (*yggdrasilAuth, error) {
 	if username == "" || password == "" {
-		return nil, fmt.Errorf("yggdrasil username and password are required on client")
+		return nil, errors.New("yggdrasil username and password are required on client")
 	}
 
 	config, err := newYggdrasilConfig(api, username, password, player)
@@ -601,10 +601,10 @@ func (a *yggdrasilAuth) join(ctx context.Context, serverID string) (yggdrasilTok
 func (a *yggdrasilAuth) verifyLoginProfile(profile loginProfile) error {
 	textures, found := profile.textures()
 	if !found {
-		return fmt.Errorf("login success has no textures property")
+		return errors.New("login success has no textures property")
 	}
 	if !textures.Signed || textures.Signature == "" {
-		return fmt.Errorf("textures property is not signed")
+		return errors.New("textures property is not signed")
 	}
 
 	key, err := a.signaturePublicKey()

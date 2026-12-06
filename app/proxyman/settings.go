@@ -10,8 +10,7 @@ import (
 )
 
 // InboundConfig is settings this package reads.
-type InboundConfig struct {
-}
+type InboundConfig struct{}
 
 // SettingsName is what a configuration written for the API calls these settings.
 func (*InboundConfig) SettingsName() string {
@@ -72,8 +71,7 @@ func (*ReceiverConfig) SettingsName() string {
 }
 
 // OutboundConfig is settings this package reads.
-type OutboundConfig struct {
-}
+type OutboundConfig struct{}
 
 // SettingsName is what a configuration written for the API calls these settings.
 func (*OutboundConfig) SettingsName() string {

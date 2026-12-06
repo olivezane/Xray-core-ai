@@ -49,7 +49,7 @@ func (c *SocketConfig) Build() (*internet.SocketConfig, error) {
 		tproxy = internet.SocketConfig_Off
 	}
 
-	dStrategy := internet.DomainStrategy_AS_IS
+	var dStrategy internet.DomainStrategy // every branch below either sets it or returns
 	switch strings.ToLower(c.DomainStrategy) {
 	case "asis", "":
 		dStrategy = internet.DomainStrategy_AS_IS
@@ -91,7 +91,7 @@ func (c *SocketConfig) Build() (*internet.SocketConfig, error) {
 		customSockopts = append(customSockopts, customSockopt)
 	}
 
-	addressPortStrategy := internet.AddressPortStrategy_None
+	var addressPortStrategy internet.AddressPortStrategy // every branch below either sets it or returns
 	switch strings.ToLower(c.AddressPortStrategy) {
 	case "none", "":
 		addressPortStrategy = internet.AddressPortStrategy_None

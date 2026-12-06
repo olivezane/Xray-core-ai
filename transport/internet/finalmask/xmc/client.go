@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/xtls/xray-core/common/errors"
 )
 
 type clientConn struct {
@@ -55,10 +57,10 @@ var (
 
 func newClientConn(c net.Conn, protocol protocolVersion, profiles []loginProfile, password string, rsaPublicKey []byte, hostname string, paddingSchedule []paddingTurn, yggdrasil *yggdrasilAuth, dataChannel, paddingChannel string) (*clientConn, error) {
 	if len(rsaPublicKey) == 0 && yggdrasil == nil {
-		return nil, fmt.Errorf("empty rsa public key")
+		return nil, errors.New("empty rsa public key")
 	}
 	if len(profiles) == 0 && yggdrasil == nil {
-		return nil, fmt.Errorf("empty profiles")
+		return nil, errors.New("empty profiles")
 	}
 	if len(password) > MaxLegacyPasswordLength {
 		return nil, fmt.Errorf("password is longer than %d bytes", MaxLegacyPasswordLength)
@@ -200,7 +202,7 @@ func (c *clientConn) handshake() error {
 		switch pkt.packetID {
 		case c.protocol.login.clientboundHello:
 			if handledEncryption {
-				return fmt.Errorf("duplicate encryption request")
+				return errors.New("duplicate encryption request")
 			}
 			handledEncryption = true
 			updatedProfile, joined, helloErr := c.handleEncryptionRequest(pkt, selectedProfile)
@@ -241,7 +243,7 @@ func (c *clientConn) handshake() error {
 		case c.protocol.login.clientboundLoginDisconnect:
 			var reason String
 			if readErr := pkt.readFields(&reason); readErr != nil {
-				return fmt.Errorf("authentication rejected")
+				return errors.New("authentication rejected")
 			}
 			if isProtocolVersionReject(string(reason)) {
 				forgetProbedVersions()
@@ -250,7 +252,7 @@ func (c *clientConn) handshake() error {
 
 		case c.protocol.login.clientboundLoginFinished:
 			if !handledEncryption {
-				return fmt.Errorf("server finished the login without an encryption request: offline-mode servers are not supported")
+				return errors.New("server finished the login without an encryption request: offline-mode servers are not supported")
 			}
 			receivedProfile, finishErr := c.readLoginFinished(pkt)
 			if finishErr != nil {
@@ -297,11 +299,11 @@ func (c *clientConn) handleEncryptionRequest(pkt *mcPacket, profile loginProfile
 	// XMC only reproduces the online-mode login, so the client does not pretend
 	// to authenticate against it.
 	if c.yggdrasil != nil && !shouldAuthenticate {
-		return profile, false, fmt.Errorf("server asked the client not to authenticate: offline-mode servers are not supported")
+		return profile, false, errors.New("server asked the client not to authenticate: offline-mode servers are not supported")
 	}
 
 	if c.yggdrasil == nil && !bytes.Equal(publicKey, c.rsaPublicKey) {
-		return profile, false, fmt.Errorf("server public key mismatch")
+		return profile, false, errors.New("server public key mismatch")
 	}
 
 	k, err := x509.ParsePKIXPublicKey(publicKey)
@@ -311,7 +313,7 @@ func (c *clientConn) handleEncryptionRequest(pkt *mcPacket, profile loginProfile
 
 	rsaPublicKey, ok := k.(*rsa.PublicKey)
 	if !ok {
-		return profile, false, fmt.Errorf("parse server public key: not rsa")
+		return profile, false, errors.New("parse server public key: not rsa")
 	}
 	if rsaPublicKey.N.BitLen() < 1024 {
 		return profile, false, fmt.Errorf("server public key is too short: %d bits", rsaPublicKey.N.BitLen())
@@ -436,14 +438,14 @@ func (c *clientConn) verifyLoginProfile(received, selected loginProfile, joinedS
 	switch {
 	case joinedSession:
 		if !sameProfileIdentity(received, selected) {
-			return fmt.Errorf("login profile mismatch")
+			return errors.New("login profile mismatch")
 		}
 		if err := c.yggdrasil.verifyLoginProfile(received); err != nil {
 			return fmt.Errorf("verify login profile: %w", err)
 		}
 	case c.yggdrasil == nil:
 		if !sameLoginProfile(received, selected) {
-			return fmt.Errorf("login profile mismatch")
+			return errors.New("login profile mismatch")
 		}
 	}
 	return nil

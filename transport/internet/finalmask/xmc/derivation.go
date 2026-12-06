@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"math/big"
+
+	"github.com/xtls/xray-core/common/errors"
 )
 
 type sha256Stream struct {
@@ -96,14 +98,12 @@ func DeriveRSAKey(password string) (*rsa.PrivateKey, error) {
 	e := big.NewInt(65537)
 	d := new(big.Int).ModInverse(e, totient)
 	if d == nil {
-		return nil, fmt.Errorf("failed to compute mod inverse")
+		return nil, errors.New("failed to compute mod inverse")
 	}
 
 	priv := &rsa.PrivateKey{
-		PublicKey: rsa.PublicKey{
-			N: n,
-			E: 65537,
-		},
+		N:      n,
+		E:      65537,
 		D:      d,
 		Primes: []*big.Int{p, q},
 	}

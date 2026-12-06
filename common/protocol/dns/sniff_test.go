@@ -12,7 +12,7 @@ func TestSniffDNS(t *testing.T) {
 	var opt dnsmessage.ResourceHeader
 	common.Must(opt.SetEDNS0(1232, dnsmessage.RCodeSuccess, false))
 	msg := dnsmessage.Message{
-		Header:      dnsmessage.Header{ID: 0x1234, RecursionDesired: true},
+		ID: 0x1234, RecursionDesired: true,
 		Questions:   []dnsmessage.Question{{Name: dnsmessage.MustNewName("example.com."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}},
 		Additionals: []dnsmessage.Resource{{Header: opt, Body: &dnsmessage.OPTResource{}}},
 	}

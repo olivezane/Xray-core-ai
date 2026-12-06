@@ -3,6 +3,8 @@ package xmc
 import (
 	"fmt"
 	"io"
+
+	"github.com/xtls/xray-core/common/errors"
 )
 
 const maxLoginProperties = 16
@@ -136,13 +138,13 @@ func profilesFromConfig(configured []*Profile) ([]loginProfile, error) {
 	profiles := make([]loginProfile, 0, len(configured))
 	for _, configuredProfile := range configured {
 		if configuredProfile == nil || configuredProfile.Username == "" {
-			return nil, fmt.Errorf("invalid profile")
+			return nil, errors.New("invalid profile")
 		}
 		if len(configuredProfile.Uuid) != len(UUID{}) {
 			return nil, fmt.Errorf("bad profile UUID length: %d", len(configuredProfile.Uuid))
 		}
 		if configuredProfile.TexturesValue == "" || configuredProfile.TexturesSignature == "" {
-			return nil, fmt.Errorf("incomplete profile textures")
+			return nil, errors.New("incomplete profile textures")
 		}
 
 		profile := loginProfile{

@@ -1,6 +1,7 @@
 package sudoku
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -146,7 +147,7 @@ func decodePackedBytes(
 	out []byte,
 ) (uint64, int, int, []byte, error) {
 	if len(layouts) == 0 {
-		return bitBuf, bitCount, groupIndex, out, fmt.Errorf("sudoku layout set missing")
+		return bitBuf, bitCount, groupIndex, out, errors.New("sudoku layout set missing")
 	}
 	for _, b := range in {
 		layout := layouts[groupIndex%len(layouts)]

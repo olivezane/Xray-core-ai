@@ -4,7 +4,8 @@
 package realm
 
 import (
-	"fmt"
+	"strconv"
+
 	tls "github.com/xtls/xray-core/transport/internet/tls"
 )
 
@@ -26,7 +27,7 @@ func (x Family) String() string {
 	case Family_V6:
 		return "V6"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 

@@ -4,7 +4,8 @@
 package socks
 
 import (
-	"fmt"
+	"strconv"
+
 	net "github.com/xtls/xray-core/common/net"
 	protocol "github.com/xtls/xray-core/common/protocol"
 )
@@ -24,7 +25,7 @@ func (x AuthType) String() string {
 	case AuthType_PASSWORD:
 		return "PASSWORD"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 

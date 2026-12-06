@@ -4,7 +4,8 @@
 package tls
 
 import (
-	"fmt"
+	"strconv"
+
 	internet "github.com/xtls/xray-core/transport/internet"
 )
 
@@ -26,7 +27,7 @@ func (x Certificate_Usage) String() string {
 	case Certificate_AUTHORITY_ISSUE:
 		return "Certificate_AUTHORITY_ISSUE"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 

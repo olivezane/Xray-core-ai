@@ -30,7 +30,9 @@ type LStateFactory func(context.Context) (*glua.LState, error)
 func Compile(script string) (*Program, error) {
 	var code []byte
 	var err error
-	name := "[inline]"
+	// name is path-derived below; the inline-script branch currently returns early, so this
+	// starts empty instead of carrying a placeholder that is never read.
+	var name string
 	privileged := false
 	if strings.HasPrefix(script, base64.GzipPrefix) || strings.HasPrefix(script, base64.Prefix) {
 		// TODO: Restore inline script support and re-enable the related tests.

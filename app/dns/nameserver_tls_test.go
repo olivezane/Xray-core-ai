@@ -1,7 +1,6 @@
 package dns
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -114,7 +113,7 @@ func TestTLSNameServer(t *testing.T) {
 	if len(ips) != 1 {
 		t.Fatal("expect one ip, but got ", ips)
 	}
-	if !bytes.Equal(ips[0], net.IP{198, 51, 100, 211}) {
+	if !ips[0].Equal(net.IP{198, 51, 100, 211}) {
 		t.Fatal("unexpected ip: ", ips[0])
 	}
 	if ttl == 0 {
@@ -144,12 +143,10 @@ func serveOneQuery(conn stdnet.Conn) {
 		return
 	}
 	response := dnsmessage.Message{
-		Header: dnsmessage.Header{
-			ID:                 h.ID,
-			Response:           true,
-			RecursionAvailable: true,
-		},
-		Questions: questions,
+		ID:                 h.ID,
+		Response:           true,
+		RecursionAvailable: true,
+		Questions:          questions,
 	}
 	if len(questions) == 1 && questions[0].Type == dnsmessage.TypeA {
 		response.Answers = append(response.Answers, dnsmessage.Resource{

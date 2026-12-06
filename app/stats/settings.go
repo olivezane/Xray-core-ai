@@ -4,8 +4,7 @@
 package stats
 
 // Config is settings this package reads.
-type Config struct {
-}
+type Config struct{}
 
 // SettingsName is what a configuration written for the API calls these settings.
 func (*Config) SettingsName() string {

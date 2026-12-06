@@ -45,8 +45,7 @@ func shrinkStallClocks(t *testing.T) {
 
 func TestHeadBodyChecksumMismatchFails(t *testing.T) {
 	shrinkStallClocks(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	r := newSlotReader(ctx, badBodySlots{}, slotTable{Slots: []string{"id"}, Watermark: "w"},
 		params{concurrency: 1, eagerWindow: 50 * time.Millisecond, maxPollInterval: 5 * time.Millisecond}, nil)
 	select {

@@ -4,7 +4,8 @@
 package dns
 
 import (
-	"fmt"
+	"strconv"
+
 	geodata "github.com/xtls/xray-core/common/geodata"
 	net "github.com/xtls/xray-core/common/net"
 )
@@ -30,7 +31,7 @@ func (x RuleAction) String() string {
 	case RuleAction_Hijack:
 		return "Hijack"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 

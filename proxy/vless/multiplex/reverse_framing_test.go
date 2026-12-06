@@ -26,8 +26,7 @@ func TestServerWorkerParsesReverseFrames(t *testing.T) {
 	source := net.TCPDestination(net.LocalHostIP, 1234)
 	local := net.TCPDestination(net.LocalHostIP, 443)
 
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
+	ctx := t.Context()
 	ctx = session.ContextWithIsReverseMux(ctx, true)
 	ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: "reverse"})
 

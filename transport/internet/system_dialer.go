@@ -10,8 +10,6 @@ import (
 
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/features/dns"
-	"github.com/xtls/xray-core/features/outbound"
 )
 
 var (
@@ -25,10 +23,7 @@ type SystemDialer interface {
 	DestIpAddress() net.IP
 }
 
-type DefaultSystemDialer struct {
-	dns dns.Client
-	obm outbound.Manager
-}
+type DefaultSystemDialer struct{}
 
 func resolveSrcAddr(network net.Network, src net.Address) net.Addr {
 	if src == nil || src == net.AnyIP {

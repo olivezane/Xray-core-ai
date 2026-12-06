@@ -73,7 +73,7 @@ func TestHttpConformance(t *testing.T) {
 
 		resp, err := client.Get("http://127.0.0.1:" + httpServerPort.String())
 		common.Must(err)
-		if resp.StatusCode != 200 {
+		if resp.StatusCode != http.StatusOK {
 			t.Fatal("status: ", resp.StatusCode)
 		}
 
@@ -135,7 +135,7 @@ func TestHttpError(t *testing.T) {
 		}
 
 		resp, err := client.Get("http://127.0.0.1:" + dest.Port.String())
-		if resp != nil && resp.StatusCode != 503 || err != nil && !strings.Contains(err.Error(), "malformed HTTP status code") {
+		if resp != nil && resp.StatusCode != http.StatusServiceUnavailable || err != nil && !strings.Contains(err.Error(), "malformed HTTP status code") {
 			t.Error("should not receive http response", err)
 		}
 	}
@@ -188,6 +188,8 @@ func TestHTTPConnectMethod(t *testing.T) {
 		common.Must2(rand.Read(payload))
 
 		ctx := context.Background()
+		// "Connect" is deliberately not the canonical spelling: the server has to treat a
+		// tunnel request whose method case differs as a tunnel too.
 		req, err := http.NewRequestWithContext(ctx, "Connect", "http://"+dest.NetAddr()+"/", bytes.NewReader(payload))
 		req.Header.Set("X-a", "b")
 		req.Header.Set("X-b", "d")
@@ -195,7 +197,7 @@ func TestHTTPConnectMethod(t *testing.T) {
 
 		resp, err := client.Do(req)
 		common.Must(err)
-		if resp.StatusCode != 200 {
+		if resp.StatusCode != http.StatusOK {
 			t.Fatal("status: ", resp.StatusCode)
 		}
 
@@ -217,7 +219,7 @@ func TestHttpPost(t *testing.T) {
 				r.Body.Close()
 
 				if err != nil {
-					w.WriteHeader(500)
+					w.WriteHeader(http.StatusInternalServerError)
 					w.Write([]byte("Unable to read all payload"))
 					return
 				}
@@ -271,7 +273,7 @@ func TestHttpPost(t *testing.T) {
 
 		resp, err := client.Post("http://127.0.0.1:"+httpServerPort.String()+"/testpost", "application/x-www-form-urlencoded", bytes.NewReader(payload))
 		common.Must(err)
-		if resp.StatusCode != 200 {
+		if resp.StatusCode != http.StatusOK {
 			t.Fatal("status: ", resp.StatusCode)
 		}
 
@@ -341,33 +343,33 @@ func TestHttpBasicAuth(t *testing.T) {
 		{
 			resp, err := client.Get("http://127.0.0.1:" + httpServerPort.String())
 			common.Must(err)
-			if resp.StatusCode != 407 {
+			if resp.StatusCode != http.StatusProxyAuthRequired {
 				t.Fatal("status: ", resp.StatusCode)
 			}
 		}
 
 		{
 			ctx := context.Background()
-			req, err := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:"+httpServerPort.String(), nil)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+httpServerPort.String(), nil)
 			common.Must(err)
 
 			setProxyBasicAuth(req, "a", "c")
 			resp, err := client.Do(req)
 			common.Must(err)
-			if resp.StatusCode != 407 {
+			if resp.StatusCode != http.StatusProxyAuthRequired {
 				t.Fatal("status: ", resp.StatusCode)
 			}
 		}
 
 		{
 			ctx := context.Background()
-			req, err := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:"+httpServerPort.String(), nil)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+httpServerPort.String(), nil)
 			common.Must(err)
 
 			setProxyBasicAuth(req, "a", "b")
 			resp, err := client.Do(req)
 			common.Must(err)
-			if resp.StatusCode != 200 {
+			if resp.StatusCode != http.StatusOK {
 				t.Fatal("status: ", resp.StatusCode)
 			}
 

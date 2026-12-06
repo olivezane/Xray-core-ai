@@ -37,7 +37,7 @@ func TestDoWithH2PaddingRetriesUnpadded(t *testing.T) {
 	// Timeout makes http.Client wrap req.Body, exercising the replay path for real.
 	client := &http.Client{Transport: rt, Timeout: 5 * time.Second}
 
-	req, err := http.NewRequest("POST", "https://doh/dns-query", bytes.NewBufferString("dns-query-bytes"))
+	req, err := http.NewRequest(http.MethodPost, "https://doh/dns-query", bytes.NewBufferString("dns-query-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestDoWithH2PaddingNoRetryOnOtherErrors(t *testing.T) {
 		calls++
 		return nil, errors.New("boom")
 	})}
-	req, _ := http.NewRequest("POST", "https://doh/dns-query", strings.NewReader("x"))
+	req, _ := http.NewRequest(http.MethodPost, "https://doh/dns-query", strings.NewReader("x"))
 	SetH2Padding(req.Header)
 	_, err := DoWithH2Padding(client, req)
 	if err == nil || !strings.Contains(err.Error(), "boom") {
@@ -82,7 +82,7 @@ func TestDoWithH2PaddingNoRetryWithoutGetBody(t *testing.T) {
 		calls++
 		return nil, errors.New(testPaddedErr)
 	})}
-	req, _ := http.NewRequest("POST", "https://doh/dns-query", io.NopCloser(strings.NewReader("x")))
+	req, _ := http.NewRequest(http.MethodPost, "https://doh/dns-query", io.NopCloser(strings.NewReader("x")))
 	req.GetBody = nil // streamed body cannot be replayed
 	SetH2Padding(req.Header)
 	_, err := DoWithH2Padding(client, req)

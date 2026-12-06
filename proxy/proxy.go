@@ -509,7 +509,6 @@ func ReshapeMultiBuffer(ctx context.Context, buffer buf.MultiBuffer) buf.MultiBu
 		buffer[i] = nil
 	}
 	errors.LogDebug(ctx, "ReshapeMultiBuffer ", len(buffer), " buffers, ", needReshape, " reshaped")
-	buffer = buffer[:0]
 	return mb2
 }
 
@@ -526,8 +525,8 @@ func randN(n uint32) uint32 {
 
 // XtlsPadding add padding to eliminate length signature during tls handshake
 func XtlsPadding(b *buf.Buffer, command byte, userUUID *[]byte, longPadding bool, ctx context.Context, testseed []uint32) *buf.Buffer {
-	var contentLen int32 = 0
-	var paddingLen int32 = 0
+	var contentLen int32
+	var paddingLen int32 // both branches below assign it
 	if b != nil {
 		contentLen = b.Len()
 	}

@@ -4,7 +4,8 @@
 package log
 
 import (
-	"fmt"
+	"strconv"
+
 	log "github.com/xtls/xray-core/common/log"
 )
 
@@ -29,7 +30,7 @@ func (x LogType) String() string {
 	case LogType_Event:
 		return "Event"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 

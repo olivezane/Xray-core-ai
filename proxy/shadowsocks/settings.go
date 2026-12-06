@@ -4,7 +4,8 @@
 package shadowsocks
 
 import (
-	"fmt"
+	"strconv"
+
 	net "github.com/xtls/xray-core/common/net"
 	protocol "github.com/xtls/xray-core/common/protocol"
 )
@@ -33,7 +34,7 @@ func (x CipherType) String() string {
 	case CipherType_XCHACHA20_POLY1305:
 		return "XCHACHA20_POLY1305"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 

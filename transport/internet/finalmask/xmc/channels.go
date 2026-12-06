@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/xtls/xray-core/common/errors"
 )
 
 const (
@@ -55,7 +57,7 @@ func (c *Config) ChannelIDs() (dataChannel, paddingChannel string, err error) {
 // reusing one would make the tunnel collide with the game.
 func ValidateChannelID(id string) error {
 	if id == "" {
-		return fmt.Errorf("empty channel id")
+		return errors.New("empty channel id")
 	}
 	if len(id) > MaxChannelIDLength {
 		return fmt.Errorf("channel id %q is longer than %d bytes", id, MaxChannelIDLength)

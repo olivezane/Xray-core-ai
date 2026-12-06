@@ -98,7 +98,7 @@ func (c *Config) WrapConnClient(conn net.Conn, dest *net.Destination, dialer *fi
 		return nil, fmt.Errorf("minecraft finalmask: %w", err)
 	}
 	if auth == nil && len(profiles) == 0 {
-		return nil, fmt.Errorf("minecraft finalmask: empty profiles")
+		return nil, errors.New("minecraft finalmask: empty profiles")
 	}
 
 	// In Yggdrasil mode the server key is authenticated by the session hash
@@ -139,7 +139,7 @@ func (c *Config) WrapConnServer(conn net.Conn) (net.Conn, error) {
 		}
 	}
 	if verifier == nil && len(profiles) == 0 {
-		return nil, fmt.Errorf("minecraft finalmask: empty profiles")
+		return nil, errors.New("minecraft finalmask: empty profiles")
 	}
 
 	cc, err := wrapConnServer(conn, profiles, c.Password, c.RsaPrivateKey, c.RsaPublicKey, paddingSchedule, verifier, dataChannel, paddingChannel)
@@ -155,7 +155,7 @@ func (c *Config) WrapConnServer(conn net.Conn) (net.Conn, error) {
 func (c *Config) ValidatePadding() error {
 	if c.NoPadding {
 		if len(c.Paddings) != 0 {
-			return fmt.Errorf("padding is disabled and configured at the same time")
+			return errors.New("padding is disabled and configured at the same time")
 		}
 		return nil
 	}
@@ -174,7 +174,7 @@ func (c *Config) ValidatePadding() error {
 func (c *Config) paddingSchedule(isClient bool) ([]paddingTurn, error) {
 	if c.NoPadding {
 		if len(c.Paddings) != 0 {
-			return nil, fmt.Errorf("padding is disabled and configured at the same time")
+			return nil, errors.New("padding is disabled and configured at the same time")
 		}
 		return nil, nil
 	}

@@ -631,8 +631,7 @@ func TestSlotReaderReachesPastWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	put := func(seq int64) {
 		slot := ring.Down.Slots[seq%int64(len(ring.Down.Slots))]
 		if err := store.setSlot(ctx, slot, newSlotFrame(seq, slotInline, []byte{byte(seq)}).encode(), nil); err != nil {

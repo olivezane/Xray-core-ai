@@ -4,7 +4,7 @@
 package noise
 
 import (
-	"fmt"
+	"strconv"
 )
 
 // Segment_Kind is one of the values these settings take.
@@ -37,7 +37,7 @@ func (x Segment_Kind) String() string {
 	case Segment_NONCE:
 		return "Segment_NONCE"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 

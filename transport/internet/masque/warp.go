@@ -54,7 +54,7 @@ func useWarp(config *Config, tlsConfig *gotls.Config) error {
 	tlsConfig.GetClientCertificate = func(*gotls.CertificateRequestInfo) (*gotls.Certificate, error) {
 		return cert, nil
 	}
-	if tlsConfig.InsecureSkipVerify == true {
+	if tlsConfig.InsecureSkipVerify {
 		return nil // pcs or vcn or both
 	}
 	if _, err = x509.ParsePKIXPublicKey(config.Warp.PublicKey); err != nil {

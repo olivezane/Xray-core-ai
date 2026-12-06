@@ -86,7 +86,7 @@ func Test_FillPacketRequest_GetBody(t *testing.T) {
 	data := []byte("hello xray")
 	payload := buf.MergeBytes(nil, data)
 
-	req, err := http.NewRequest("POST", "https://example.com/", nil)
+	req, err := http.NewRequest(http.MethodPost, "https://example.com/", nil)
 	common.Must(err)
 
 	config := &Config{}

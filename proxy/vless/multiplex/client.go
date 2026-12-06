@@ -87,10 +87,10 @@ func (c *Client) Dispatch(ctx context.Context, link *transport.Link) (bool, erro
 	return true, Dispatch(ctx, link, pool.Admit)
 }
 
-type deferredWriterClose struct{}
+type deferredWriterCloseError struct{}
 
-func (deferredWriterClose) Error() string          { return "defer link writer close" }
-func (deferredWriterClose) DeferWriterClose() bool { return true }
+func (deferredWriterCloseError) Error() string          { return "defer link writer close" }
+func (deferredWriterCloseError) DeferWriterClose() bool { return true }
 
 // Dispatch runs a logical child. The caller owns the application endpoints.
 func Dispatch(ctx context.Context, link *transport.Link, admit func(context.Context, *Session) error, finish ...func(context.Context)) error {
@@ -118,7 +118,7 @@ func Dispatch(ctx context.Context, link *transport.Link, admit func(context.Cont
 			finish[0](s.parent.ctx)
 		}
 	} else if writingResponse {
-		return deferredWriterClose{}
+		return deferredWriterCloseError{}
 	}
 	return nil
 }

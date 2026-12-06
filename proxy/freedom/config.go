@@ -1,7 +1,7 @@
 package freedom
 
 import (
-	"fmt"
+	"strconv"
 
 	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/common/log"
@@ -30,7 +30,7 @@ func (x RuleAction) String() string {
 	case RuleAction_Block:
 		return "Block"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 

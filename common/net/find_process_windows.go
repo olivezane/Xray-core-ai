@@ -28,7 +28,7 @@ var (
 	getExUDPTable uintptr
 
 	once    sync.Once
-	initErr error
+	errInit error
 )
 
 func initWin32API() error {
@@ -52,10 +52,10 @@ func initWin32API() error {
 
 func FindProcess(network, srcIP string, srcPort uint16, destIP string, destPort uint16) (PID int, Name string, AbsolutePath string, err error) {
 	once.Do(func() {
-		initErr = initWin32API()
+		errInit = initWin32API()
 	})
-	if initErr != nil {
-		return 0, "", "", initErr
+	if errInit != nil {
+		return 0, "", "", errInit
 	}
 	isLocal, err := IsLocal(net.ParseIP(srcIP))
 	if err != nil {
@@ -236,7 +236,7 @@ func getExecPathFromPID(pid uint32) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer windows.CloseHandle(h)
+	defer func() { _ = windows.CloseHandle(h) }()
 
 	buf := make([]uint16, syscall.MAX_LONG_PATH)
 	size := uint32(len(buf))

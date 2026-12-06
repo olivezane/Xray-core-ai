@@ -782,7 +782,7 @@ func TestDomainSniffing(t *testing.T) {
 
 		resp, err := client.Get("https://www.github.com/")
 		common.Must(err)
-		if resp.StatusCode != 200 {
+		if resp.StatusCode != http.StatusOK {
 			t.Error("unexpected status code: ", resp.StatusCode)
 		}
 		common.Must(resp.Write(io.Discard))

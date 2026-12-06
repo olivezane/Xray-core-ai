@@ -104,7 +104,7 @@ func (c *serverConn) handshake() error {
 	}
 
 	if pkt.packetID != handshakeServerboundIntention {
-		return fmt.Errorf("bad handshake packet id")
+		return errors.New("bad handshake packet id")
 	}
 
 	err = pkt.readFields(&protocolNumber, &serverAddress, &serverPort, &nextState)
@@ -118,7 +118,6 @@ func (c *serverConn) handshake() error {
 		// Ping
 
 		for range 2 {
-
 			pkt, err := readPacket(c.reader)
 			if err != nil {
 				return fmt.Errorf("read packet: %w", err)
@@ -144,12 +143,10 @@ func (c *serverConn) handshake() error {
 				if err != nil {
 					return fmt.Errorf("write ping response: %w", err)
 				}
-
 			}
-
 		}
 
-		return fmt.Errorf("ping")
+		return errors.New("ping")
 
 	case 2, 3:
 
@@ -160,7 +157,7 @@ func (c *serverConn) handshake() error {
 		if nextState == 3 {
 			reason := `{"translate":"multiplayer.disconnect.transfers_disabled"}`
 			_ = writePacket(c.writer, latestProtocolVersion.login.clientboundLoginDisconnect, new(String(reason)))
-			return fmt.Errorf("transfers are disabled")
+			return errors.New("transfers are disabled")
 		}
 
 		// The version picks the row, not the other way around: the ids are the
@@ -196,7 +193,7 @@ func (c *serverConn) login() error {
 	}
 
 	if pkt.packetID != c.protocol.login.serverboundLoginStart {
-		return fmt.Errorf("bad login start packet id")
+		return errors.New("bad login start packet id")
 	}
 
 	var (
@@ -247,7 +244,7 @@ func (c *serverConn) login() error {
 	}
 
 	if pkt.packetID != c.protocol.login.serverboundKey {
-		return fmt.Errorf("bad encrypt response packet id")
+		return errors.New("bad encrypt response packet id")
 	}
 
 	err = pkt.readFields(&encryptedSharedSecret, &encryptedVerifyToken)
@@ -268,12 +265,12 @@ func (c *serverConn) login() error {
 	// on. See decryptSharedSecret.
 	decryptedVerifyToken, verifyTokenOK := decryptVerifyToken(c.rsaPrivateKey, encryptedVerifyToken)
 	if !verifyTokenOK || !challengesEqual(verifyToken, decryptedVerifyToken) {
-		return fmt.Errorf("verify token mismatch")
+		return errors.New("verify token mismatch")
 	}
 
 	sharedSecret, blockCipher, sharedSecretOK := c.decryptSharedSecret(encryptedSharedSecret)
 	if !sharedSecretOK {
-		return fmt.Errorf("decrypt shared secret")
+		return errors.New("decrypt shared secret")
 	}
 
 	c.reader = newCryptoReaderWithBlock(c.reader, blockCipher, sharedSecret)
@@ -293,7 +290,7 @@ func (c *serverConn) login() error {
 		// unknown player to the client rather than the API outage a second
 		// session server round trip would guess at.
 		if len(decryptedVerifyToken) != len(verifyToken) {
-			return fmt.Errorf("verify token mismatch")
+			return errors.New("verify token mismatch")
 		}
 
 		serverID := minecraftServerID(string(serverId), sharedSecret, c.rsaPublicKey)
@@ -326,7 +323,7 @@ func (c *serverConn) login() error {
 		if writeErr := writeDisconnectPacket(c.writer, c.protocol.login.clientboundLoginDisconnect, reason); writeErr != nil {
 			return fmt.Errorf("write login disconnect: %w", writeErr)
 		}
-		return fmt.Errorf("authentication rejected")
+		return errors.New("authentication rejected")
 	}
 
 	// No Set Compression, which is the same wire as a vanilla server with
@@ -383,7 +380,7 @@ func validPlayerName(name string) bool {
 	if len(name) > maxPlayerNameLength {
 		return false
 	}
-	for i := 0; i < len(name); i++ {
+	for i := range len(name) {
 		if name[i] <= 32 || name[i] >= 127 {
 			return false
 		}
@@ -418,10 +415,10 @@ func (c *serverConn) verifyYggdrasilLogin(username string, uuid UUID, serverID s
 				return loginProfile{}, err
 			}
 			if profileUUID != uuid {
-				return loginProfile{}, fmt.Errorf("yggdrasil profile UUID mismatch")
+				return loginProfile{}, errors.New("yggdrasil profile UUID mismatch")
 			}
 			if account.Name != username {
-				return loginProfile{}, fmt.Errorf("yggdrasil profile name mismatch")
+				return loginProfile{}, errors.New("yggdrasil profile name mismatch")
 			}
 			return loginProfile{
 				Username:   account.Name,
@@ -517,13 +514,13 @@ func (c *serverConn) SetWriteDeadline(t time.Time) error {
 
 func wrapConnServer(c net.Conn, profiles []loginProfile, password string, rsaPrivateKeyDER []byte, rsaPublicKey []byte, paddingSchedule []paddingTurn, yggdrasil *yggdrasilVerifier, dataChannel, paddingChannel string) (*serverConn, error) {
 	if len(profiles) == 0 && yggdrasil == nil {
-		return nil, fmt.Errorf("empty profiles")
+		return nil, errors.New("empty profiles")
 	}
 	if len(rsaPrivateKeyDER) == 0 {
-		return nil, fmt.Errorf("empty rsa private key")
+		return nil, errors.New("empty rsa private key")
 	}
 	if len(rsaPublicKey) == 0 {
-		return nil, fmt.Errorf("empty rsa public key")
+		return nil, errors.New("empty rsa public key")
 	}
 	rsaPrivateKey, err := x509.ParsePKCS1PrivateKey(rsaPrivateKeyDER)
 	if err != nil {

@@ -147,6 +147,7 @@ func createHTTPClient(dest net.Destination, streamSettings *internet.MemoryStrea
 
 	var keepAlivePeriod time.Duration
 	if streamSettings.ProtocolSettings.(*Config).Xmux != nil {
+		//nolint:durationcheck // HKeepAlivePeriod is a raw second count, not a time.Duration
 		keepAlivePeriod = time.Duration(streamSettings.ProtocolSettings.(*Config).Xmux.HKeepAlivePeriod) * time.Second
 	}
 

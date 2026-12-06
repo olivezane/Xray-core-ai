@@ -18,7 +18,7 @@ import (
 func TestReadResponseAndHandle100ContinueDoesNotPanicOnEarlyNewline(t *testing.T) {
 	payload := "X\nHTTP/1.1 100 Continue\r\n\r\n" + strings.Repeat("A", 40)
 	r := bufio.NewReader(bytes.NewReader([]byte(payload)))
-	req, err := http.NewRequest("GET", "http://example.com/", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://example.com/", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestReadResponseAndHandle100ContinueForwardsAndParsesFinalResponse(t *testi
 	payload := "HTTP/1.1 100 Continue\r\n\r\n" +
 		"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
 	r := bufio.NewReader(iotest.OneByteReader(bytes.NewReader([]byte(payload))))
-	req, err := http.NewRequest("GET", "http://example.com/", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://example.com/", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,8 +41,8 @@ func TestReadResponseAndHandle100ContinueForwardsAndParsesFinalResponse(t *testi
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if resp.StatusCode != 200 {
-		t.Fatalf("expected status 200, got %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, resp.StatusCode)
 	}
 	if !strings.Contains(forwarded.String(), "100 Continue") {
 		t.Fatalf("expected 1xx response to be forwarded, got %q", forwarded.String())
@@ -56,7 +56,7 @@ func TestReadResponseAndHandle100ContinueForwardsEvery1xx(t *testing.T) {
 		"HTTP/1.1 100 Continue\r\n\r\n" +
 		"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
 	r := bufio.NewReader(bytes.NewReader([]byte(payload)))
-	req, err := http.NewRequest("GET", "http://example.com/", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://example.com/", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +66,8 @@ func TestReadResponseAndHandle100ContinueForwardsEvery1xx(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if resp.StatusCode != 200 {
-		t.Fatalf("expected status 200, got %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, resp.StatusCode)
 	}
 	for _, want := range []string{"103 Early Hints", "Link: </a.css>; rel=preload", "100 Continue"} {
 		if !strings.Contains(forwarded.String(), want) {

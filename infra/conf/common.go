@@ -86,9 +86,5 @@ func BuildUser(v *coreconfig.User) *protocol.User {
 
 // parse helpers kept for the configuration loader.
 var (
-	parseIntPort        = coreconfig.ParseIntPort
-	parseStringPort     = coreconfig.ParseStringPort
-	parseJSONStringPort = coreconfig.ParseJSONStringPort
-	ParseRangeString    = coreconfig.ParseRangeString
-	splitFromSecondDash = coreconfig.SplitFromSecondDash
+	ParseRangeString = coreconfig.ParseRangeString
 )

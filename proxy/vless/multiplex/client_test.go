@@ -49,8 +49,7 @@ func TestClientWithoutPoolLeavesUDP443ToOutbound(t *testing.T) {
 
 func TestPoolFailure(t *testing.T) {
 	calls := 0
-	owner, stop := context.WithCancel(context.Background())
-	defer stop()
+	owner := t.Context()
 	pool := NewPool(owner, ClientStrategy{}, func(context.Context) (context.Context, *transport.Link, error) {
 		calls++
 		return nil, nil, errors.New("test")
@@ -85,8 +84,7 @@ func TestClientWorkerClose(t *testing.T) {
 	r1, w1 := pipe.New(pipe.WithoutSizeLimit())
 	r2, w2 := pipe.New(pipe.WithoutSizeLimit())
 	links := []*transport.Link{{Reader: r1, Writer: w1}, {Reader: r2, Writer: w2}}
-	owner, stop := context.WithCancel(context.Background())
-	defer stop()
+	owner := t.Context()
 	pool := NewPool(owner, ClientStrategy{MaxConcurrency: 4, MaxConnection: 4}, func(ctx context.Context) (context.Context, *transport.Link, error) {
 		if len(links) == 0 {
 			return nil, nil, errors.New("unexpected opening")

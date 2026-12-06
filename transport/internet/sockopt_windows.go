@@ -41,7 +41,9 @@ func applyOutboundSocketOptions(network string, address string, fd uintptr, conf
 		isV4 := strings.Contains(address, ".")
 		// note: DO NOT trust the passed network variable, it can be udp6 even if the address is ipv4
 		// because operating system might(always) use ipv6 socket to process ipv4
-		host, _, err := net.SplitHostPort(address)
+		// host is only needed for the multicast check below; if the address has no port the
+		// check simply does not apply, so the error is intentionally not fatal.
+		host, _, _ := net.SplitHostPort(address)
 		if isV4 {
 			var bytes [4]byte
 			binary.BigEndian.PutUint32(bytes[:], uint32(inf.Index))
@@ -178,10 +180,6 @@ func applyInboundSocketOptions(network string, fd uintptr, config *SocketConfig)
 		}
 	}
 
-	return nil
-}
-
-func setReuseAddr(fd uintptr) error {
 	return nil
 }
 

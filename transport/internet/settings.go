@@ -5,7 +5,7 @@ package internet
 
 import (
 	"encoding/json"
-	"fmt"
+	"strconv"
 
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
@@ -53,7 +53,7 @@ func (x DomainStrategy) String() string {
 	case DomainStrategy_FORCE_IP64:
 		return "FORCE_IP64"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 
@@ -87,7 +87,7 @@ func (x AddressPortStrategy) String() string {
 	case AddressPortStrategy_TxtPortAndAddress:
 		return "TxtPortAndAddress"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 
@@ -109,7 +109,7 @@ func (x SocketConfig_TProxyMode) String() string {
 	case SocketConfig_Redirect:
 		return "SocketConfig_Redirect"
 	default:
-		return fmt.Sprint(int32(x))
+		return strconv.Itoa(int(int32(x)))
 	}
 }
 
@@ -227,7 +227,6 @@ func (*HappyEyeballsConfig) SettingsName() string {
 
 // MarshalJSON writes the settings of a transport as the named value they are.
 func (c *TransportConfig) MarshalJSON() ([]byte, error) {
-	type plain TransportConfig
 	return json.Marshal(struct {
 		ProtocolName string               `json:"protocolName,omitempty"`
 		Settings     *serial.TypedMessage `json:"settings,omitempty"`

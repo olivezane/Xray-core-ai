@@ -215,7 +215,7 @@ func Test_ListenXHAndDial_H2C(t *testing.T) {
 	resp, err := client.Get("http://" + net.LocalHostIP.String() + ":" + listenPort.String())
 	common.Must(err)
 
-	if resp.StatusCode != 404 {
+	if resp.StatusCode != http.StatusNotFound {
 		t.Error("Expected 404 but got:", resp.StatusCode)
 	}
 
@@ -573,7 +573,7 @@ func Test_UplinkHTTPMethodOptions(t *testing.T) {
 
 func Test_CORSPreflightStillAnswered(t *testing.T) {
 	port := newPacketUpEchoServer(t, &Config{Path: "/sh", Mode: "packet-up"})
-	req, _ := http.NewRequest("OPTIONS", fmt.Sprintf("http://127.0.0.1:%d/sh/", port), nil)
+	req, _ := http.NewRequest(http.MethodOptions, fmt.Sprintf("http://127.0.0.1:%d/sh/", port), nil)
 	req.Header.Set("Origin", "https://example.com")
 	req.Header.Set("Access-Control-Request-Method", "POST")
 	resp, err := http.DefaultClient.Do(req)
@@ -590,7 +590,7 @@ func Test_CORSPreflightStillAnswered(t *testing.T) {
 func Test_ServerMaxHeaderBytes(t *testing.T) {
 	port := newPacketUpEchoServer(t, &Config{Path: "/sh", Mode: "packet-up", ServerMaxHeaderBytes: 2048})
 	big := bytes.Repeat([]byte("a"), 8192)
-	req, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/sh/", port), nil)
+	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/sh/", port), nil)
 	req.Header.Set("X-Big", string(big))
 	resp, err := http.DefaultClient.Do(req)
 	common.Must(err)

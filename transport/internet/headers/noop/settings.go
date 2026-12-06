@@ -4,8 +4,7 @@
 package noop
 
 // Config is settings this package reads.
-type Config struct {
-}
+type Config struct{}
 
 // SettingsName is what a configuration written for the API calls these settings.
 func (*Config) SettingsName() string {
@@ -13,8 +12,7 @@ func (*Config) SettingsName() string {
 }
 
 // ConnectionConfig is settings this package reads.
-type ConnectionConfig struct {
-}
+type ConnectionConfig struct{}
 
 // SettingsName is what a configuration written for the API calls these settings.
 func (*ConnectionConfig) SettingsName() string {

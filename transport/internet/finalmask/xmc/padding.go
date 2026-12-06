@@ -7,6 +7,8 @@ import (
 	"math/big"
 	"net"
 	"time"
+
+	"github.com/xtls/xray-core/common/errors"
 )
 
 type paddingDirection uint8
@@ -216,13 +218,13 @@ func runPaddingSchedule(writer io.Writer, isClient bool, firstTurnPrefixLength i
 
 func validatePaddingSchedule(schedule []paddingTurn, firstTurnPrefixLength int) error {
 	if len(schedule) == 0 {
-		return fmt.Errorf("empty padding schedule")
+		return errors.New("empty padding schedule")
 	}
 	if firstTurnPrefixLength < 0 {
 		return fmt.Errorf("negative first turn prefix length: %d", firstTurnPrefixLength)
 	}
 	if firstTurnPrefixLength > 0 && schedule[0].direction != paddingClientToServer {
-		return fmt.Errorf("first prefixed padding turn is not client-to-server")
+		return errors.New("first prefixed padding turn is not client-to-server")
 	}
 
 	for i, turn := range schedule {
@@ -427,7 +429,7 @@ func paddingTurnBounds(turn paddingTurn) (int, int, error) {
 		return turn.minLength, turn.maxLength, nil
 	}
 	if turn.minLength != 0 || turn.maxLength != 0 {
-		return 0, 0, fmt.Errorf("variants cannot be combined with a length range")
+		return 0, 0, errors.New("variants cannot be combined with a length range")
 	}
 
 	minLength := maxPaddingTurnLength + 1
@@ -464,18 +466,6 @@ func paddingTurnBounds(turn paddingTurn) (int, int, error) {
 	return minLength, maxLength, nil
 }
 
-func paddingTurnAcceptsLength(turn paddingTurn, length int) bool {
-	if len(turn.variants) == 0 {
-		return length >= turn.minLength && length <= turn.maxLength
-	}
-	for _, variant := range turn.variants {
-		if paddingVariantLength(variant) == length {
-			return true
-		}
-	}
-	return false
-}
-
 func paddingVariantLength(variant paddingVariant) int {
 	total := 0
 	for _, chunkLength := range variant.chunks {
@@ -508,7 +498,7 @@ func randomPaddingDelay(delay paddingDelayRange) (time.Duration, error) {
 
 func randomPaddingIndex(length int) (int, error) {
 	if length < 1 {
-		return 0, fmt.Errorf("select from empty padding choices")
+		return 0, errors.New("select from empty padding choices")
 	}
 	if length == 1 {
 		return 0, nil
