@@ -82,25 +82,25 @@ var (
 	customVarNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 	tcpmaskLoader = NewJSONConfigLoader(ConfigCreatorCache{
-		"filter":         func() interface{} { return new(Filter) },
-		"header-custom":  func() interface{} { return new(HeaderCustomTCP) },
-		"proxy-protocol": func() interface{} { return new(ProxyProtocol) },
-		"fragment":       func() interface{} { return new(FragmentMask) },
-		"sudoku":         func() interface{} { return new(Sudoku) },
-		"xmc":            func() interface{} { return new(XMC) },
+		"filter":         func() any { return new(Filter) },
+		"header-custom":  func() any { return new(HeaderCustomTCP) },
+		"proxy-protocol": func() any { return new(ProxyProtocol) },
+		"fragment":       func() any { return new(FragmentMask) },
+		"sudoku":         func() any { return new(Sudoku) },
+		"xmc":            func() any { return new(XMC) },
 	}, "type", "settings")
 
 	udpmaskLoader = NewJSONConfigLoader(ConfigCreatorCache{
-		"filter":        func() interface{} { return new(Filter) },
-		"header-custom": func() interface{} { return new(HeaderCustomUDP) },
-		"mkcp-legacy":   func() interface{} { return new(MkcpLegacy) },
-		"noise":         func() interface{} { return new(NoiseMask) },
-		"salamander":    func() interface{} { return new(Salamander) },
-		"sudoku":        func() interface{} { return new(Sudoku) },
-		"xdns":          func() interface{} { return new(XDNS) },
-		"xicmp":         func() interface{} { return new(Xicmp) },
-		"realm":         func() interface{} { return new(Realm) },
-		"udphop":        func() interface{} { return new(UDPHop) },
+		"filter":        func() any { return new(Filter) },
+		"header-custom": func() any { return new(HeaderCustomUDP) },
+		"mkcp-legacy":   func() any { return new(MkcpLegacy) },
+		"noise":         func() any { return new(NoiseMask) },
+		"salamander":    func() any { return new(Salamander) },
+		"sudoku":        func() any { return new(Sudoku) },
+		"xdns":          func() any { return new(XDNS) },
+		"xicmp":         func() any { return new(Xicmp) },
+		"realm":         func() any { return new(Realm) },
+		"udphop":        func() any { return new(UDPHop) },
 	}, "type", "settings")
 )
 
@@ -336,7 +336,6 @@ func (c *FragmentMask) Build() (any, error) {
 }
 
 func buildFragmentMask(c *coreconfig.FragmentMask) (any, error) {
-
 	config := &fragment.Config{}
 
 	switch strings.ToLower(c.Packets) {
@@ -1020,7 +1019,7 @@ func buildXMCProfile(c *coreconfig.XMCProfile) (*xmc.Profile, error) {
 		return nil, fmt.Errorf("invalid minecraft profile UUID: %w", err)
 	}
 	if c.TexturesValue == "" || c.TexturesSignature == "" {
-		return nil, fmt.Errorf("incomplete minecraft profile textures")
+		return nil, errors.New("incomplete minecraft profile textures")
 	}
 
 	return &xmc.Profile{
@@ -1042,7 +1041,7 @@ func buildXMC(c *coreconfig.XMC) (any, error) {
 	// a second switch.
 	noPadding := c.NoPadding || (c.Paddings != nil && len(c.Paddings) == 0)
 	if noPadding && len(c.Paddings) > 0 {
-		return nil, fmt.Errorf("minecraft padding: noPadding and paddings are exclusive")
+		return nil, errors.New("minecraft padding: noPadding and paddings are exclusive")
 	}
 	if err := xmc.ValidateProtocolVersion(c.ProtocolVersion); err != nil {
 		return nil, fmt.Errorf("minecraft protocolVersion: %w", err)
@@ -1094,7 +1093,7 @@ func buildXMC(c *coreconfig.XMC) (any, error) {
 	var yggdrasil *xmc.Yggdrasil
 	if c.Yggdrasil != nil {
 		if c.Yggdrasil.API == "" {
-			return nil, fmt.Errorf("empty minecraft yggdrasil api")
+			return nil, errors.New("empty minecraft yggdrasil api")
 		}
 
 		apiURL, err := url.Parse(c.Yggdrasil.API)
@@ -1105,13 +1104,13 @@ func buildXMC(c *coreconfig.XMC) (any, error) {
 			return nil, fmt.Errorf("invalid minecraft yggdrasil api scheme: %q", apiURL.Scheme)
 		}
 		if apiURL.Host == "" {
-			return nil, fmt.Errorf("invalid minecraft yggdrasil api: missing host")
+			return nil, errors.New("invalid minecraft yggdrasil api: missing host")
 		}
 		if apiURL.RawQuery != "" || apiURL.Fragment != "" {
-			return nil, fmt.Errorf("invalid minecraft yggdrasil api: query and fragment are not allowed")
+			return nil, errors.New("invalid minecraft yggdrasil api: query and fragment are not allowed")
 		}
 		if (c.Yggdrasil.Username == "") != (c.Yggdrasil.Password == "") {
-			return nil, fmt.Errorf("minecraft yggdrasil username and password must be set together")
+			return nil, errors.New("minecraft yggdrasil username and password must be set together")
 		}
 		if c.Yggdrasil.Player != "" && !xmcUsernamePattern.MatchString(c.Yggdrasil.Player) {
 			return nil, fmt.Errorf("invalid minecraft yggdrasil player: %q", c.Yggdrasil.Player)
@@ -1124,7 +1123,7 @@ func buildXMC(c *coreconfig.XMC) (any, error) {
 			Player:   c.Yggdrasil.Player,
 		}
 	} else if len(c.Profiles) == 0 {
-		return nil, fmt.Errorf("minecraft profiles are required")
+		return nil, errors.New("minecraft profiles are required")
 	}
 
 	var (
@@ -1136,6 +1135,7 @@ func buildXMC(c *coreconfig.XMC) (any, error) {
 		// client joins with the server's actual public key and the server
 		// checks hasJoined. The key pair is therefore generated per process
 		// instead of being derived from the password.
+		//nolint:gosec // 1024 bits is what the Minecraft / MCP handshake defines; a bigger key breaks clients
 		generated, err := rsa.GenerateKey(rand.Reader, 1024)
 		if err != nil {
 			return nil, fmt.Errorf("generate minecraft rsa key: %w", err)
@@ -1149,7 +1149,7 @@ func buildXMC(c *coreconfig.XMC) (any, error) {
 		errors.LogWarning(context.Background(), warning)
 	} else {
 		if c.Password == "" {
-			return nil, fmt.Errorf("empty password")
+			return nil, errors.New("empty password")
 		}
 		if len(c.Password) > xmc.MaxLegacyPasswordLength {
 			return nil, fmt.Errorf("minecraft password is longer than %d bytes", xmc.MaxLegacyPasswordLength)
@@ -1195,7 +1195,6 @@ func (c *Xicmp) Build() (any, error) {
 }
 
 func buildXicmp(c *coreconfig.Xicmp) (any, error) {
-
 	for _, ip := range c.IPs {
 		if _, err := netip.ParseAddr(ip); err != nil {
 			return nil, err
@@ -1313,9 +1312,8 @@ func (c *UDPHop) Build() (any, error) {
 }
 
 func buildUDPHop(c *coreconfig.UDPHop) (any, error) {
-
 	var local, remote, remoteOnce bool
-	for _, mode := range strings.Split(c.Mode, ",") {
+	for mode := range strings.SplitSeq(c.Mode, ",") {
 		switch strings.ToLower(mode) {
 		case "intervallocal":
 			local = true
@@ -1390,27 +1388,6 @@ type QuicParamsConfig struct {
 	coreconfig.QuicParams
 }
 
-// the fields below are read by the conversion
-type quicParamsFields struct {
-	Congestion                    string    `json:"congestion"`
-	Debug                         bool      `json:"debug"`
-	BbrProfile                    string    `json:"bbrProfile"`
-	BrutalUp                      Bandwidth `json:"brutalUp"`
-	BrutalDown                    Bandwidth `json:"brutalDown"`
-	BrutalDisableLossCompensation bool      `json:"brutalDisableLossCompensation"`
-	InitStreamReceiveWindow       uint64    `json:"initStreamReceiveWindow"`
-	MaxStreamReceiveWindow        uint64    `json:"maxStreamReceiveWindow"`
-	InitConnectionReceiveWindow   uint64    `json:"initConnectionReceiveWindow"`
-	MaxConnectionReceiveWindow    uint64    `json:"maxConnectionReceiveWindow"`
-	MaxIdleTimeout                int64     `json:"maxIdleTimeout"`
-	KeepAlivePeriod               int64     `json:"keepAlivePeriod"`
-	DisablePathMTUDiscovery       bool      `json:"disablePathMTUDiscovery"`
-	DisableChromeParrot           bool      `json:"disableChromeParrot"`
-	DisableGSO                    bool      `json:"disableGSO"`
-	MaxIncomingStreams            int64     `json:"maxIncomingStreams"`
-	DisableStatelessReset         bool      `json:"disableStatelessReset"`
-}
-
 func (config *QuicParamsConfig) Build() (any, error) {
 	profile := strings.ToLower(config.BbrProfile)
 	switch profile {
@@ -1472,8 +1449,8 @@ func (config *QuicParamsConfig) Build() (any, error) {
 	}
 
 	if config.Debug {
-		os.Setenv("HYSTERIA_BBR_DEBUG", "true")
-		os.Setenv("HYSTERIA_BRUTAL_DEBUG", "true")
+		_ = os.Setenv("HYSTERIA_BBR_DEBUG", "true")
+		_ = os.Setenv("HYSTERIA_BRUTAL_DEBUG", "true")
 	}
 
 	return &internet.QuicParams{

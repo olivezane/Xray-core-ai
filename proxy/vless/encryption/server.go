@@ -217,7 +217,7 @@ func (i *ServerInstance) Handshake(conn net.Conn, fallback *[]byte) (*CommonConn
 				rand.Read(noises)
 				_, err = DecodeHeader(noises)
 			}
-			conn.Write(noises) // make client do new handshake
+			_, _ = conn.Write(noises) // make client do new handshake
 			return nil, errors.New("expired ticket")
 		}
 		if _, loaded := s.NfsKeys.LoadOrStore([32]byte(nfsKey), true); loaded { // prevents bad client also

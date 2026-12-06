@@ -150,7 +150,7 @@ func (*Handler) Network() []net.Network {
 func (h *Handler) GetOrGenerateUser(email string) *protocol.MemoryUser {
 	user, existing := h.usersByEmail.GetOrGenerate(email)
 	if !existing {
-		h.clients.Add(user)
+		_ = h.clients.Add(user)
 	}
 	return user
 }
@@ -272,7 +272,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return New(ctx, config.(*Config))
 		},
 	},

@@ -163,7 +163,7 @@ func QueryRecord(domain string, server string, sockopt *internet.SocketConfig) (
 		if echConfigCache.UpdateLock.TryLock() {
 			go func() {
 				defer echConfigCache.UpdateLock.Unlock()
-				echConfigCache.Update(domain, server, true, sockopt)
+				_, _ = echConfigCache.Update(domain, server, true, sockopt)
 			}()
 		}
 		return configRecord.config, nil
@@ -236,7 +236,7 @@ func dnsQuery(server string, domain string, sockopt *internet.SocketConfig) ([]b
 		// ECH lookup blocks the handshake, so per-attempt timeouts can double the wait.
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, "POST", server, bytes.NewReader(msg))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, server, bytes.NewReader(msg))
 		if err != nil {
 			return nil, 0, err
 		}
@@ -291,9 +291,9 @@ func dnsQuery(server string, domain string, sockopt *internet.SocketConfig) ([]b
 		if err != nil {
 			return nil, 0, err
 		}
-		conn.Write(msg)
+		_, _ = conn.Write(msg)
 		udpResponse := make([]byte, 512)
-		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 		_, err = conn.Read(udpResponse)
 		if err != nil {
 			return nil, 0, err

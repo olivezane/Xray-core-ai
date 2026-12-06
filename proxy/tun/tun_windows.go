@@ -206,7 +206,7 @@ startOver:
 				if ignored(family, firstErr) {
 					continue
 				}
-				if err == windows.ERROR_NOT_FOUND {
+				if go_errors.Is(err, windows.ERROR_NOT_FOUND) {
 					goto startOver
 				}
 				return firstErr
@@ -219,7 +219,7 @@ startOver:
 				if ignored(family, firstErr) {
 					continue
 				}
-				if err == windows.ERROR_NOT_FOUND {
+				if go_errors.Is(err, windows.ERROR_NOT_FOUND) {
 					goto startOver
 				}
 				return firstErr
@@ -249,7 +249,7 @@ startOver:
 			if ignored(family, firstErr) {
 				continue
 			}
-			if err == windows.ERROR_NOT_FOUND {
+			if go_errors.Is(err, windows.ERROR_NOT_FOUND) {
 				goto startOver
 			}
 			return firstErr
@@ -260,7 +260,7 @@ startOver:
 			if ignored(family, firstErr) {
 				continue
 			}
-			if err == windows.ERROR_NOT_FOUND {
+			if go_errors.Is(err, windows.ERROR_NOT_FOUND) {
 				goto startOver
 			}
 			return firstErr
@@ -397,19 +397,19 @@ func (t *WindowsTun) Close() error {
 	t.closed = true
 
 	if t.cbr != nil {
-		t.cbr.Unregister()
+		_ = t.cbr.Unregister()
 	}
 	if t.cbi != nil {
-		t.cbi.Unregister()
+		_ = t.cbi.Unregister()
 	}
 	t.guard.restore()
 	if t.luid != 0 {
-		t.luid.FlushRoutes(windows.AF_INET)
-		t.luid.FlushIPAddresses(windows.AF_INET)
-		t.luid.FlushDNS(windows.AF_INET)
-		t.luid.FlushRoutes(windows.AF_INET6)
-		t.luid.FlushIPAddresses(windows.AF_INET6)
-		t.luid.FlushDNS(windows.AF_INET6)
+		_ = t.luid.FlushRoutes(windows.AF_INET)
+		_ = t.luid.FlushIPAddresses(windows.AF_INET)
+		_ = t.luid.FlushDNS(windows.AF_INET)
+		_ = t.luid.FlushRoutes(windows.AF_INET6)
+		_ = t.luid.FlushIPAddresses(windows.AF_INET6)
+		_ = t.luid.FlushDNS(windows.AF_INET6)
 	}
 	if t.wfp != 0 {
 		closeWFPEngine(t.wfp)
@@ -423,7 +423,7 @@ func (t *WindowsTun) Close() error {
 	}
 	internet.SkipDNSServers(nil)
 	if len(t.options.DNS) > 0 || len(t.options.AutoSystemRoutingTable) > 0 {
-		flushDNSCache()
+		_ = flushDNSCache()
 	}
 	if t.session != (wintun.Session{}) {
 		// ReadPacket may be waiting for a packet

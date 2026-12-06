@@ -64,10 +64,10 @@ func (p *DebugHandler) handleDebugVars(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Write(payload)
+	_, _ = w.Write(payload)
 }
 
-func marshalJSON(value interface{}) json.RawMessage {
+func marshalJSON(value any) json.RawMessage {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return json.RawMessage("null")
@@ -104,7 +104,7 @@ func (p *DebugHandler) stats() map[string]map[string]map[string]int64 {
 	return resp
 }
 
-func (p *DebugHandler) observatoryStatus() interface{} {
+func (p *DebugHandler) observatoryStatus() any {
 	feature := core.MustFromContext(p.ctx).GetFeature(extension.ObservatoryType())
 	if feature == nil {
 		return nil

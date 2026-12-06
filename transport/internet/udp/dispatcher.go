@@ -128,7 +128,7 @@ func handleInput(ctx context.Context, conn *connEntry, dest net.Destination, cal
 	defer func() {
 		conn.Close()
 		if callClose != nil {
-			callClose()
+			_ = callClose()
 		}
 	}()
 

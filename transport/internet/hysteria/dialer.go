@@ -3,6 +3,7 @@ package hysteria
 import (
 	"context"
 	gotls "crypto/tls"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -55,7 +56,7 @@ func (c *client) status() status {
 }
 
 func (c *client) close() {
-	c.conn.CloseWithError(closeErrCodeOK, "")
+	_ = c.conn.CloseWithError(closeErrCodeOK, "")
 	c.tr.Close()
 	c.pktConn.Close()
 	c.conn = nil
@@ -306,9 +307,7 @@ func (m *clientManager) clean() {
 	for range ticker.C {
 		m.RLock()
 		entries := make(map[dialerConf]*client, len(m.m))
-		for k, c := range m.m {
-			entries[k] = c
-		}
+		maps.Copy(entries, m.m)
 		m.RUnlock()
 		for k, c := range entries {
 			force := c.instance != nil && !c.instance.IsRunning()

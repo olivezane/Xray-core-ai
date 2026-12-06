@@ -108,7 +108,7 @@ func spareBoxFor(config *Config) *spareBox {
 func dropSpare(s spareRing) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	s.storage.Delete(ctx, sessionPrefix(s.session))
+	_ = s.storage.Delete(ctx, sessionPrefix(s.session))
 	s.storage.Close()
 }
 
@@ -428,7 +428,7 @@ func (l *Listener) acceptPending(logCtx context.Context) (bool, error) {
 }
 
 func (l *Listener) drop(name string) {
-	l.storage.Delete(l.ctx, name)
+	_ = l.storage.Delete(l.ctx, name)
 }
 
 func (l *Listener) claim(session string) bool {

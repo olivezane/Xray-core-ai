@@ -41,7 +41,7 @@ var (
 )
 
 var http403response = http.Response{
-	StatusCode: 403,
+	StatusCode: http.StatusForbidden,
 	ProtoMajor: 1,
 	ProtoMinor: 1,
 	Header: http.Header{
@@ -290,7 +290,7 @@ func (r *Firewall) blockDuration() time.Duration {
 	return time.Duration(min+uint64(dice.Roll(int(span+1)))) * time.Second
 }
 
-func (r *Firewall) log(ctx context.Context, msg ...interface{}) {
+func (r *Firewall) log(ctx context.Context, msg ...any) {
 	level := log.Severity_Info
 	if r.logLevel != nil {
 		level = *r.logLevel
@@ -314,7 +314,7 @@ func (h *Handler) blackhole(ctx context.Context, input buf.Reader, output buf.Wr
 	if len(rule.reply) > 0 {
 		mbc := buf.MultiBufferContainer{}
 		common.Must2(mbc.Write(rule.reply))
-		output.WriteMultiBuffer(mbc.MultiBuffer)
+		_ = output.WriteMultiBuffer(mbc.MultiBuffer)
 		// Sleep a little here to make sure the reply is sent to client.
 		time.Sleep(time.Second)
 	}
@@ -367,6 +367,7 @@ func (h *Handler) Process(ctx context.Context, link *transport.Link, dialer inte
 	destination := ob.Target
 	origTargetAddr := ob.OriginalTarget.Address
 	if origTargetAddr == nil {
+		//nolint:ineffassign,staticcheck // kept byte-identical to upstream; reserved for an original-target override
 		origTargetAddr = ob.Target.Address
 	}
 	dialer.SetOutboundGateway(ctx, ob)
@@ -801,7 +802,6 @@ func (w *NoisePacketWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 				time.Sleep(time.Duration(crypto.RandBetween(int64(n.DelayMin), int64(n.DelayMax))) * time.Millisecond)
 			}
 		}
-
 	}
 	return w.Writer.WriteMultiBuffer(mb)
 }
@@ -910,7 +910,7 @@ func GenerateRandomBytes(n int64) ([]byte, error) {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			h := new(Handler)
 			if streamSettings, ok := session.StreamSettingsFromContext(ctx).(*internet.MemoryStreamConfig); ok && streamSettings.SocketSettings != nil {
 				h.resolveStrategy = streamSettings.SocketSettings.DomainStrategy

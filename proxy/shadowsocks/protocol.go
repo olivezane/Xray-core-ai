@@ -292,7 +292,7 @@ func (v *UDPReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 		return nil, err
 	}
 	validator := new(Validator)
-	validator.Add(v.User)
+	_ = validator.Add(v.User)
 
 	u, payload, err := DecodeUDPPacket(validator, buffer)
 	if err != nil {

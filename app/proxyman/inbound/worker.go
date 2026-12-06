@@ -237,7 +237,7 @@ func (w *udpWorker) serve(ctx context.Context, conn *hub.PacketConn, source net.
 		}
 		w.sessions.unregister(entry)
 	}
-	conn.Close()
+	_ = conn.Close()
 	w.hub.RemoveConn(source, conn)
 }
 

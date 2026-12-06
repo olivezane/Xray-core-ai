@@ -81,11 +81,11 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
 			wrc.Close()
 			return
 		}
-		if resp.StatusCode != 200 && !uploadOnly {
+		if resp.StatusCode != http.StatusOK && !uploadOnly {
 			errors.LogInfo(ctx, "unexpected status ", resp.StatusCode)
 		}
-		if resp.StatusCode != 200 || uploadOnly { // stream-up
-			io.Copy(io.Discard, resp.Body)
+		if resp.StatusCode != http.StatusOK || uploadOnly { // stream-up
+			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close() // if it is called immediately, the upload will be interrupted also
 			common.Close(body)
 			wrc.Close()
@@ -104,7 +104,7 @@ func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, sessio
 	if err != nil {
 		return err
 	}
-	c.transportConfig.FillPacketRequest(req, sessionId, seqStr, payload)
+	_ = c.transportConfig.FillPacketRequest(req, sessionId, seqStr, payload)
 
 	if c.httpVersion != "1.1" {
 		resp, err := c.client.Do(req)
@@ -113,10 +113,10 @@ func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, sessio
 			return err
 		}
 
-		io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, resp.Body)
 		defer resp.Body.Close()
 
-		if resp.StatusCode != 200 {
+		if resp.StatusCode != http.StatusOK {
 			return errors.New("bad status code:", resp.Status)
 		}
 	} else {
@@ -152,9 +152,9 @@ func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, sessio
 						c.closed.Store(true)
 						return fmt.Errorf("error while reading response: %s", err.Error())
 					}
-					io.Copy(io.Discard, resp.Body)
+					_, _ = io.Copy(io.Discard, resp.Body)
 					defer resp.Body.Close()
-					if resp.StatusCode != 200 {
+					if resp.StatusCode != http.StatusOK {
 						return fmt.Errorf("got non-200 error response code: %d", resp.StatusCode)
 					}
 				}

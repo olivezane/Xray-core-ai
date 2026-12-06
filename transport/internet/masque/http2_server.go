@@ -109,12 +109,12 @@ func serveHTTP2(ctx context.Context, conn net.Conn, handler http.Handler) {
 
 	br := bufio.NewReader(conn)
 	preface := make([]byte, len(http2.ClientPreface))
-	conn.SetReadDeadline(time.Now().Add(http2HandshakeTimeout))
+	_ = conn.SetReadDeadline(time.Now().Add(http2HandshakeTimeout))
 	if _, err := io.ReadFull(br, preface); err != nil || string(preface) != http2.ClientPreface {
 		c.fail(errHTTP2BadPreface)
 		return
 	}
-	conn.SetReadDeadline(time.Time{})
+	_ = conn.SetReadDeadline(time.Time{})
 
 	c.fr = http2.NewFramer(c.bw, br)
 	c.fr.SetMaxReadFrameSize(http2DefaultFrameSize)
@@ -178,9 +178,11 @@ func (c *http2ServerConn) keepAlive() {
 			return
 		}
 		if idle >= http2KeepAlivePeriod {
-			go c.write(func(fr *http2.Framer) error {
-				return fr.WritePing(false, [8]byte{})
-			})
+			go func() {
+				_ = c.write(func(fr *http2.Framer) error {
+					return fr.WritePing(false, [8]byte{})
+				})
+			}()
 		}
 	}
 }
@@ -189,8 +191,7 @@ func (c *http2ServerConn) readLoop() {
 	for {
 		f, err := c.fr.ReadFrame()
 		if err != nil {
-			var streamErr http2.StreamError
-			if go_errors.As(err, &streamErr) {
+			if streamErr, ok := go_errors.AsType[http2.StreamError](err); ok {
 				if err := c.resetStream(streamErr); err != nil {
 					c.fail(err)
 					return
@@ -461,9 +462,11 @@ func (c *http2ServerConn) abortStream(id uint32, err error, reset bool) {
 	st.out.CloseWithError(err)
 	st.cancel()
 	if reset {
-		go c.write(func(fr *http2.Framer) error {
-			return fr.WriteRSTStream(id, http2.ErrCodeCancel)
-		})
+		go func() {
+			_ = c.write(func(fr *http2.Framer) error {
+				return fr.WriteRSTStream(id, http2.ErrCodeCancel)
+			})
+		}()
 	}
 }
 
@@ -512,7 +515,7 @@ func (st *http2ServerStream) writeHeader(code int) {
 
 	if err := c.write(func(fr *http2.Framer) error {
 		c.hbuf.Reset()
-		c.henc.WriteField(hpack.HeaderField{Name: ":status", Value: strconv.Itoa(code)})
+		_ = c.henc.WriteField(hpack.HeaderField{Name: ":status", Value: strconv.Itoa(code)})
 		for _, k := range slices.Sorted(maps.Keys(header)) {
 			name := strings.ToLower(k)
 			switch name {
@@ -520,7 +523,7 @@ func (st *http2ServerStream) writeHeader(code int) {
 				continue
 			}
 			for _, v := range header[k] {
-				c.henc.WriteField(hpack.HeaderField{Name: name, Value: v})
+				_ = c.henc.WriteField(hpack.HeaderField{Name: name, Value: v})
 			}
 		}
 		block := c.hbuf.Bytes()

@@ -60,7 +60,7 @@ func (server *Server) acceptConnections(listener *net.TCPListener) {
 
 func (server *Server) handleConnection(conn net.Conn) {
 	if len(server.SendFirst) > 0 {
-		conn.Write(server.SendFirst)
+		_, _ = conn.Write(server.SendFirst)
 	}
 
 	pReader, pWriter := pipe.New(pipe.WithoutSizeLimit())

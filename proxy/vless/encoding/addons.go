@@ -113,8 +113,8 @@ func (w *MultiLengthPacketWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 			}
 			eb = buf.New()
 		}
-		eb.Write([]byte{byte(length >> 8), byte(length)})
-		eb.Write(b.Bytes())
+		_, _ = eb.Write([]byte{byte(length >> 8), byte(length)})
+		_, _ = eb.Write(b.Bytes())
 	}
 	if eb != nil {
 		mb2Write = append(mb2Write, eb)
@@ -178,10 +178,7 @@ func (r *LengthPacketReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 	// fmt.Println("Read", length)
 	mb := make(buf.MultiBuffer, 0, length/buf.Size+1)
 	for length > 0 {
-		size := length
-		if size > buf.Size {
-			size = buf.Size
-		}
+		size := min(length, buf.Size)
 		length -= size
 		b := buf.New()
 		if _, err := b.ReadFullFrom(r.Reader, size); err != nil {

@@ -227,10 +227,10 @@ func (s *service) Register(server *grpc.Server) {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
+		New: func(ctx context.Context, cfg any) (any, error) {
 			s := new(service)
 
-			core.RequireFeatures(ctx, func(sm feature_stats.Manager) {
+			_ = core.RequireFeatures(ctx, func(sm feature_stats.Manager) { // the manager is optional for this service
 				s.statsManager = sm
 			})
 

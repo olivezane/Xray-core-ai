@@ -117,7 +117,7 @@ func (sw *SendingWindow) Flush(current uint32, rto uint32, maxInFlightSize uint3
 
 		segment.Timestamp = current
 		segment.transmit++
-		sw.writer.Write(segment)
+		_ = sw.writer.Write(segment)
 		inFlightSize++
 		return inFlightSize < maxInFlightSize
 	})
@@ -315,13 +315,7 @@ func (w *SendingWorker) Flush(current uint32) {
 		return
 	}
 
-	cwnd := w.conn.Config.GetSendingInFlightSize()
-	if cwnd > w.remoteNextNumber-w.firstUnacknowledged {
-		cwnd = w.remoteNextNumber - w.firstUnacknowledged
-	}
-	if cwnd > w.controlWindow {
-		cwnd = w.controlWindow
-	}
+	cwnd := min(min(w.conn.Config.GetSendingInFlightSize(), w.remoteNextNumber-w.firstUnacknowledged), w.controlWindow)
 
 	cwnd *= w.conn.Config.CwndMultiplier
 

@@ -22,6 +22,7 @@ import (
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/units"
 	core "github.com/xtls/xray-core/core"
+
 	// The scenarios build xray instances in process, so they need the stream
 	// transports and headers wired the same way the binary has them, plus what
 	// the binary installs through main/distro/all's Wire.
@@ -45,21 +46,10 @@ func xor(b []byte) []byte {
 	return r
 }
 
-func readFrom(conn net.Conn, timeout time.Duration, length int) []byte {
-	b := make([]byte, length)
-	deadline := time.Now().Add(timeout)
-	conn.SetReadDeadline(deadline)
-	n, err := io.ReadFull(conn, b[:length])
-	if err != nil {
-		fmt.Println("Unexpected error from readFrom:", err)
-	}
-	return b[:n]
-}
-
 func readFrom2(conn net.Conn, timeout time.Duration, length int) ([]byte, error) {
 	b := make([]byte, length)
 	deadline := time.Now().Add(timeout)
-	conn.SetReadDeadline(deadline)
+	_ = conn.SetReadDeadline(deadline)
 	n, err := io.ReadFull(conn, b[:length])
 	if err != nil {
 		return nil, err
@@ -128,7 +118,7 @@ func genTestBinaryPath() {
 				return err
 			}
 			tempDir = dir
-			testBinaryCleanFn = func() { os.RemoveAll(dir) }
+			testBinaryCleanFn = func() { _ = os.RemoveAll(dir) }
 			return nil
 		}))
 		file := filepath.Join(tempDir, "xray.test")
@@ -245,10 +235,7 @@ func testTCPConn2(conn net.Conn, payloadSize int, timeout time.Duration) func() 
 			return nil
 		}
 		for payloadSize > 0 {
-			sizeToWrite := 1024
-			if payloadSize < 1024 {
-				sizeToWrite = payloadSize
-			}
+			sizeToWrite := min(payloadSize, 1024)
 			if err := singleWrite(sizeToWrite); err != nil {
 				return err
 			}

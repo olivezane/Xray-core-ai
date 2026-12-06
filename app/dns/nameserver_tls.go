@@ -97,7 +97,7 @@ func baseTLSNameServer(url *url.URL, prefix string, disableCache bool, serveStal
 func (s *TLSNameServer) handshake(ctx context.Context, conn net.Conn) (net.Conn, error) {
 	tlsConn := tls.Client(conn, s.tlsConfig)
 	if err := tlsConn.(tls.Interface).HandshakeContext(ctx); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, err
 	}
 	return tlsConn, nil

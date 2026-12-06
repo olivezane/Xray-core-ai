@@ -42,7 +42,7 @@ func topoSort(files []protoreflect.FileDescriptor) []*descriptorpb.FileDescripto
 		visited[fd.Path()] = true
 
 		imports := fd.Imports()
-		for i := 0; i < imports.Len(); i++ {
+		for i := range imports.Len() {
 			if dep, ok := fileMap[imports.Get(i).Path()]; ok {
 				visit(dep)
 			}
@@ -86,7 +86,7 @@ func runPlugin(pluginName, pwd string, req *pluginpb.CodeGeneratorRequest) (*plu
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage of vprotogen:\n")
+		_, _ = fmt.Fprintf(flag.CommandLine.Output(), "Usage of vprotogen:\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

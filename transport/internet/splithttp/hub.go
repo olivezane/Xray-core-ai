@@ -129,7 +129,7 @@ func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 
 	// A real CORS preflight always carries Access-Control-Request-Method. An OPTIONS request without it is an
 	// uplink request (uplinkHTTPMethod: "OPTIONS") and must go through the normal handling below.
-	if request.Method == "OPTIONS" && request.Header.Get("Access-Control-Request-Method") != "" {
+	if request.Method == http.MethodOptions && request.Header.Get("Access-Control-Request-Method") != "" {
 		writer.WriteHeader(http.StatusOK)
 		return
 	}
@@ -189,7 +189,7 @@ func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	isUplinkRequest := false
 
 	switch request.Method {
-	case "GET":
+	case http.MethodGet:
 		isUplinkRequest = seqStr != ""
 	default:
 		isUplinkRequest = true
@@ -230,7 +230,7 @@ func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 						Interval: time.Duration(scStreamUpServerSecs.rand()) * time.Second,
 					}
 					defer writePadding.Close()
-					writePadding.Start()
+					_ = writePadding.Start()
 				}
 				select {
 				case <-request.Context().Done():
@@ -349,7 +349,7 @@ func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		}
 
 		writer.WriteHeader(http.StatusOK)
-	} else if request.Method == "GET" || sessionId == "" { // stream-down, stream-one
+	} else if request.Method == http.MethodGet || sessionId == "" { // stream-down, stream-one
 		if sessionId != "" {
 			// after GET is done, the connection is finished. disable automatic
 			// session reaping, and handle it in defer

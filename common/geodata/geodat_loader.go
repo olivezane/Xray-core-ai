@@ -92,7 +92,7 @@ func loadSite(file, code, attrs string, fn func(Domain_Type, []byte)) error {
 		if used == 0 {
 			break // a field longer than the buffer
 		}
-		br.Discard(used)
+		_, _ = br.Discard(used)
 		n -= used
 	}
 	if n > 0 {
@@ -221,7 +221,7 @@ func NewAllAttrsMatcher(attrs string) AttributeMatcher {
 		return nil
 	}
 	m := new(AllAttrsMatcher)
-	for _, attr := range strings.Split(attrs, "@") {
+	for attr := range strings.SplitSeq(attrs, "@") {
 		m.matchers = append(m.matchers, HasAttrMatcher(attr))
 	}
 	return m

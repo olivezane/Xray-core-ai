@@ -115,7 +115,7 @@ func (d *DefaultDispatcher) Init(config *Config, om outbound.Manager, router rou
 }
 
 // Type implements common.HasType.
-func (*DefaultDispatcher) Type() interface{} {
+func (*DefaultDispatcher) Type() any {
 	return routing.DispatcherType()
 }
 
@@ -506,10 +506,10 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			d := new(DefaultDispatcher)
 			if err := core.RequireFeatures(ctx, func(om outbound.Manager, router routing.Router, pm policy.Manager, sm stats.Manager, dc dns.Client) error {
-				core.OptionalFeatures(ctx, func(fdns dns.FakeDNSEngine) {
+				_ = core.OptionalFeatures(ctx, func(fdns dns.FakeDNSEngine) { // fake DNS is optional
 					d.fdns = fdns
 				})
 				return d.Init(config.(*Config), om, router, pm, sm)

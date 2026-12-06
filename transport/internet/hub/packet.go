@@ -23,7 +23,7 @@ import (
 // goes through its pipe, and everything written to it goes back out through the
 // socket of the listener.
 type PacketConn struct {
-	lastActivityTime int64 // in seconds
+	lastActivityTime atomic.Int64 // in seconds
 	reader           buf.Reader
 	writer           buf.Writer
 	output           func([]byte) (int, error)
@@ -42,7 +42,7 @@ func (c *PacketConn) SetCancel(cancel context.CancelFunc) {
 }
 
 func (c *PacketConn) updateActivity() {
-	atomic.StoreInt64(&c.lastActivityTime, time.Now().Unix())
+	c.lastActivityTime.Store(time.Now().Unix())
 }
 
 // ReadMultiBuffer implements buf.Reader.
@@ -180,7 +180,7 @@ func (l *PacketListener) dispatch(b *buf.Buffer, source net.Destination, origina
 	conn, existing := l.getConnection(id, originalDest)
 
 	// The payload is discarded if the pipe is full.
-	conn.writer.WriteMultiBuffer(buf.MultiBuffer{b})
+	_ = conn.writer.WriteMultiBuffer(buf.MultiBuffer{b})
 
 	if existing {
 		return
@@ -247,9 +247,9 @@ func (l *PacketListener) clean() error {
 	}
 
 	for addr, conn := range l.activeSet {
-		if nowSec-atomic.LoadInt64(&conn.lastActivityTime) > 2*60 {
+		if nowSec-conn.lastActivityTime.Load() > 2*60 {
 			delete(l.activeSet, addr)
-			conn.Close()
+			_ = conn.Close()
 		}
 	}
 
@@ -266,7 +266,7 @@ func (l *PacketListener) Close() error {
 	}
 	l.Lock()
 
-	var errs []interface{}
+	var errs []any
 	if l.cancelConns != nil {
 		l.cancelConns()
 	}

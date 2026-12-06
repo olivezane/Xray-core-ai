@@ -20,5 +20,5 @@ func DropUDP(ctx context.Context, reader buf.Reader) {
 	context.AfterFunc(ctx, func() {
 		common.Interrupt(reader)
 	})
-	buf.Copy(reader, buf.Discard, buf.UpdateActivity(timer))
+	_ = buf.Copy(reader, buf.Discard, buf.UpdateActivity(timer))
 }

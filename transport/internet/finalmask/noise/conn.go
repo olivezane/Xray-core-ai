@@ -126,13 +126,13 @@ func (c *noiseConn) sendNoise(addr net.Addr) {
 		}
 		c.noise = packets
 		for _, packet := range packets {
-			c.PacketConn.WriteTo(packet.packet, addr)
+			_, _ = c.PacketConn.WriteTo(packet.packet, addr)
 			time.Sleep(packet.delay)
 		}
 		return
 	}
 	for _, item := range c.config.Items {
-		c.PacketConn.WriteTo(c.buildPacket(item), addr)
+		_, _ = c.PacketConn.WriteTo(c.buildPacket(item), addr)
 		time.Sleep(time.Duration(crypto.RandBetween(item.DelayMin, item.DelayMax)) * time.Millisecond)
 	}
 }

@@ -101,7 +101,7 @@ func (w *walWriter) flushLoop() {
 		case <-ticker.C:
 			w.mu.Lock()
 			if !w.closed && w.err == nil && len(w.buf) > 0 && w.readyToFlush() {
-				w.flushLocked()
+				_ = w.flushLocked()
 			}
 			done := w.closed || w.err != nil
 			w.mu.Unlock()
@@ -132,10 +132,7 @@ func (w *walWriter) flushLocked() error {
 		return w.err
 	}
 
-	n := len(w.buf)
-	if n > w.segmentBytes {
-		n = w.segmentBytes
-	}
+	n := min(len(w.buf), w.segmentBytes)
 
 	chunk := make([]byte, n)
 	copy(chunk, w.buf[:n])
@@ -171,7 +168,7 @@ func (w *walWriter) upload(seq int64, chunk []byte) {
 			w.err = errors.New("failed to store segment").Base(err)
 		}
 		w.mu.Unlock()
-		w.storage.Put(w.ctx, objectName(w.prefix, seq, errSuffix), nil)
+		_ = w.storage.Put(w.ctx, objectName(w.prefix, seq, errSuffix), nil)
 	}
 }
 
@@ -183,7 +180,7 @@ func (w *walWriter) Close() error {
 	}
 	w.closed = true
 	for len(w.buf) > 0 && w.err == nil {
-		w.flushLocked()
+		_ = w.flushLocked()
 	}
 	w.mu.Unlock()
 
@@ -360,7 +357,7 @@ func (r *walReader) poll() (advanced, eof bool, err error) {
 }
 
 func (r *walReader) nextBatch(pending map[int64]Entry) (batch []Entry, done bool) {
-	for i := 0; i < r.concurrency; i++ {
+	for i := range r.concurrency {
 		entry, ok := pending[r.seq+int64(i)]
 		if !ok {
 			break
@@ -425,7 +422,7 @@ func (r *walReader) discardLoop() {
 			go func(name string) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				r.storage.Delete(r.ctx, name)
+				_ = r.storage.Delete(r.ctx, name)
 			}(name)
 		}
 	}

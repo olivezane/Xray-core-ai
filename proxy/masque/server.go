@@ -440,7 +440,7 @@ func (s *Server) readFromTunnel(t *serverTunnel) error {
 		if s.inPool(dst) && !slices.Contains(s.local, dst) {
 			continue
 		}
-		s.dev.Write([][]byte{b[:n]}, 0)
+		_, _ = s.dev.Write([][]byte{b[:n]}, 0)
 	}
 }
 
@@ -474,7 +474,7 @@ func (s *Server) writeToTunnel(t *serverTunnel) {
 			_, err := t.conn.Write(b.Bytes())
 			b.Release()
 			if ptb, ok := go_errors.AsType[*masque.PacketTooBigError](err); ok {
-				s.dev.Write([][]byte{ptb.ICMP}, 0)
+				_, _ = s.dev.Write([][]byte{ptb.ICMP}, 0)
 			}
 		case <-t.done:
 			return
@@ -553,7 +553,7 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 var ConfigObjectsMasqueServer = []common.ConfigObject{
 	{
 		Config: (*ServerConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewServer(ctx, config.(*ServerConfig))
 		},
 	},

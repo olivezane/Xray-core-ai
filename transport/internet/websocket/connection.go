@@ -38,7 +38,7 @@ func NewConnection(conn *websocket.Conn, remoteAddr net.Addr, extraReader io.Rea
 			},
 			Interval: time.Duration(heartbeatPeriod) * time.Second,
 		}
-		keepalive.Start()
+		_ = keepalive.Start()
 		wrappedConn.keepalive = &keepalive
 	}
 
@@ -98,7 +98,7 @@ func (c *connection) WriteMultiBuffer(mb buf.MultiBuffer) error {
 
 func (c *connection) Close() error {
 	common.CloseIfExists(c.keepalive)
-	var errs []interface{}
+	var errs []any
 	if err := c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second*5)); err != nil {
 		errs = append(errs, err)
 	}

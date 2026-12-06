@@ -355,7 +355,7 @@ func (t *tunnel) readFromTunnel() {
 			errors.LogInfoInner(context.Background(), err, "MASQUE: tunnel closed")
 			return
 		}
-		t.dev.Write([][]byte{b[:n]}, 0)
+		_, _ = t.dev.Write([][]byte{b[:n]}, 0)
 	}
 }
 
@@ -367,9 +367,8 @@ func (t *tunnel) writeToTunnel() {
 			return
 		}
 		if _, err := t.conn.Write(bufs[0][:sizes[0]]); err != nil {
-			var ptb *masque.PacketTooBigError
-			if go_errors.As(err, &ptb) {
-				go t.dev.Write([][]byte{ptb.ICMP}, 0)
+			if ptb, ok := go_errors.AsType[*masque.PacketTooBigError](err); ok {
+				go func() { _, _ = t.dev.Write([][]byte{ptb.ICMP}, 0) }()
 			}
 		}
 	}
@@ -398,8 +397,8 @@ var ConfigObjectsMasqueClient = []common.ConfigObject{
 		Config: (*ClientConfig)(nil),
 		// The account of this proxy is not created from a configuration, but it
 		// crosses the API by name like one.
-		Also: []interface{}{(*Account)(nil)},
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		Also: []any{(*Account)(nil)},
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewClient(ctx, config.(*ClientConfig))
 		},
 	},

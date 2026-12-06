@@ -51,7 +51,7 @@ func pull(ctx context.Context, s CachedNameserver, fqdn string, option dns.IPOpt
 	nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	defer cancel()
 
-	fetch(nctx, s, fqdn, option)
+	_, _, _ = fetch(nctx, s, fqdn, option)
 }
 
 func fetch(ctx context.Context, s CachedNameserver, fqdn string, option dns.IPOption) ([]net.IP, uint32, error) {

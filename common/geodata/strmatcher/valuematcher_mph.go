@@ -52,7 +52,7 @@ func (g *MphValueMatcher) Build() error {
 	}
 	runtime.GC() // peak mem
 	if g.ac != nil {
-		g.ac.Build()
+		_ = g.ac.Build()
 		runtime.GC() // peak mem
 	}
 	return nil

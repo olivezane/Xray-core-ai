@@ -224,11 +224,11 @@ func (c *Conn) Close() error {
 		// Write response based on error reason
 		switch c.errReason {
 		case ErrHeaderMisMatch:
-			c.errorMismatchWriter.Write(c.Conn)
+			_ = c.errorMismatchWriter.Write(c.Conn)
 		case ErrHeaderToLong:
-			c.errorTooLongWriter.Write(c.Conn)
+			_ = c.errorTooLongWriter.Write(c.Conn)
 		default:
-			c.errorWriter.Write(c.Conn)
+			_ = c.errorWriter.Write(c.Conn)
 		}
 	}
 

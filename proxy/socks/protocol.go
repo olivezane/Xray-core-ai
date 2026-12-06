@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	gonet "net"
+	"slices"
 
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
@@ -51,7 +52,7 @@ type ServerSession struct {
 
 func (s *ServerSession) handshake4(cmd byte, reader io.Reader, writer io.Writer) (*protocol.RequestHeader, error) {
 	if s.config.AuthType == AuthType_PASSWORD {
-		writeSocks4Response(writer, socks4RequestRejected, net.AnyIP, net.Port(0))
+		_ = writeSocks4Response(writer, socks4RequestRejected, net.AnyIP, net.Port(0))
 		return nil, errors.New("socks 4 is not allowed when auth is required.")
 	}
 
@@ -93,7 +94,7 @@ func (s *ServerSession) handshake4(cmd byte, reader io.Reader, writer io.Writer)
 		}
 		return request, nil
 	default:
-		writeSocks4Response(writer, socks4RequestRejected, net.AnyIP, net.Port(0))
+		_ = writeSocks4Response(writer, socks4RequestRejected, net.AnyIP, net.Port(0))
 		return nil, errors.New("unsupported command: ", cmd)
 	}
 }
@@ -112,7 +113,7 @@ func (s *ServerSession) auth5(nMethod byte, reader io.Reader, writer io.Writer) 
 	}
 
 	if !hasAuthMethod(expectedAuth, buffer.BytesRange(0, int32(nMethod))) {
-		writeSocks5AuthenticationResponse(writer, socks5Version, authNoMatchingMethod)
+		_ = writeSocks5AuthenticationResponse(writer, socks5Version, authNoMatchingMethod)
 		return "", errors.New("no matching auth method")
 	}
 
@@ -127,7 +128,7 @@ func (s *ServerSession) auth5(nMethod byte, reader io.Reader, writer io.Writer) 
 		}
 
 		if !s.config.HasAccount(username, password) {
-			writeSocks5AuthenticationResponse(writer, 0x01, 0xFF)
+			_ = writeSocks5AuthenticationResponse(writer, 0x01, 0xFF)
 			return "", errors.New("invalid username or password")
 		}
 
@@ -170,15 +171,15 @@ func (s *ServerSession) handshake5(nMethod byte, reader io.Reader, writer net.Co
 		request.Command = protocol.RequestCommandTCP
 	case cmdUDPAssociate:
 		if !s.config.UdpEnabled {
-			writeSocks5Response(writer, statusCmdNotSupport, net.AnyIP, net.Port(0))
+			_ = writeSocks5Response(writer, statusCmdNotSupport, net.AnyIP, net.Port(0))
 			return nil, nil, errors.New("UDP is not enabled.")
 		}
 		request.Command = protocol.RequestCommandUDP
 	case cmdTCPBind:
-		writeSocks5Response(writer, statusCmdNotSupport, net.AnyIP, net.Port(0))
+		_ = writeSocks5Response(writer, statusCmdNotSupport, net.AnyIP, net.Port(0))
 		return nil, nil, errors.New("TCP bind is not supported.")
 	default:
-		writeSocks5Response(writer, statusCmdNotSupport, net.AnyIP, net.Port(0))
+		_ = writeSocks5Response(writer, statusCmdNotSupport, net.AnyIP, net.Port(0))
 		return nil, nil, errors.New("unknown command ", cmd)
 	}
 
@@ -310,12 +311,7 @@ func ReadUntilNull(reader io.Reader) (string, error) {
 }
 
 func hasAuthMethod(expectedAuth byte, authCandidates []byte) bool {
-	for _, a := range authCandidates {
-		if a == expectedAuth {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(authCandidates, expectedAuth)
 }
 
 func writeSocks5AuthenticationResponse(writer io.Writer, version byte, auth byte) error {

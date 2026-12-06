@@ -123,7 +123,7 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 			return
 		}
 
-		conn.Write(data.Bytes())
+		_, _ = conn.Write(data.Bytes())
 		data.Release()
 	})
 	defer udpServer.RemoveRay()
@@ -144,7 +144,7 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 
 			if inbound.User != nil {
 				validator := new(Validator)
-				validator.Add(inbound.User)
+				_ = validator.Add(inbound.User)
 				request, data, err = DecodeUDPPacket(validator, payload)
 			} else {
 				request, data, err = DecodeUDPPacket(s.validator, payload)
@@ -212,7 +212,7 @@ func (s *Server) handleConnection(ctx context.Context, conn stat.Connection, dis
 		})
 		return errors.New("failed to create request from: ", conn.RemoteAddr()).Base(err)
 	}
-	conn.SetReadDeadline(time.Time{})
+	_ = conn.SetReadDeadline(time.Time{})
 
 	inbound := session.InboundFromContext(ctx)
 	if inbound == nil {
@@ -296,7 +296,7 @@ func (s *Server) handleConnection(ctx context.Context, conn stat.Connection, dis
 var ConfigObjectsShadowsocksServer = []common.ConfigObject{
 	{
 		Config: (*ServerConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewServer(ctx, config.(*ServerConfig))
 		},
 	},

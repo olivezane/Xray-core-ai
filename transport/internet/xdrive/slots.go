@@ -74,12 +74,6 @@ type slotStore interface {
 	readBody(ctx context.Context, id string) ([]byte, error)
 }
 
-// throttleStore is the optional part of a slotStore that reports how often
-// Drive throttled or timed out its requests; only driveStorage implements it
-type throttleStore interface {
-	throttled() int64
-}
-
 // slotFrame is what the description of a slot says: which segment it holds,
 // and either the segment itself or the size and checksum of the body that does
 type slotFrame struct {
@@ -184,14 +178,12 @@ func makeRing(ctx context.Context, store slotStore, session string, p params) (r
 		err     error
 	)
 	create := func(id *string, name string) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			var e error
 			if *id, e = store.makeSlot(ctx, name); e != nil {
 				errOnce.Do(func() { err = e })
 			}
-		}()
+		})
 	}
 	for _, t := range []struct {
 		table  *slotTable
@@ -287,7 +279,7 @@ func (w *slotWriter) flushLoop() {
 		case <-ticker.C:
 			w.mu.Lock()
 			if !w.closed && w.err == nil && len(w.buf) > 0 && w.readyToFlush() {
-				w.flushLocked()
+				_ = w.flushLocked()
 			}
 			done := w.closed || w.err != nil
 			w.mu.Unlock()
@@ -391,7 +383,7 @@ func (w *slotWriter) upload(seq int64, chunk []byte) {
 	if err := w.write(seq, mode, chunk); err != nil {
 		w.fail(errors.New("failed to store segment ", seq).Base(err))
 		// the slot is free, the reader learns there what happened
-		w.write(seq, slotErr, nil)
+		_ = w.write(seq, slotErr, nil)
 		return
 	}
 	errors.LogDebug(w.ctx, "xdrive write ", slotTag(w.table.Watermark), " seq=", seq, " bytes=", len(chunk),

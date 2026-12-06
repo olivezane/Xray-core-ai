@@ -42,7 +42,7 @@ func GetOCSPStapling(cert [][]byte, path string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		newFile.Write(ocspData)
+		_, _ = newFile.Write(ocspData)
 		defer newFile.Close()
 	}
 	return ocspData, nil

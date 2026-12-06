@@ -35,7 +35,7 @@ func getControlFunc(ctx context.Context, sockopt *SocketConfig, controllers []fu
 				}
 			}
 
-			setReusePort(fd)
+			_ = setReusePort(fd)
 		})
 	}
 }

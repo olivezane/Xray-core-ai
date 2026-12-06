@@ -105,7 +105,7 @@ func (c *UConn) VerifyPeerCertificate(rawCerts [][]byte, verifiedChains [][]*x50
 		fmt.Printf("REALITY localAddr: %v\tis using ML-DSA-65 for cert's extra verification: %v\n", localAddr, len(c.Config.Mldsa65Verify) > 0)
 	}
 	p, _ := reflect.TypeOf(c.Conn).Elem().FieldByName("peerCertificates")
-	certs := *(*([]*x509.Certificate))(unsafe.Pointer(uintptr(unsafe.Pointer(c.Conn)) + p.Offset))
+	certs := *(*([]*x509.Certificate))(unsafe.Add(unsafe.Pointer(c.Conn), p.Offset))
 	if pub, ok := certs[0].PublicKey.(ed25519.PublicKey); ok {
 		h := hmac.New(sha512.New, c.AuthKey)
 		h.Write(pub)
@@ -161,7 +161,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
 	}
 	uConn.UConn = utls.UClient(c, utlsConfig, *fingerprint)
 	{
-		uConn.BuildHandshakeState()
+		_ = uConn.BuildHandshakeState()
 		hello := uConn.HandshakeState.Hello
 		hello.SessionId = make([]byte, 32)
 		copy(hello.Raw[39:], hello.SessionId) // the fixed location of `Session ID`
@@ -238,10 +238,10 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
 					body []byte
 				)
 				if first {
-					req, _ = http.NewRequest("GET", firstURL, nil)
+					req, _ = http.NewRequest(http.MethodGet, firstURL, nil)
 				} else {
 					maps.Lock()
-					req, _ = http.NewRequest("GET", string(prefix)+getPathLocked(paths), nil)
+					req, _ = http.NewRequest(http.MethodGet, string(prefix)+getPathLocked(paths), nil)
 					maps.Unlock()
 				}
 				if req == nil {
@@ -255,7 +255,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
 				if !first {
 					times = int(crypto.RandBetween(config.SpiderY[4], config.SpiderY[5]))
 				}
-				for j := 0; j < times; j++ {
+				for j := range times {
 					if !first && j == 0 {
 						req.Header.Set("Referer", firstURL)
 					}
@@ -289,7 +289,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
 			}
 			get(true)
 			concurrency := int(crypto.RandBetween(config.SpiderY[2], config.SpiderY[3]))
-			for i := 0; i < concurrency; i++ {
+			for range concurrency {
 				go get(false)
 			}
 			// Do not close the connection

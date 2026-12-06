@@ -159,7 +159,7 @@ func (i *RelayInbound) processTCP(ctx context.Context, conn net.Conn, dispatcher
 		ResetTCPConn(conn)
 		return ErrInvalidRequest
 	}
-	conn.SetReadDeadline(time.Time{})
+	_ = conn.SetReadDeadline(time.Time{})
 
 	inbound := session.InboundFromContext(ctx)
 	inbound.SetUser(&protocol.MemoryUser{
@@ -268,7 +268,7 @@ func (i *RelayInbound) processUDP(ctx context.Context, conn stat.Connection, dis
 var ConfigObjectsShadowsocks2022InboundRelay = []common.ConfigObject{
 	{
 		Config: (*RelayServerConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewRelayServer(ctx, config.(*RelayServerConfig))
 		},
 	},

@@ -3,6 +3,7 @@ package burst
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,7 +41,6 @@ type HealthPing struct {
 func NewHealthPing(ctx context.Context, dispatcher routing.Dispatcher, config *HealthPingConfig) *HealthPing {
 	settings := &HealthPingSettings{}
 	if config != nil {
-
 		var httpMethod string
 		if config.HttpMethod == "" {
 			httpMethod = "HEAD"
@@ -103,7 +103,7 @@ func (h *HealthPing) StartScheduler(selector func() ([]string, error)) {
 			errors.LogWarning(h.ctx, "error select outbounds for initial health check: ", err)
 			return
 		}
-		h.Check(tags)
+		_ = h.Check(tags)
 	}()
 
 	go func() {
@@ -178,7 +178,7 @@ func (h *HealthPing) doCheck(ctx context.Context, tags []string, duration time.D
 			h.Settings.Timeout,
 			handler,
 		)
-		for i := 0; i < rounds; i++ {
+		for range rounds {
 			delay := time.Duration(0)
 			if duration > 0 {
 				delay = time.Duration(dice.RollInt63n(int64(duration)))
@@ -214,7 +214,7 @@ func (h *HealthPing) doCheck(ctx context.Context, tags []string, duration time.D
 			}))
 		}
 	}
-	for i := 0; i < count; i++ {
+	for range count {
 		select {
 		case rtt := <-ch:
 			if rtt.value > 0 {
@@ -256,13 +256,7 @@ func (h *HealthPing) Cleanup(tags []string) {
 	h.access.Lock()
 	defer h.access.Unlock()
 	for tag := range h.Results {
-		found := false
-		for _, v := range tags {
-			if tag == v {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(tags, tag)
 		if !found {
 			delete(h.Results, tag)
 		}

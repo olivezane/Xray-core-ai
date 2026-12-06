@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	utls "github.com/refraction-networking/utls"
@@ -152,7 +153,7 @@ func (d *downloader) downloadOne(asset *Asset) (stage, error) {
 	keepTemp := false
 	defer func() {
 		if !keepTemp {
-			os.Remove(tempName)
+			_ = os.Remove(tempName)
 		}
 	}()
 
@@ -230,7 +231,7 @@ func (d *downloader) fetch(rawURL string, writer io.Writer) error {
 func clean(assets []stage) {
 	for _, asset := range assets {
 		if asset.temp != "" {
-			os.Remove(asset.temp)
+			_ = os.Remove(asset.temp)
 		}
 	}
 }
@@ -292,8 +293,8 @@ func swapOne(asset stage) (swap, error) {
 
 func (t *tx) rollback() error {
 	var errs []error
-	for i := len(t.swaps) - 1; i >= 0; i-- {
-		if err := t.swaps[i].rollback(); err != nil {
+	for _, v := range slices.Backward(t.swaps) {
+		if err := v.rollback(); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -340,7 +341,7 @@ func backupFile(target string) (string, error) {
 	}
 	name := file.Name()
 	if err := file.Close(); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		return "", err
 	}
 	if err := os.Remove(name); err != nil {

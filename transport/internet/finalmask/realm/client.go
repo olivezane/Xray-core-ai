@@ -138,7 +138,7 @@ func (c *realmConnClient) discover(servers []*net.UDPAddr) []netip.AddrPort {
 
 	buf := make([]byte, 1500)
 	results := make([]netip.AddrPort, 0, len(servers))
-	c.PacketConn.SetReadDeadline(time.Now().Add(defaultSTUNTimeout))
+	_ = c.PacketConn.SetReadDeadline(time.Now().Add(defaultSTUNTimeout))
 	for len(transactionIDs) > 0 {
 		n, _, err := c.PacketConn.ReadFrom(buf)
 		if err != nil {
@@ -153,7 +153,7 @@ func (c *realmConnClient) discover(servers []*net.UDPAddr) []netip.AddrPort {
 			results = append(results, addrPort)
 		}
 	}
-	c.PacketConn.SetReadDeadline(time.Time{})
+	_ = c.PacketConn.SetReadDeadline(time.Time{})
 	if c.mapper != nil {
 		results = insertAddr(results, c.mapper.ExternalAddr())
 	}
@@ -164,7 +164,7 @@ func (c *realmConnClient) discover(servers []*net.UDPAddr) []netip.AddrPort {
 }
 
 func (c *realmConnClient) punch(meta PunchMetadata, peers []netip.AddrPort) (*net.UDPAddr, error) {
-	defer c.PacketConn.SetReadDeadline(time.Time{})
+	defer func() { _ = c.PacketConn.SetReadDeadline(time.Time{}) }()
 	nextSend := time.Now()
 	deadline := nextSend.Add(c.punchTimeout)
 	buf := make([]byte, punchMaxWireLen)
@@ -182,9 +182,9 @@ func (c *realmConnClient) punch(meta PunchMetadata, peers []netip.AddrPort) (*ne
 		}
 
 		if nextSend.After(deadline) {
-			c.PacketConn.SetReadDeadline(deadline)
+			_ = c.PacketConn.SetReadDeadline(deadline)
 		} else {
-			c.PacketConn.SetReadDeadline(nextSend)
+			_ = c.PacketConn.SetReadDeadline(nextSend)
 		}
 		n, addr, err := c.PacketConn.ReadFrom(buf)
 		if err != nil {

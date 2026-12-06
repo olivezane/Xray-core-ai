@@ -204,7 +204,7 @@ func (c *http2ClientConn) writeHeaders(req *http.Request, maxFrameSize int) erro
 
 	c.hbuf.Reset()
 	field := func(name, value string) {
-		c.henc.WriteField(hpack.HeaderField{Name: name, Value: value})
+		_ = c.henc.WriteField(hpack.HeaderField{Name: name, Value: value})
 	}
 	host := req.Host
 	if host == "" {
@@ -360,9 +360,11 @@ func (c *http2ClientConn) abortStream(err error, reset bool) {
 		body.Close()
 	}
 	if reset {
-		go c.write(func(fr *http2.Framer) error {
-			return fr.WriteRSTStream(http2StreamID, http2.ErrCodeCancel)
-		})
+		go func() {
+			_ = c.write(func(fr *http2.Framer) error {
+				return fr.WriteRSTStream(http2StreamID, http2.ErrCodeCancel)
+			})
+		}()
 	}
 }
 
@@ -389,9 +391,11 @@ func (c *http2ClientConn) keepAlive(period time.Duration) {
 		}
 		if time.Since(lastFrame) >= period {
 			pingAt = time.Now()
-			go c.write(func(fr *http2.Framer) error {
-				return fr.WritePing(false, [8]byte{})
-			})
+			go func() {
+				_ = c.write(func(fr *http2.Framer) error {
+					return fr.WritePing(false, [8]byte{})
+				})
+			}()
 		}
 	}
 }

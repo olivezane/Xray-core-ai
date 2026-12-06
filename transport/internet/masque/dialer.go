@@ -123,7 +123,7 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
 	case "force-brutal":
 		congestion.UseBrutal(qconn, quicParams.BrutalUp, quicParams.BrutalDisableLossCompensation)
 	default:
-		qconn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeNoError), "")
+		_ = qconn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeNoError), "")
 		return nil, errors.New("unknown congestion control: ", quicParams.Congestion)
 	}
 
@@ -137,10 +137,10 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
 		client = connectip.NewCloudflareClientConn(cc, qconn)
 	}
 	conn, err := establish(ctx, client, quicConn{qconn}, func() {
-		qconn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeRequestCanceled), "")
+		_ = qconn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeRequestCanceled), "")
 	}, config, authority(config, gotlsConfig.ServerName, dest.Port))
 	if err != nil {
-		qconn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeNoError), "")
+		_ = qconn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeNoError), "")
 		return nil, err
 	}
 	return conn, nil
@@ -221,6 +221,7 @@ func establish(ctx context.Context, client tunnelClient, hconn httpConn, abort f
 	}
 	setUserAgent(header)
 
+	//nolint:bodyclose // the tunnel Conn owns the response body; ipConn.Close() releases it
 	ipConn, _, err := client.Dial(req)
 	if err != nil {
 		if ctx.Err() != nil {

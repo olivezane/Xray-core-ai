@@ -189,7 +189,7 @@ func (h *Handler) RemoveReverse(u *protocol.MemoryUser) {
 			if publicEndpoint, ok := h.outboundHandlerManager.GetHandler(a.Reverse.Tag).(*reverse.PublicEndpoint); ok {
 				publicEndpoint.Close()
 			}
-			h.outboundHandlerManager.RemoveHandler(h.ctx, a.Reverse.Tag)
+			_ = h.outboundHandlerManager.RemoveHandler(h.ctx, a.Reverse.Tag)
 		}
 	}
 }
@@ -353,10 +353,9 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 					firstBytes := first.Bytes()
 					for i := 4; i <= 8; i++ { // 5 -> 9
 						if firstBytes[i] == '/' && firstBytes[i-1] == ' ' {
-							search := len(firstBytes)
-							if search > 64 {
-								search = 64 // up to about 60
-							}
+							search := min(len(firstBytes),
+								// up to about 60
+								64)
 							for j := i + 1; j < search; j++ {
 								k := firstBytes[j]
 								if k == '\r' || k == '\n' { // avoid logging \r or \n
@@ -414,7 +413,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 						ipType = 0
 					}
 					if ipType == 4 {
-						for i := 0; i < len(remoteAddr); i++ {
+						for i := range len(remoteAddr) {
 							if remoteAddr[i] == ':' {
 								ipType = 6
 								break
@@ -619,7 +618,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			var dc dns.Client
 			if err := core.RequireFeatures(ctx, func(d dns.Client) error {
 				dc = d

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	go_errors "errors"
 	"io"
 	"net/http"
 	"strings"
@@ -55,11 +56,6 @@ func (*Server) Network() []net.Network {
 	return []net.Network{net.Network_TCP, net.Network_UNIX}
 }
 
-func isTimeout(err error) bool {
-	nerr, ok := errors.Cause(err).(net.Error)
-	return ok && nerr.Timeout()
-}
-
 func parseBasicAuth(auth string) (username, password string, ok bool) {
 	const prefix = "Basic "
 	if !strings.HasPrefix(auth, prefix) {
@@ -70,11 +66,11 @@ func parseBasicAuth(auth string) (username, password string, ok bool) {
 		return
 	}
 	cs := string(c)
-	s := strings.IndexByte(cs, ':')
-	if s < 0 {
+	before, after, ok := strings.Cut(cs, ":")
+	if !ok {
 		return
 	}
-	return cs[:s], cs[s+1:], true
+	return before, after, true
 }
 
 type readerOnly struct {
@@ -207,7 +203,7 @@ func (s *Server) handlePlainHTTP(ctx context.Context, request *http.Request, wri
 		// RFC 2068 (HTTP/1.1) requires URL to be absolute URL in HTTP proxy.
 		response := &http.Response{
 			Status:        "Bad Request",
-			StatusCode:    400,
+			StatusCode:    http.StatusBadRequest,
 			Proto:         "HTTP/1.1",
 			ProtoMajor:    1,
 			ProtoMinor:    1,
@@ -283,7 +279,7 @@ func (s *Server) handlePlainHTTP(ctx context.Context, request *http.Request, wri
 			errors.LogWarningInner(ctx, err, "failed to read response from ", request.Host)
 			response = &http.Response{
 				Status:        "Service Unavailable",
-				StatusCode:    503,
+				StatusCode:    http.StatusServiceUnavailable,
 				Proto:         "HTTP/1.1",
 				ProtoMajor:    1,
 				ProtoMinor:    1,
@@ -318,12 +314,12 @@ func readResponseAndHandle100Continue(r *bufio.Reader, req *http.Request, writer
 	const maxInformationalResponses = 8
 	for i := 0; ; i++ {
 		// Wait for the HTTP/1.x status prefix before inspecting the buffered response.
-		r.Peek(12)
+		_, _ = r.Peek(12)
 		peekBytes, err := r.Peek(min(56, r.Buffered()))
-		if err != nil && err != bufio.ErrBufferFull {
+		if err != nil && !go_errors.Is(err, bufio.ErrBufferFull) {
 			break
 		}
-		ResponseLine := strings.Split(string(peekBytes), "\r\n")[0]
+		ResponseLine, _, _ := strings.Cut(string(peekBytes), "\r\n")
 		_, status, _ := strings.Cut(ResponseLine, " ")
 		// only handle 1xx response
 		if !strings.HasPrefix(status, "1") {
@@ -347,7 +343,7 @@ func readResponseAndHandle100Continue(r *bufio.Reader, req *http.Request, writer
 				return nil, errors.New("too big http 1xx response")
 			}
 		}
-		writer.Write(ResponseHeader1xx)
+		_, _ = writer.Write(ResponseHeader1xx)
 	}
 	return http.ReadResponse(r, req)
 }
@@ -358,7 +354,7 @@ func readResponseAndHandle100Continue(r *bufio.Reader, req *http.Request, writer
 var ConfigObjectsHttpServer = []common.ConfigObject{
 	{
 		Config: (*ServerConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewServer(ctx, config.(*ServerConfig))
 		},
 	},

@@ -2,7 +2,6 @@ package burst
 
 import (
 	"context"
-	"sync"
 
 	"github.com/xtls/xray-core/app/observatory"
 	"github.com/xtls/xray-core/common"
@@ -19,8 +18,7 @@ type Observer struct {
 	config *Config
 	ctx    context.Context
 
-	statusLock sync.Mutex
-	hp         *HealthPing
+	hp *HealthPing
 
 	finished *done.Instance
 
@@ -32,7 +30,7 @@ func (o *Observer) GetObservation(ctx context.Context) (proto.Message, error) {
 }
 
 func (o *Observer) Check(tag []string) {
-	o.hp.Check(tag)
+	_ = o.hp.Check(tag)
 }
 
 func (o *Observer) createResult() []*observatory.OutboundStatus {
@@ -61,7 +59,7 @@ func (o *Observer) createResult() []*observatory.OutboundStatus {
 	return result
 }
 
-func (o *Observer) Type() interface{} {
+func (o *Observer) Type() any {
 	return extension.ObservatoryType()
 }
 
@@ -114,7 +112,7 @@ func New(ctx context.Context, config *Config) (*Observer, error) {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return New(ctx, config.(*Config))
 		},
 	},

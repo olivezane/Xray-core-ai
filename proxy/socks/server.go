@@ -184,7 +184,7 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 		// Associated TCP keeps the UDP alive
 		// Close UDP if TCP connection is closed
 		// Or Close TCP if UDP is idle timeout
-		io.Copy(buf.DiscardBytes, conn)
+		_, _ = io.Copy(buf.DiscardBytes, conn)
 		tempUDPConn.Close()
 		return <-errCh
 	}
@@ -218,7 +218,7 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 			return
 		}
 
-		conn.Write(udpMessage.Bytes())
+		_, _ = conn.Write(udpMessage.Bytes())
 		udpMessage.Release()
 	})
 	defer udpServer.RemoveRay()
@@ -291,7 +291,7 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 var ConfigObjectsSocksServer = []common.ConfigObject{
 	{
 		Config: (*ServerConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewServer(ctx, config.(*ServerConfig))
 		},
 	},

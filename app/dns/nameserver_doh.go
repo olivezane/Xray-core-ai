@@ -235,7 +235,7 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 
 func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte, time.Duration, error) {
 	body := bytes.NewBuffer(b)
-	req, err := http.NewRequest("POST", s.dohURL, body)
+	req, err := http.NewRequest(http.MethodPost, s.dohURL, body)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -254,7 +254,7 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte, 
 
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		io.Copy(io.Discard, resp.Body) // flush resp.Body so that the conn is reusable
+		_, _ = io.Copy(io.Discard, resp.Body) // flush resp.Body so that the conn is reusable
 		return nil, 0, fmt.Errorf("DOH server returned code %d", resp.StatusCode)
 	}
 
