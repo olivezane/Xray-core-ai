@@ -263,7 +263,7 @@ func ReloadEnvSettings() error {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return New(ctx, config.(*Config))
 		},
 	},

@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"reflect"
 
 	"github.com/xtls/xray-core/common/errors"
@@ -10,7 +11,7 @@ import (
 )
 
 // ConfigCreator is a function to create an object by a config.
-type ConfigCreator func(ctx context.Context, config interface{}) (interface{}, error)
+type ConfigCreator func(ctx context.Context, config any) (any, error)
 
 // ConfigObject is one line of the table that says which configuration creates
 // which object: the configuration it is created from and the creator itself.
@@ -22,13 +23,13 @@ type ConfigCreator func(ctx context.Context, config interface{}) (interface{}, e
 type ConfigObject struct {
 	// Config is the configuration the object is created from, e.g.
 	// (*Config)(nil).
-	Config interface{}
+	Config any
 	// New creates the object from a configuration of that type.
 	New ConfigCreator
 	// Also lists types this package carries that a configuration does not create,
 	// e.g. the account of a proxy: they cross the API by name like a setting, so
 	// the name has to be read here even though nothing is built from them.
-	Also []interface{}
+	Also []any
 }
 
 var (
@@ -95,16 +96,14 @@ func SetConfigObjects(list []ConfigObject) error {
 // table: a stream transport and a mask create their settings themselves, but the
 // settings still cross the API by name, so the name has to be read somewhere.
 type SettingsType struct {
-	Config interface{}
+	Config any
 }
 
 // SetSettingsTypes adds settings types to the names the build can read. The
 // configuration table is installed first, and this adds to it.
 func SetSettingsTypes(list []SettingsType) error {
 	installedTypes := make(map[string]reflect.Type, len(configTypes)+len(list))
-	for name, configType := range configTypes {
-		installedTypes[name] = configType
-	}
+	maps.Copy(installedTypes, configTypes)
 	for _, settings := range list {
 		if settings.Config == nil {
 			return errors.New("settings type without a configuration type")
@@ -135,7 +134,7 @@ func SetSettingsTypes(list []SettingsType) error {
 // One that is a plain Go value is carried as JSON under the name the table gives
 // it, so a configuration can stop being a protobuf message without changing what
 // the API carries.
-func UnwrapSettings(settings interface{}) interface{} {
+func UnwrapSettings(settings any) any {
 	typed, ok := settings.(*serial.TypedMessage)
 	if !ok {
 		return settings
@@ -154,7 +153,7 @@ func UnwrapSettings(settings interface{}) interface{} {
 // UnwrapSettingsOf reads a setting as the given type: a protobuf message by the
 // name protobuf gives it, a plain Go value as JSON. It is what a package uses when
 // it keeps its own settings types, e.g. the stream transports.
-func UnwrapSettingsOf(typed *serial.TypedMessage, configType reflect.Type) (interface{}, bool) {
+func UnwrapSettingsOf(typed *serial.TypedMessage, configType reflect.Type) (any, bool) {
 	if typed == nil || configType == nil {
 		return nil, false
 	}
@@ -181,7 +180,7 @@ func SettingsNotJSON(name string) error {
 
 // CreateObject creates an object by its config. The config type must be listed
 // in the table installed by SetConfigObjects.
-func CreateObject(ctx context.Context, config interface{}) (interface{}, error) {
+func CreateObject(ctx context.Context, config any) (any, error) {
 	config = UnwrapSettings(config)
 	if typed, ok := config.(*serial.TypedMessage); ok {
 		return nil, SettingsNotJSON(typed.Type)

@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,11 +63,9 @@ func TestLiveDriveWriteSweep(t *testing.T) {
 			var wg sync.WaitGroup
 			per := 40 / p
 			levelStart := time.Now()
-			for w := 0; w < p; w++ {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					for i := 0; i < per; i++ {
+			for range p {
+				wg.Go(func() {
+					for range per {
 						if levelCtx.Err() != nil {
 							return
 						}
@@ -80,7 +78,7 @@ func TestLiveDriveWriteSweep(t *testing.T) {
 						success++
 						mu.Unlock()
 					}
-				}()
+				})
 			}
 			wg.Wait()
 			wall := time.Since(levelStart)
@@ -89,7 +87,7 @@ func TestLiveDriveWriteSweep(t *testing.T) {
 				t.Logf("sweep p=%-2d %-14s writes=0 wall=%v no samples", p, kind.name, wall.Round(time.Millisecond))
 				continue
 			}
-			sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
+			slices.Sort(samples)
 			q := func(f float64) time.Duration {
 				return samples[min(int(f*float64(len(samples))), len(samples)-1)]
 			}
@@ -157,7 +155,7 @@ func TestLiveDriveBrowsingExchanges(t *testing.T) {
 	}
 	answer := randomPayload(30 << 10)
 	latencies := make([]time.Duration, 0, 40)
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		start := time.Now()
 		request := randomPayload(500)
 		if _, err := client.Write(request); err != nil {
@@ -187,7 +185,7 @@ func TestLiveDriveBrowsingExchanges(t *testing.T) {
 	}
 	cleanup()
 
-	sort.Slice(latencies, func(i, j int) bool { return latencies[i] < latencies[j] })
+	slices.Sort(latencies)
 	q := func(f float64) time.Duration {
 		return latencies[min(int(f*float64(len(latencies))), len(latencies)-1)]
 	}

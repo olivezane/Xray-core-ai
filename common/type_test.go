@@ -29,7 +29,7 @@ type YConfig struct {
 }
 
 func TestObjectCreation(t *testing.T) {
-	f := func(ctx context.Context, t interface{}) (interface{}, error) {
+	f := func(ctx context.Context, t any) (any, error) {
 		return func() int {
 			return t.(*TConfig).value
 		}, nil
@@ -55,7 +55,7 @@ func TestObjectCreation(t *testing.T) {
 // TestBrokenConfigObjects checks that a mistake in the table is reported where it
 // is written instead of turning into "not a configuration of this build" later.
 func TestBrokenConfigObjects(t *testing.T) {
-	creator := func(context.Context, interface{}) (interface{}, error) { return nil, nil }
+	creator := func(context.Context, any) (any, error) { return nil, nil }
 	for _, test := range []struct {
 		name   string
 		list   []ConfigObject
@@ -82,10 +82,10 @@ func TestBrokenConfigObjects(t *testing.T) {
 // message still crosses the API: it says the name the API calls it, is carried as
 // JSON, and arrives at the creator as the value that was wrapped.
 func TestSettingsOfPlainGoConfig(t *testing.T) {
-	var created interface{}
+	var created any
 	err := SetConfigObjects([]ConfigObject{{
 		Config: (*NamedConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			created = config
 			return config, nil
 		},
@@ -119,7 +119,7 @@ func TestSettingsOfPlainGoConfig(t *testing.T) {
 func TestSettingsWithoutName(t *testing.T) {
 	Must(SetConfigObjects([]ConfigObject{{
 		Config: (*TConfig)(nil),
-		New:    func(context.Context, interface{}) (interface{}, error) { return nil, nil },
+		New:    func(context.Context, any) (any, error) { return nil, nil },
 	}}))
 
 	if settings := serial.ToTypedMessage(&TConfig{value: 1}); settings != nil {
@@ -144,7 +144,7 @@ func contains(s, sub string) bool {
 func TestProtobufSettingIsRefused(t *testing.T) {
 	Must(SetConfigObjects([]ConfigObject{{
 		Config: (*NamedConfig)(nil),
-		New:    func(context.Context, interface{}) (interface{}, error) { return nil, nil },
+		New:    func(context.Context, any) (any, error) { return nil, nil },
 	}}))
 
 	// test.NamedConfig{value: 7} in protobuf wire format: field 1, varint 7.

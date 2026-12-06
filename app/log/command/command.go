@@ -53,7 +53,7 @@ func (s *service) Register(server *grpc.Server) {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
+		New: func(ctx context.Context, cfg any) (any, error) {
 			s := core.MustFromContext(ctx)
 			return &service{v: s}, nil
 		},

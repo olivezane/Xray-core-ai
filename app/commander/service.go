@@ -26,7 +26,7 @@ func (r reflectionService) Register(s *grpc.Server) {
 var ConfigObjectsCommanderService = []common.ConfigObject{
 	{
 		Config: (*ReflectionConfig)(nil),
-		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
+		New: func(ctx context.Context, cfg any) (any, error) {
 			return reflectionService{}, nil
 		},
 	},

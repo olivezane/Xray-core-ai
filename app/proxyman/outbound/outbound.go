@@ -33,7 +33,7 @@ func New(ctx context.Context, config *proxyman.OutboundConfig) (*Manager, error)
 }
 
 // Type implements common.HasType.
-func (m *Manager) Type() interface{} {
+func (m *Manager) Type() any {
 	return outbound.ManagerType()
 }
 
@@ -195,14 +195,14 @@ var ConfigObjects = []common.ConfigObject{
 		Config: (*proxyman.OutboundConfig)(nil),
 		// A sender is not created from a configuration, but it crosses the API by
 		// name like one.
-		Also: []interface{}{(*proxyman.SenderConfig)(nil)},
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		Also: []any{(*proxyman.SenderConfig)(nil)},
+		New: func(ctx context.Context, config any) (any, error) {
 			return New(ctx, config.(*proxyman.OutboundConfig))
 		},
 	},
 	{
 		Config: (*core.OutboundHandlerConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewHandler(ctx, config.(*core.OutboundHandlerConfig))
 		},
 	},

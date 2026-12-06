@@ -103,10 +103,7 @@ func TestCompressionRoundTripChunked(t *testing.T) {
 	for _, body := range cases {
 		frame := plainFrame(body)
 		for len(frame) > 0 {
-			n := 7
-			if n > len(frame) {
-				n = len(frame)
-			}
+			n := min(7, len(frame))
 			if _, err := w.Write(frame[:n]); err != nil {
 				t.Fatalf("chunked write: %v", err)
 			}

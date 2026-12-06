@@ -53,12 +53,6 @@ func (d *DokodemoDoor) Network() []net.Network {
 	return d.config.AllowedNetworks
 }
 
-func (d *DokodemoDoor) policy() policy.Session {
-	config := d.config
-	p := d.policyManager.ForLevel(config.UserLevel)
-	return p
-}
-
 // Process implements proxy.Inbound.
 func (d *DokodemoDoor) Process(ctx context.Context, network net.Network, conn stat.Connection, dispatcher routing.Dispatcher) error {
 	errors.LogDebug(ctx, "processing connection from: ", conn.RemoteAddr())
@@ -268,7 +262,7 @@ func (w *PacketWriter) Close() error {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			d := new(DokodemoDoor)
 			err := core.RequireFeatures(ctx, func(pm policy.Manager) error {
 				return d.Init(config.(*Config), pm, session.SockoptFromContext(ctx))

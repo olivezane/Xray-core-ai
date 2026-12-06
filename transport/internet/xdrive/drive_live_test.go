@@ -11,7 +11,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"os"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -218,7 +218,7 @@ func TestLiveDriveParallelPut(t *testing.T) {
 	}
 
 	start := time.Now()
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		if err := storage.Put(ctx, fmt.Sprintf("streams/benchtest/seq%d", i), chunk); err != nil {
 			t.Fatalf("sequential put: %v", err)
 		}
@@ -230,7 +230,7 @@ func TestLiveDriveParallelPut(t *testing.T) {
 	start = time.Now()
 	var wg sync.WaitGroup
 	failures := make([]error, 8)
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -256,7 +256,7 @@ func TestLiveDriveParallelPut(t *testing.T) {
 
 	start = time.Now()
 	wg = sync.WaitGroup{}
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -290,7 +290,7 @@ func TestLiveDriveSegmentSweep(t *testing.T) {
 
 		start := time.Now()
 		var wg sync.WaitGroup
-		for i := 0; i < count; i++ {
+		for i := range count {
 			wg.Add(1)
 			go func(i int) {
 				defer wg.Done()
@@ -320,7 +320,7 @@ func TestLiveDriveListLag(t *testing.T) {
 	const rounds = 6
 	var worst time.Duration
 
-	for i := 0; i < rounds; i++ {
+	for i := range rounds {
 		name := fmt.Sprintf("streams/lagtest/round%d/000000000.seg", i)
 		if err := storage.Put(ctx, name, []byte("probe")); err != nil {
 			t.Fatalf("Put: %v", err)
@@ -377,7 +377,7 @@ func TestLiveDriveLatencyFloor(t *testing.T) {
 	}
 	measure := func(label string, op func(context.Context) error) []sample {
 		var out []sample
-		for i := 0; i < 28; i++ {
+		for i := range 28 {
 			var wrote, first time.Time
 			var reused bool
 			trace := &httptrace.ClientTrace{
@@ -415,8 +415,8 @@ func TestLiveDriveLatencyFloor(t *testing.T) {
 				reused++
 			}
 		}
-		sort.Slice(totals, func(a, b int) bool { return totals[a] < totals[b] })
-		sort.Slice(ttfbs, func(a, b int) bool { return ttfbs[a] < ttfbs[b] })
+		slices.Sort(totals)
+		slices.Sort(ttfbs)
 		q := func(v []time.Duration, p float64) time.Duration { return v[min(int(p*float64(len(v))), len(v)-1)] }
 		t.Logf("latency-floor: %-30s n=%d min=%v p50=%v p95=%v ttfb_p50=%v reused=%d/%d",
 			label, len(s), totals[0], q(totals, 0.5), q(totals, 0.95), q(ttfbs, 0.5), reused, len(s))

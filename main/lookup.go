@@ -3,9 +3,11 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	go_errors "errors"
 	"fmt"
 	gonet "net"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -320,9 +322,7 @@ func lookup(inst *core.Instance, c *core.Config, target string, network net.Netw
 			result.Notes = append(result.Notes, fmt.Sprintf("rule #%d needs process/localOS/sourcePort/localPort/vlessRoute, not simulated by lookup", i))
 		}
 	}
-	for _, note := range sniffingNotes(c) {
-		result.Notes = append(result.Notes, note)
-	}
+	result.Notes = append(result.Notes, sniffingNotes(c)...)
 	return result
 }
 
@@ -464,10 +464,8 @@ func unconditionalFirewallRule(rc *freedom.FirewallConfig) bool {
 
 // note appends a note once.
 func (r *lookupResult) note(note string) {
-	for _, existing := range r.Notes {
-		if existing == note {
-			return
-		}
+	if slices.Contains(r.Notes, note) {
+		return
 	}
 	r.Notes = append(r.Notes, note)
 }
@@ -663,7 +661,7 @@ func pickRoute(inst *core.Instance, ctx *routercommand.RoutingContext) (routing.
 		return nil, nil
 	}
 	route, err := r.PickRoute(routercommand.AsRoutingContext(ctx))
-	if errors.Cause(err) == common.ErrNoClue {
+	if go_errors.Is(err, common.ErrNoClue) {
 		return nil, nil
 	}
 	return route, err

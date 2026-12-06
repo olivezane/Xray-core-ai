@@ -8,6 +8,8 @@ import (
 	"compress/zlib"
 	"fmt"
 	"io"
+
+	"github.com/xtls/xray-core/common/errors"
 )
 
 const (
@@ -84,7 +86,7 @@ func (c *compressionReader) readFrame() error {
 		}
 	}
 	if len(body) < 1 {
-		return fmt.Errorf("read compressed packet: empty body")
+		return errors.New("read compressed packet: empty body")
 	}
 
 	var frame bytes.Buffer
@@ -138,10 +140,7 @@ func (c *compressionWriter) Write(p []byte) (int, error) {
 // waits for more bytes while the length prefix or the body is still
 // incomplete; a complete but invalid prefix is an error.
 func (c *compressionWriter) nextFrame() ([]byte, bool, error) {
-	limit := len(c.pending)
-	if limit > 5 {
-		limit = 5
-	}
+	limit := min(len(c.pending), 5)
 	bodyLength, prefixLength, err := readVarintWithLength(bytes.NewReader(c.pending[:limit]))
 	if err != nil {
 		if len(c.pending) < 5 {

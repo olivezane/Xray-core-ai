@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/xtls/xray-core/app/metrics"
 	"github.com/xtls/xray-core/common"
@@ -68,7 +69,7 @@ func NewCommander(ctx context.Context, config *Config) (*Commander, error) {
 }
 
 // Type implements common.HasType.
-func (c *Commander) Type() interface{} {
+func (c *Commander) Type() any {
 	return (*Commander)(nil)
 }
 
@@ -95,7 +96,11 @@ func (c *Commander) Start() error {
 		}
 		debugHandler.ServeHTTP(w, r)
 	})
-	httpServer := &http.Server{Handler: root, Protocols: new(http.Protocols)}
+	httpServer := &http.Server{
+		Handler:           root,
+		ReadHeaderTimeout: 10 * time.Second, // G112: never let a client hold a header read open
+		Protocols:         new(http.Protocols),
+	}
 	httpServer.Protocols.SetHTTP1(true)
 	httpServer.Protocols.SetUnencryptedHTTP2(true)
 
@@ -175,7 +180,7 @@ func (c *Commander) Close() error {
 var ConfigObjectsCommander = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
+		New: func(ctx context.Context, cfg any) (any, error) {
 			return NewCommander(ctx, cfg.(*Config))
 		},
 	},

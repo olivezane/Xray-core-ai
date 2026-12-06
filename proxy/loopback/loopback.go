@@ -68,7 +68,7 @@ func (l *Loopback) init(config *Config, dispatcherInstance routing.Dispatcher) e
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			l := new(Loopback)
 			err := core.RequireFeatures(ctx, func(dispatcherInstance routing.Dispatcher) error {
 				return l.init(config.(*Config), dispatcherInstance)

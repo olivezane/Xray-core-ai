@@ -242,8 +242,8 @@ func (v *Authenticator) Build() (any, error) {
 }
 
 var tcpHeaderLoader = NewJSONConfigLoader(ConfigCreatorCache{
-	"none": func() interface{} { return new(NoOpConnectionAuthenticator) },
-	"http": func() interface{} { return new(Authenticator) },
+	"none": func() any { return new(NoOpConnectionAuthenticator) },
+	"http": func() any { return new(Authenticator) },
 }, "type", "")
 
 // TCPConfig is the settings of the tcp transport.
@@ -398,14 +398,14 @@ func buildSplitHTTP(c *coreconfig.SplitHTTP) (any, error) {
 			c.SessionIDTable = predefined
 		}
 		room := roomSize(len(c.SessionIDTable), c.SessionIDLength.From, c.SessionIDLength.To)
-		// 2.1B possiblities should be enough
+		// 2.1B possibilities should be enough
 		if room.Cmp(big.NewInt(2<<30)) < 0 {
 			return nil, errors.New("sessionIDTable or sessionIDLength is too small")
 		}
 		if c.SessionIDLength.From <= 0 {
 			return nil, errors.New("sessionIDLength.from must be greater than 0")
 		}
-		for i := 0; i < len(c.SessionIDTable); i++ {
+		for i := range len(c.SessionIDTable) {
 			if c.SessionIDTable[i] >= 0x80 {
 				return nil, errors.New("sessionIDTable must contain only ASCII characters")
 			}
@@ -689,7 +689,7 @@ func bandwidthBps(b coreconfig.Bandwidth) (uint64, error) {
 		return 0, err
 	}
 
-	mul := uint64(1)
+	var mul uint64 // every branch below either sets it or returns
 	switch unit {
 	case "", "b", "bps":
 		mul = Byte

@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+
+	"github.com/xtls/xray-core/common/errors"
 )
 
 const (
@@ -115,13 +117,13 @@ func (v *Varint) readFrom(r io.Reader) error {
 
 func readVarintWithLength(r io.Reader) (Varint, int, error) {
 	var value int32
-	for index := 0; index < 5; index++ {
+	for index := range 5 {
 		currentByte, err := readByte(r)
 		if err != nil {
 			return 0, 0, fmt.Errorf("read varint: %w", err)
 		}
 		if index == 4 && currentByte&0xf0 != 0 {
-			return 0, 0, fmt.Errorf("read varint: too large")
+			return 0, 0, errors.New("read varint: too large")
 		}
 		value |= int32(currentByte&SEGMENT_BITS) << (7 * index)
 
@@ -129,12 +131,12 @@ func readVarintWithLength(r io.Reader) (Varint, int, error) {
 			parsed := Varint(value)
 			length := index + 1
 			if length != varintSize(parsed) {
-				return 0, 0, fmt.Errorf("read varint: non-canonical encoding")
+				return 0, 0, errors.New("read varint: non-canonical encoding")
 			}
 			return parsed, length, nil
 		}
 	}
-	return 0, 0, fmt.Errorf("read varint: too large")
+	return 0, 0, errors.New("read varint: too large")
 }
 
 func (v *Varint) writeTo(w io.Writer) error {

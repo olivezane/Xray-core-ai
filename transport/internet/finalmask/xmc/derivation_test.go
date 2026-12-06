@@ -92,7 +92,7 @@ func TestNewSHA256StreamOwnsItsSeed(t *testing.T) {
 
 func referenceStreamBytes(seed string, blocks int) []byte {
 	out := make([]byte, 0, blocks*sha256.Size)
-	for i := 0; i < blocks; i++ {
+	for i := range blocks {
 		h := sha256.New()
 		h.Write([]byte(seed))
 		fmt.Fprintf(h, "-%d", i)
@@ -126,7 +126,6 @@ func TestSHA256StreamMatchesReference(t *testing.T) {
 // classes or escape analysis cannot reintroduce the defect unnoticed.
 func TestDeriveRSAKeyAllPasswordLengths(t *testing.T) {
 	for n := 1; n <= MaxLegacyPasswordLength; n++ {
-		n := n
 		t.Run(fmt.Sprintf("len-%03d", n), func(t *testing.T) {
 			requireUsableKey(t, strings.Repeat("a", n))
 		})
@@ -137,7 +136,6 @@ func TestDeriveRSAKeyAllPasswordLengths(t *testing.T) {
 // boundaries where the pre-fix code switched between aliasing and reallocating.
 func TestDeriveRSAKeyBoundaryLengths(t *testing.T) {
 	for _, n := range []int{15, 16, 17, 23, 24, 25, 31, 32, 33, 39, 40, 41, 47, 48, 49, 55, 56, 57, 63, 64, 65, 71, 72, 73, 79, 80, 81, 87, 88, 89, 95, 96, 97, 103, 104, 105, 111, 112, 113} {
-		n := n
 		t.Run(fmt.Sprintf("len-%03d", n), func(t *testing.T) {
 			requireUsableKey(t, strings.Repeat("b", n))
 		})
@@ -157,7 +155,6 @@ func TestDeriveRSAKeyNonASCIIPasswords(t *testing.T) {
 		"surrogate-ish-41": strings.Repeat("é", 20) + "x",
 	}
 	for name, password := range passwords {
-		password := password
 		t.Run(name, func(t *testing.T) {
 			t.Logf("password is %d bytes", len(password))
 			requireUsableKey(t, password)
@@ -177,7 +174,6 @@ func TestDeriveRSAKeyExtremeInputs(t *testing.T) {
 		"four-kibibytes": strings.Repeat("m", 4096),
 	}
 	for name, password := range cases {
-		password := password
 		t.Run(name, func(t *testing.T) {
 			requireUsableKey(t, password)
 		})
@@ -193,7 +189,7 @@ func TestDeriveRSAKeyDeterministic(t *testing.T) {
 	const workers = 8
 	results := make([]*big.Int, workers)
 	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
+	for i := range workers {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()

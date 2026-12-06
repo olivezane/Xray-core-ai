@@ -15,7 +15,7 @@ type connection = tracker.Entry
 // from anywhere, while a handler only ever sees the entries it registered.
 type connRegistry struct {
 	*tracker.Registry
-	owner interface{}
+	owner any
 }
 
 func newConnRegistry() *connRegistry {
@@ -23,7 +23,7 @@ func newConnRegistry() *connRegistry {
 }
 
 // sharedBy returns the view of registry that owner writes to.
-func sharedBy(registry *tracker.Registry, owner interface{}) *connRegistry {
+func sharedBy(registry *tracker.Registry, owner any) *connRegistry {
 	return &connRegistry{Registry: registry, owner: owner}
 }
 

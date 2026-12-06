@@ -106,8 +106,8 @@ func (l *Listener) Addr() net.Addr {
 // CloseAll closes everything given and reports the first failure, for the close
 // paths that have to close a listener and an inbound together. Values that are
 // not closable are skipped, as common.Close does.
-func CloseAll(closers ...interface{}) error {
-	var errs []interface{}
+func CloseAll(closers ...any) error {
+	var errs []any
 	for _, closer := range closers {
 		if closer == nil {
 			continue

@@ -27,9 +27,9 @@ type ConnectionAuthenticator interface {
 type Header struct {
 	// Config is the configuration type the header is created from, e.g.
 	// (*noop.Config)(nil).
-	Config interface{}
+	Config any
 	// New creates the header from a configuration of that type.
-	New func(ctx context.Context, config interface{}) (interface{}, error)
+	New func(ctx context.Context, config any) (any, error)
 }
 
 var headers = make(map[reflect.Type]Header)
@@ -56,7 +56,7 @@ func SetHeaders(list []Header) error {
 	return nil
 }
 
-func createHeader(config interface{}) (interface{}, error) {
+func createHeader(config any) (any, error) {
 	header, found := headers[reflect.TypeOf(config)]
 	if !found {
 		return nil, errors.New("no header for ", reflect.TypeOf(config), "; the headers of this build are listed in transport/internet/headers")
@@ -64,7 +64,7 @@ func createHeader(config interface{}) (interface{}, error) {
 	return header.New(context.Background(), config)
 }
 
-func CreatePacketHeader(config interface{}) (PacketHeader, error) {
+func CreatePacketHeader(config any) (PacketHeader, error) {
 	header, err := createHeader(config)
 	if err != nil {
 		return nil, err
@@ -75,7 +75,7 @@ func CreatePacketHeader(config interface{}) (PacketHeader, error) {
 	return nil, errors.New("not a packet header")
 }
 
-func CreateConnectionAuthenticator(config interface{}) (ConnectionAuthenticator, error) {
+func CreateConnectionAuthenticator(config any) (ConnectionAuthenticator, error) {
 	auth, err := createHeader(config)
 	if err != nil {
 		return nil, err

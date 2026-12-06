@@ -18,7 +18,7 @@ func ConfigFormats() []*core.ConfigFormat {
 	return []*core.ConfigFormat{{
 		Name:      "TOML",
 		Extension: []string{"toml"},
-		Loader: func(input interface{}) (*core.Config, error) {
+		Loader: func(input any) (*core.Config, error) {
 			switch v := input.(type) {
 			case cmdarg.Arg:
 				cf := &conf.Config{}

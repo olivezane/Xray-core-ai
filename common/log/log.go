@@ -1,4 +1,4 @@
-package log // import "github.com/xtls/xray-core/common/log"
+package log
 
 import (
 	"sync"
@@ -20,7 +20,7 @@ type Handler interface {
 // GeneralMessage is a general log message that can contain all kind of content.
 type GeneralMessage struct {
 	Severity Severity
-	Content  interface{}
+	Content  any
 }
 
 // String implements Message.

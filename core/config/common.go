@@ -168,7 +168,7 @@ func (list *PortList) UnmarshalJSON(data []byte) error {
 			return errors.New("invalid port: ", string(data)).Base(err2)
 		}
 	}
-	for _, rangeStr := range strings.Split(listStr, ",") {
+	for rangeStr := range strings.SplitSeq(listStr, ",") {
 		trimmed := strings.TrimSpace(rangeStr)
 		if len(trimmed) == 0 {
 			continue

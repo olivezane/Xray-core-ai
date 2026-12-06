@@ -311,7 +311,7 @@ func (i *MultiUserInbound) processUDP(ctx context.Context, conn stat.Connection,
 var ConfigObjectsShadowsocks2022InboundMulti = []common.ConfigObject{
 	{
 		Config: (*MultiUserServerConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewMultiServer(ctx, config.(*MultiUserServerConfig))
 		},
 	},

@@ -184,7 +184,7 @@ func (i *Inbound) processUDP(ctx context.Context, conn stat.Connection, dispatch
 var ConfigObjectsShadowsocks2022Inbound = []common.ConfigObject{
 	{
 		Config: (*ServerConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewServer(ctx, config.(*ServerConfig))
 		},
 	},

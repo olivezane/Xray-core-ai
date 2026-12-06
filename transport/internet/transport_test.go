@@ -47,7 +47,7 @@ func TestSetTransportsRejectsBrokenList(t *testing.T) {
 	dial := func(context.Context, xnet.Destination, *internet.MemoryStreamConfig) (stat.Connection, error) {
 		return nil, nil
 	}
-	config := func() interface{} { return nil }
+	config := func() any { return nil }
 	for _, test := range []struct {
 		name   string
 		list   []internet.Transport

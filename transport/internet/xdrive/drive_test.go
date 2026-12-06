@@ -100,7 +100,7 @@ func (d *fakeDrive) handleToken(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(body))
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	json.NewEncoder(w).Encode(map[string]any{
 		"access_token": "fake-token",
 		"expires_in":   3600,
 	})
@@ -353,16 +353,16 @@ func parseFakeQuery(query string) (exact, prefix string) {
 }
 
 func cutQuoted(query, marker string) (string, bool) {
-	start := strings.Index(query, marker)
-	if start < 0 {
+	_, after, ok := strings.Cut(query, marker)
+	if !ok {
 		return "", false
 	}
-	rest := query[start+len(marker):]
-	end := strings.Index(rest, "'")
-	if end < 0 {
+	rest := after
+	before0, _, ok0 := strings.Cut(rest, "'")
+	if !ok0 {
 		return "", false
 	}
-	return rest[:end], true
+	return before0, true
 }
 
 func driveSettings() *internet.MemoryStreamConfig {
@@ -508,7 +508,7 @@ func TestDriveTokenCache(t *testing.T) {
 	storage := newDriveBackend(t)
 	ctx := context.Background()
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if err := storage.Put(ctx, fmt.Sprintf("sessions/s%d", i), nil); err != nil {
 			t.Fatalf("Put: %v", err)
 		}
@@ -759,8 +759,7 @@ func TestDriveFronting(t *testing.T) {
 }
 
 func TestDriveLargeAnnouncement(t *testing.T) {
-	listenerCtx, cancelListener := context.WithCancel(context.Background())
-	defer cancelListener()
+	listenerCtx := t.Context()
 	newFakeDrive(t)
 	storage := newDriveBackend(t)
 	ctx := context.Background()
@@ -929,7 +928,7 @@ func TestDriveBackgroundTokenRefresh(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			w.Write([]byte(`{"error":"invalid_grant"}`))
 		default:
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			json.NewEncoder(w).Encode(map[string]any{
 				"access_token": fmt.Sprintf("token-%d", n),
 				"expires_in":   100,
 			})
@@ -986,14 +985,12 @@ func TestDriveBackgroundTokenRefresh(t *testing.T) {
 		s := newStorage()
 		seed(s)
 		var wg sync.WaitGroup
-		for i := 0; i < 10; i++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+		for range 10 {
+			wg.Go(func() {
 				if token, err := s.accessToken(context.Background()); err != nil || token != "old" {
 					t.Errorf("accessToken gave %q, %v", token, err)
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		waitFor(t, "one background refresh", func() bool {

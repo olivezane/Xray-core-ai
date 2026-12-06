@@ -27,7 +27,7 @@ type Entry struct {
 	// Owner is who registered the connection: an inbound handler or an outbound
 	// handler. It is what per-owner views filter on, which keeps two untagged
 	// handlers apart.
-	Owner interface{}
+	Owner any
 	// Direction tells an accepted connection from a dialed one.
 	Direction Direction
 	// Inbound is the session metadata of an accepted connection. The proxy owns
@@ -117,7 +117,7 @@ func (r *Registry) Sessions() []inbound.Session {
 }
 
 // SessionsOf returns a snapshot of the connections owner registered.
-func (r *Registry) SessionsOf(owner interface{}) []inbound.Session {
+func (r *Registry) SessionsOf(owner any) []inbound.Session {
 	return r.sessions(func(e *Entry) bool { return e.Owner == owner })
 }
 
@@ -142,7 +142,7 @@ func (r *Registry) CloseMatching(match func(inbound.Session) bool) int {
 }
 
 // CloseMatchingOf closes the connections owner registered that match match.
-func (r *Registry) CloseMatchingOf(owner interface{}, match func(inbound.Session) bool) int {
+func (r *Registry) CloseMatchingOf(owner any, match func(inbound.Session) bool) int {
 	return r.closeMatching(func(e *Entry) bool { return e.Owner == owner }, match)
 }
 

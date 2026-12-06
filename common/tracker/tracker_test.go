@@ -208,12 +208,12 @@ func TestSessionsWhileUserIsSet(t *testing.T) {
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		for i := 0; i < 1000; i++ {
+		for range 1000 {
 			inbound.SetUser(&protocol.MemoryUser{Email: "a@b"})
 		}
 	})
 	wg.Go(func() {
-		for i := 0; i < 1000; i++ {
+		for range 1000 {
 			for _, s := range registry.Sessions() {
 				// Before the first publish the user is nil; after it, never half written.
 				if s.Email != "" && s.Email != "a@b" {

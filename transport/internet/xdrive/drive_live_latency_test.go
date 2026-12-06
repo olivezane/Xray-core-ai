@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,7 +21,7 @@ func livePercentileReport(t *testing.T, label string, samples []time.Duration) {
 		t.Logf("%-36s no samples", label)
 		return
 	}
-	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
+	slices.Sort(samples)
 	q := func(p float64) time.Duration {
 		return samples[min(int(p*float64(len(samples))), len(samples)-1)]
 	}
@@ -66,11 +66,9 @@ func TestLiveDrivePercentiles(t *testing.T) {
 		samples := make([]time.Duration, 0, n)
 		var wg sync.WaitGroup
 		per := n / parallelism
-		for w := 0; w < parallelism; w++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for i := 0; i < per; i++ {
+		for range parallelism {
+			wg.Go(func() {
+				for range per {
 					start := time.Now()
 					err := op()
 					elapsed := time.Since(start)
@@ -82,7 +80,7 @@ func TestLiveDrivePercentiles(t *testing.T) {
 					samples = append(samples, elapsed)
 					mu.Unlock()
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		livePercentileReport(t, fmt.Sprintf("%s (p=%d)", label, parallelism), samples)
@@ -179,7 +177,7 @@ func TestLiveDriveLatencyUnderLoad(t *testing.T) {
 			go func() {
 				defer close(bulkDone)
 				chunk := make([]byte, 64<<10)
-				for i := 0; i < 128; i++ {
+				for range 128 {
 					if err := writeFrame(1, chunk); err != nil {
 						t.Errorf("bulk frame: %v", err)
 						return
@@ -188,7 +186,7 @@ func TestLiveDriveLatencyUnderLoad(t *testing.T) {
 			}()
 			time.Sleep(3 * time.Second)
 		}
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			var payload [16]byte
 			binary.BigEndian.PutUint64(payload[:8], uint64(time.Now().UnixNano()))
 			if err := writeFrame(2, payload[:]); err != nil {
@@ -202,7 +200,7 @@ func TestLiveDriveLatencyUnderLoad(t *testing.T) {
 			<-bulkDone
 		}
 		out := make([]time.Duration, 0, 5)
-		for i := 0; i < 5; i++ {
+		for range 5 {
 			select {
 			case d := <-markers:
 				out = append(out, d)

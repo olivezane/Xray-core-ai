@@ -243,7 +243,7 @@ func TestMinecraftServerID(t *testing.T) {
 	publicKey := []byte("public-key")
 	foundPositive := false
 	foundNegative := false
-	for i := 0; i < 1<<16; i++ {
+	for i := range 1 << 16 {
 		serverID := fmt.Sprintf("probe-%d", i)
 		got := minecraftServerID(serverID, secret, publicKey)
 		want := signedHash(serverID, secret, publicKey)
@@ -473,7 +473,7 @@ func TestYggdrasilConcurrentLoginsSerialized(t *testing.T) {
 	var servers sync.WaitGroup
 	servers.Add(logins)
 	go func() {
-		for i := 0; i < logins; i++ {
+		for range logins {
 			rawConn, err := ln.Accept()
 			if err != nil {
 				t.Errorf("accept: %v", err)
@@ -518,11 +518,8 @@ func TestYggdrasilConcurrentLoginsSerialized(t *testing.T) {
 
 	var clients sync.WaitGroup
 	errs := make(chan error, logins)
-	for i := 0; i < logins; i++ {
-		clients.Add(1)
-		go func() {
-			defer clients.Done()
-
+	for range logins {
+		clients.Go(func() {
 			rawConn, err := net.Dial("tcp", ln.Addr().String())
 			if err != nil {
 				errs <- fmt.Errorf("dial: %w", err)
@@ -553,7 +550,7 @@ func TestYggdrasilConcurrentLoginsSerialized(t *testing.T) {
 			if string(reply) != "ok" {
 				errs <- fmt.Errorf("unexpected reply: %q", reply)
 			}
-		}()
+		})
 	}
 
 	clients.Wait()

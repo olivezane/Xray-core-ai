@@ -218,7 +218,6 @@ func (g *MphMatcherGroup) place(recs []uint32, hashes []uint64) error {
 		members[fill[b]] = uint32(i)
 		fill[b]++
 	}
-	fill = nil
 	buckets := make([]uint32, n0)
 	for b := range buckets {
 		buckets[b] = uint32(b)
@@ -389,8 +388,8 @@ func (g *MphMatcherGroup) Match(input string) []uint32 {
 		return nil
 	}
 	result := g.appendValues(make([]uint32, 0, len(parents)+1), exact, mphFull|mphDomain)
-	for k := len(parents) - 1; k >= 0; k-- {
-		result = g.appendValues(result, parents[k], mphParent|mphDomain)
+	for _, parent := range slices.Backward(parents) {
+		result = g.appendValues(result, parent, mphParent|mphDomain)
 	}
 	return result
 }

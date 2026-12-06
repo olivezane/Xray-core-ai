@@ -15,8 +15,8 @@ type MultiHunkConn interface {
 	Context() context.Context
 	Send(*MultiHunk) error
 	Recv() (*MultiHunk, error)
-	SendMsg(m interface{}) error
-	RecvMsg(m interface{}) error
+	SendMsg(m any) error
+	RecvMsg(m any) error
 }
 
 type MultiHunkReaderWriter struct {
@@ -79,7 +79,6 @@ func (h *MultiHunkReaderWriter) ReadMultiBuffer() (buf.MultiBuffer, error) {
 		} else {
 			mb = buf.MergeBytes(mb, b)
 		}
-
 	}
 	return mb, nil
 }

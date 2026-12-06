@@ -81,10 +81,7 @@ func paramsForStorage(c *Config, storage Storage) params {
 			p.flushInterval = 10 * time.Millisecond
 		}
 		if c.MaxPollIntervalMs == 0 {
-			p.maxPollInterval = 200 * time.Millisecond
-			if p.maxPollInterval < p.minPollInterval {
-				p.maxPollInterval = p.minPollInterval
-			}
+			p.maxPollInterval = max(200*time.Millisecond, p.minPollInterval)
 		}
 	}
 	return p

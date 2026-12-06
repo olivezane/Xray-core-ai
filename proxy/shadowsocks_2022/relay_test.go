@@ -48,7 +48,7 @@ func encodeRelayClientUDPPacket(relayKey, destKey []byte, sessionID, packetID ui
 	copy(destHash[:], hash512[:16])
 
 	var eiHeader [16]byte
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		eiHeader[i] = destHash[i] ^ rawHeader[i]
 	}
 	var encEIHeader [16]byte
@@ -202,7 +202,7 @@ func TestRelayUDPSessionStabilityAndDispatch(t *testing.T) {
 		t.Fatalf("expected 2 received packets at destination, got %d", len(pkts))
 	}
 
-	dec1, dec2 := DecodedUDPPacket{}, DecodedUDPPacket{}
+	var dec1, dec2 DecodedUDPPacket
 	_, dec1, err = destCodec.DecodePacket(pkts[0])
 	if err != nil {
 		t.Fatalf("dest failed to decode packet 1: %v", err)
@@ -249,9 +249,9 @@ func (d *dummyDispatcher) DispatchLink(ctx context.Context, dest net.Destination
 	return nil
 }
 
-func (d *dummyDispatcher) Start() error      { return nil }
-func (d *dummyDispatcher) Close() error      { return nil }
-func (d *dummyDispatcher) Type() interface{} { return routing.DispatcherType() }
+func (d *dummyDispatcher) Start() error { return nil }
+func (d *dummyDispatcher) Close() error { return nil }
+func (d *dummyDispatcher) Type() any    { return routing.DispatcherType() }
 
 type dummyStatConn struct {
 	gonet.Conn

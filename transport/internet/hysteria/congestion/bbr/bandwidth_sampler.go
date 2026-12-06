@@ -744,7 +744,7 @@ func (b *bandwidthSampler) chooseA0Point(totalBytesAcked congestion.ByteCount, a
 		if b.a0Candidates.Offset(i).totalBytesAcked > totalBytesAcked {
 			*a0 = *b.a0Candidates.Offset(i - 1)
 			if i > 1 {
-				for j := 0; j < i-1; j++ {
+				for range i - 1 {
 					b.a0Candidates.PopFront()
 				}
 			}
@@ -753,7 +753,7 @@ func (b *bandwidthSampler) chooseA0Point(totalBytesAcked congestion.ByteCount, a
 	}
 
 	*a0 = *b.a0Candidates.Back()
-	for k := 0; k < b.a0Candidates.Len()-1; k++ {
+	for range b.a0Candidates.Len() - 1 {
 		b.a0Candidates.PopFront()
 	}
 	return true

@@ -106,7 +106,7 @@ func (s *routingServer) SubscribeRoutingStats(request *SubscribeRoutingStatsRequ
 	if err != nil {
 		return err
 	}
-	defer stats.UnsubscribeClosableChannel(s.routingStats, subscriber)
+	defer func() { _ = stats.UnsubscribeClosableChannel(s.routingStats, subscriber) }()
 	for {
 		select {
 		case value, ok := <-subscriber:
@@ -151,7 +151,7 @@ func (s *service) Register(server *grpc.Server) {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
+		New: func(ctx context.Context, cfg any) (any, error) {
 			s := core.MustFromContext(ctx)
 			return &service{v: s}, nil
 		},

@@ -78,7 +78,7 @@ func TestXudpWriteMultiPacketFull(t *testing.T) {
 
 	const size = buf.Size - 666
 	source := make(buf.MultiBuffer, 0, 2)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		b := buf.New()
 		b.Write(make([]byte, size))
 		b.UDP = &addr
@@ -91,7 +91,7 @@ func TestXudpWriteMultiPacketFull(t *testing.T) {
 		t.Fatalf("expected 2 buffers, got %d", len(m.MultiBuffer))
 	}
 	reader := NewPacketReader(&m)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		mb, err := reader.ReadMultiBuffer()
 		common.Must(err)
 		if mb[0].Len() != size {

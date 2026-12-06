@@ -56,7 +56,7 @@ func (p *PublicEndpoint) Accept(ctx context.Context, link *transport.Link) error
 	}
 	worker := &PublicWorker{
 		client: client,
-		timer:  signal.CancelAfterInactivity(ctx, func() { client.Close() }, 24*time.Hour),
+		timer:  signal.CancelAfterInactivity(ctx, func() { _ = client.Close() }, 24*time.Hour),
 	}
 	defer func() {
 		worker.Close()
@@ -135,7 +135,7 @@ func (p *PublicEndpoint) Admit(ctx context.Context, s *multiplex.Session) error 
 	for remaining := len(p.workers); remaining > 0; {
 		best, state := -1, Control_DRAIN
 		var active uint32
-		for i := 0; i < remaining; i++ {
+		for i := range remaining {
 			w := p.workers[i]
 			a := w.client.ActiveConnections()
 			if best == -1 || w.state < state || (w.state == state && a < active) {

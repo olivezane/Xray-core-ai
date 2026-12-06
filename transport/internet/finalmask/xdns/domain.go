@@ -4,6 +4,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -118,7 +119,7 @@ func NewDomain(domain string, lenLimit int, labelLimit int, types []uint16, edns
 	if ascii == "" {
 		return nil, errors.New("empty domain")
 	}
-	for _, label := range strings.Split(ascii, ".") {
+	for label := range strings.SplitSeq(ascii, ".") {
 		if len(label) == 0 || len(label) > 63 {
 			return nil, errors.New("invalid domain")
 		}
@@ -180,12 +181,7 @@ func (d *Domain) IsDomain(name dnsmessage.Name) bool {
 }
 
 func (d *Domain) HasType(qtype uint16) bool {
-	for i := range d.types {
-		if d.types[i] == qtype {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(d.types, qtype)
 }
 
 func (d *Domain) Encode(data []byte) dnsmessage.Name {

@@ -75,11 +75,11 @@ func TestGetFakeIPForDomainConcurrently(t *testing.T) {
 	total := 200
 	addr := make([][]net.Address, total)
 	var errg errgroup.Group
-	for i := 0; i < total; i++ {
+	for i := range total {
 		errg.Go(testGetFakeIP(i, addr, fkdns))
 	}
 	errg.Wait()
-	for i := 0; i < total; i++ {
+	for i := range total {
 		for j := i + 1; j < total; j++ {
 			assert.NotEqual(t, addr[i][0].IP().String(), addr[j][0].IP().String())
 		}
@@ -219,7 +219,7 @@ func TestFakeDNSReservedAddresses(t *testing.T) {
 		netip.MustParseAddr("198.18.0.5"): true,
 		netip.MustParseAddr("198.18.0.6"): true,
 	}
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		domain := "reserved" + strconv.Itoa(i) + ".example.com"
 		addr := fkdns.GetFakeIPForDomain(domain)
 		if !assert.Len(t, addr, 1) {

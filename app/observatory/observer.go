@@ -42,7 +42,7 @@ func (o *Observer) GetObservation(ctx context.Context) (proto.Message, error) {
 	return &ObservationResult{Status: o.status}, nil
 }
 
-func (o *Observer) Type() interface{} {
+func (o *Observer) Type() any {
 	return extension.ObservatoryType()
 }
 
@@ -257,7 +257,7 @@ func New(ctx context.Context, config *Config) (*Observer, error) {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return New(ctx, config.(*Config))
 		},
 	},

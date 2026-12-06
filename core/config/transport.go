@@ -233,7 +233,7 @@ type Socket struct {
 	Mark int32 `json:"mark"`
 	// TFO is a boolean or a number, so it decodes into a generic value that the
 	// boundary turns into the three states of the setting.
-	TFO                   interface{}      `json:"tcpFastOpen"`
+	TFO                   any              `json:"tcpFastOpen"`
 	TProxy                string           `json:"tproxy"`
 	AcceptProxyProtocol   bool             `json:"acceptProxyProtocol"`
 	DomainStrategy        string           `json:"domainStrategy"`

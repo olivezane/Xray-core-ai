@@ -267,12 +267,10 @@ func setUpHTTPTunnel(ctx context.Context, dest net.Destination, target string, u
 
 		var pErr error
 		var wg sync.WaitGroup
-		wg.Add(1)
 
-		go func() {
+		wg.Go(func() {
 			_, pErr = pw.Write(firstPayload)
-			wg.Done()
-		}()
+		})
 
 		resp, err := h2clientConn.RoundTrip(req)
 		if err != nil {
@@ -283,11 +281,13 @@ func setUpHTTPTunnel(ctx context.Context, dest net.Destination, target string, u
 		wg.Wait()
 		if pErr != nil {
 			rawConn.Close()
+			resp.Body.Close()
 			return nil, pErr
 		}
 
 		if resp.StatusCode != http.StatusOK {
 			rawConn.Close()
+			resp.Body.Close()
 			return nil, errors.New("Proxy responded with non 200 code: " + resp.Status)
 		}
 		return newHTTP2Conn(rawConn, pw, resp.Body), nil
@@ -411,8 +411,8 @@ var ConfigObjectsHttpClient = []common.ConfigObject{
 		Config: (*ClientConfig)(nil),
 		// The account of this proxy is not created from a configuration, but it
 		// crosses the API by name like one.
-		Also: []interface{}{(*Account)(nil)},
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		Also: []any{(*Account)(nil)},
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewClient(ctx, config.(*ClientConfig))
 		},
 	},

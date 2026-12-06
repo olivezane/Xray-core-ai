@@ -7,13 +7,13 @@ import (
 	"github.com/xtls/xray-core/common/serial"
 )
 
-type ConfigCreator func() interface{}
+type ConfigCreator func() any
 
 // ConfigOf adapts a typed constructor to a ConfigCreator, so that a transport
 // keeps its own default settings in its own package while the place that wires
 // transports stays a list of names and functions.
 func ConfigOf[T any](newConfig func() T) ConfigCreator {
-	return func() interface{} { return newConfig() }
+	return func() any { return newConfig() }
 }
 
 var strategy = [11][3]byte{
@@ -36,7 +36,7 @@ var strategy = [11][3]byte{
 // carries no settings of its own. The transport and its settings are wired in
 // transport/internet/transports, one line each; a transport that is not listed
 // there cannot be configured, which is what #3244 was about.
-func CreateTransportConfig(name string) (interface{}, error) {
+func CreateTransportConfig(name string) (any, error) {
 	config := transportFor(name).Config
 	if config == nil {
 		return nil, errors.New(name, " is not a stream transport of this build; transports are listed in transport/internet/transports")
@@ -46,7 +46,7 @@ func CreateTransportConfig(name string) (interface{}, error) {
 
 // UnwrapSettings reads a setting a stream transport or a stream header carries:
 // a plain Go value as it stands, and a protobuf message the way protobuf reads it.
-func UnwrapSettings(settings any) (interface{}, error) {
+func UnwrapSettings(settings any) (any, error) {
 	typed, ok := settings.(*serial.TypedMessage)
 	if !ok {
 		return settings, nil
@@ -65,7 +65,7 @@ func UnwrapSettings(settings any) (interface{}, error) {
 	return typed.GetInstance()
 }
 
-func (c *TransportConfig) GetTypedSettings() (interface{}, error) {
+func (c *TransportConfig) GetTypedSettings() (any, error) {
 	if c.Settings == nil {
 		return nil, nil
 	}
@@ -86,12 +86,12 @@ func (c *StreamConfig) GetEffectiveProtocol() string {
 	return c.ProtocolName
 }
 
-func (c *StreamConfig) GetEffectiveTransportSettings() (interface{}, error) {
+func (c *StreamConfig) GetEffectiveTransportSettings() (any, error) {
 	protocol := c.GetEffectiveProtocol()
 	return c.GetTransportSettingsFor(protocol)
 }
 
-func (c *StreamConfig) GetTransportSettingsFor(protocol string) (interface{}, error) {
+func (c *StreamConfig) GetTransportSettingsFor(protocol string) (any, error) {
 	if c != nil {
 		for _, settings := range c.TransportSettings {
 			if settings.GetUnifiedProtocolName() == protocol {
@@ -103,7 +103,7 @@ func (c *StreamConfig) GetTransportSettingsFor(protocol string) (interface{}, er
 	return CreateTransportConfig(protocol)
 }
 
-func (c *StreamConfig) GetEffectiveSecuritySettings() (interface{}, error) {
+func (c *StreamConfig) GetEffectiveSecuritySettings() (any, error) {
 	for _, settings := range c.SecuritySettings {
 		// A security setting names itself, whether it is a plain Go value or a
 		// message carried as one.

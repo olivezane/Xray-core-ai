@@ -56,27 +56,23 @@ func TestTokenSingleFlightDuringOutage(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 9)
 	start := make(chan struct{})
-	wg.Add(1)
-	go func() { defer wg.Done(); <-start; _, err := s.accessToken(context.Background()); errs <- err }()
+	wg.Go(func() { ; <-start; _, err := s.accessToken(context.Background()); errs <- err })
 	close(start)
 	// Wait until the single flight is in progress, then pile on waiters.
 	deadline := time.Now().Add(2 * time.Second)
 	for ts.requests() == 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	for i := 0; i < 7; i++ {
-		wg.Add(1)
-		go func() { defer wg.Done(); _, err := s.accessToken(context.Background()); errs <- err }()
+	for range 7 {
+		wg.Go(func() { ; _, err := s.accessToken(context.Background()); errs <- err })
 	}
 	cancelledCtx, cancel := context.WithCancel(context.Background())
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		time.Sleep(20 * time.Millisecond)
 		cancel()
 		_, err := s.accessToken(cancelledCtx)
 		errs <- err
-	}()
+	})
 	wg.Wait()
 	close(errs)
 	var cancelledSeen bool
@@ -143,15 +139,13 @@ func TestToken401RefetchOnce(t *testing.T) {
 	s.tokenExpiry = time.Now().Add(time.Hour)
 
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			s.invalidateToken("old")
 			if _, err := s.accessToken(context.Background()); err != nil {
 				t.Errorf("accessToken: %v", err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if n := ts.requests(); n != 1 {

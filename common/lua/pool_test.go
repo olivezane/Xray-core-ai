@@ -139,8 +139,12 @@ func TestPoolReusesStatesAndLimitsIdle(t *testing.T) {
 	}
 }
 
+// poolTestKey is a context key type of its own so that an empty struct from any
+// other package cannot collide with it (staticcheck SA1029).
+type poolTestKey struct{}
+
 func TestPoolWithStateOptions(t *testing.T) {
-	key := struct{}{}
+	key := poolTestKey{}
 	parent := context.WithValue(context.Background(), key, "pool")
 	caller := context.WithValue(context.Background(), key, "caller")
 	pool := newTestPool(t, parent, time.Second, func(context.Context) (*glua.LState, error) {

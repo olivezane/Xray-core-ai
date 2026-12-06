@@ -17,7 +17,7 @@ import (
 
 // All is every stream header of this build, one line each.
 var All = []internet.Header{
-	{Config: (*http.Config)(nil), New: func(ctx context.Context, config interface{}) (interface{}, error) {
+	{Config: (*http.Config)(nil), New: func(ctx context.Context, config any) (any, error) {
 		return http.NewAuthenticator(ctx, config.(*http.Config))
 	}},
 	{Config: (*noop.Config)(nil), New: noop.NewNoOpHeader},
@@ -28,7 +28,7 @@ func init() {
 	common.Must(internet.SetHeaders(All))
 	// A header's settings cross the API by name like a transport's, so the names
 	// of this build are installed beside the headers.
-	settings := make([]interface{}, 0, len(All))
+	settings := make([]any, 0, len(All))
 	for _, header := range All {
 		settings = append(settings, header.Config)
 	}

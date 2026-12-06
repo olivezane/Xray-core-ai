@@ -30,7 +30,7 @@ func NewManager(ctx context.Context, config *Config) (*Manager, error) {
 }
 
 // Type implements common.HasType.
-func (*Manager) Type() interface{} {
+func (*Manager) Type() any {
 	return stats.ManagerType()
 }
 
@@ -282,7 +282,7 @@ func (m *Manager) Close() error {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewManager(ctx, config.(*Config))
 		},
 	},

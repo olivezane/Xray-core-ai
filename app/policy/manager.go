@@ -31,7 +31,7 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
 }
 
 // Type implements common.HasType.
-func (*Instance) Type() interface{} {
+func (*Instance) Type() any {
 	return policy.ManagerType()
 }
 
@@ -67,7 +67,7 @@ func (m *Instance) Close() error {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return New(ctx, config.(*Config))
 		},
 	},

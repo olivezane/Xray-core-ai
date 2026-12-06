@@ -258,7 +258,7 @@ func TestPaddingDelayRangeJittersOnlyTheSender(t *testing.T) {
 	}
 
 	seenLarge := false
-	for i := 0; i < 64; i++ {
+	for range 64 {
 		pauses := run(true)
 		if len(pauses) != 1 {
 			t.Fatalf("sender pauses = %v, want exactly one pause", pauses)

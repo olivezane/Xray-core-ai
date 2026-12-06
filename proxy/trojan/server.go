@@ -411,10 +411,9 @@ func (s *Server) fallback(ctx context.Context, err error, sessionPolicy policy.S
 			firstBytes := first.Bytes()
 			for i := 4; i <= 8; i++ { // 5 -> 9
 				if firstBytes[i] == '/' && firstBytes[i-1] == ' ' {
-					search := len(firstBytes)
-					if search > 64 {
-						search = 64 // up to about 60
-					}
+					search := min(len(firstBytes),
+						// up to about 60
+						64)
 					for j := i + 1; j < search; j++ {
 						k := firstBytes[j]
 						if k == '\r' || k == '\n' { // avoid logging \r or \n
@@ -472,7 +471,7 @@ func (s *Server) fallback(ctx context.Context, err error, sessionPolicy policy.S
 				ipType = 0
 			}
 			if ipType == 4 {
-				for i := 0; i < len(remoteAddr); i++ {
+				for i := range len(remoteAddr) {
 					if remoteAddr[i] == ':' {
 						ipType = 6
 						break
@@ -546,7 +545,7 @@ func (s *Server) fallback(ctx context.Context, err error, sessionPolicy policy.S
 var ConfigObjectsTrojanServer = []common.ConfigObject{
 	{
 		Config: (*ServerConfig)(nil),
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewServer(ctx, config.(*ServerConfig))
 		},
 	},

@@ -225,8 +225,8 @@ var ConfigObjectsShadowsocks2022Outbound = []common.ConfigObject{
 		Config: (*ClientConfig)(nil),
 		// The account of this proxy is not created from a configuration, but it
 		// crosses the API by name like one.
-		Also: []interface{}{(*Account)(nil)},
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		Also: []any{(*Account)(nil)},
+		New: func(ctx context.Context, config any) (any, error) {
 			return NewClient(ctx, config.(*ClientConfig))
 		},
 	},

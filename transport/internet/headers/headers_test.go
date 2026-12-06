@@ -66,7 +66,7 @@ func TestUnknownHeaderIsReported(t *testing.T) {
 // TestBrokenListIsReported checks that a mistake in the list is reported where it
 // is written instead of turning into "no header" at runtime.
 func TestBrokenListIsReported(t *testing.T) {
-	constructor := func(context.Context, interface{}) (interface{}, error) { return nil, nil }
+	constructor := func(context.Context, any) (any, error) { return nil, nil }
 	for _, test := range []struct {
 		name   string
 		list   []internet.Header

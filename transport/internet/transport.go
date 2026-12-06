@@ -2,6 +2,7 @@ package internet
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"sort"
 
@@ -63,11 +64,9 @@ var (
 // transport: a security layer wraps a transport and a header is carried by one, so
 // they are listed beside the transports rather than among them. Their settings
 // cross the API by name like a transport's.
-func SetStreamSettings(list []interface{}) error {
+func SetStreamSettings(list []any) error {
 	installedTypes := make(map[string]reflect.Type, len(transportConfigTypes)+len(list))
-	for name, configType := range transportConfigTypes {
-		installedTypes[name] = configType
-	}
+	maps.Copy(installedTypes, transportConfigTypes)
 	for _, settings := range list {
 		if settings == nil {
 			return errors.New("security settings without a type")
@@ -112,9 +111,7 @@ func SetTransports(list []Transport) error {
 	// Settings installed beside the transports, e.g. a security layer or a header,
 	// are kept: this replaces the transports, not the names of the stream layer.
 	installedTypes := make(map[string]reflect.Type, len(list)+len(transportConfigTypes))
-	for name, configType := range transportConfigTypes {
-		installedTypes[name] = configType
-	}
+	maps.Copy(installedTypes, transportConfigTypes)
 	for _, t := range list {
 		settings := t.Config()
 		if named, ok := settings.(serial.SettingsNamer); ok {

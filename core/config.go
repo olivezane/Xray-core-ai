@@ -22,7 +22,7 @@ type ConfigSource struct {
 }
 
 // ConfigLoader is a utility to load Xray config from external source.
-type ConfigLoader func(input interface{}) (*Config, error)
+type ConfigLoader func(input any) (*Config, error)
 
 // ConfigBuilder is a builder to build core.Config from filenames and formats
 type ConfigBuilder func(files []*ConfigSource) (*Config, error)
@@ -32,7 +32,6 @@ type ConfigsMerger func(files []*ConfigSource) (string, error)
 
 var (
 	configLoaderByName    = make(map[string]*ConfigFormat)
-	configLoaderByExt     = make(map[string]*ConfigFormat)
 	ConfigBuilderForFiles ConfigBuilder
 	ConfigMergedFormFiles ConfigsMerger
 )
@@ -70,8 +69,9 @@ func SetConfigFormats(formats []*ConfigFormat) error {
 			byExt[lext] = format
 		}
 	}
+	// byExt is only used to reject two formats that claim the same extension;
+	// lookups go through configLoaderByName.
 	configLoaderByName = byName
-	configLoaderByExt = byExt
 	return nil
 }
 
@@ -110,18 +110,18 @@ func GetFormatByExtension(ext string) string {
 }
 
 func getExtension(filename string) string {
-	idx := strings.LastIndexByte(filename, '.')
-	if idx == -1 {
+	_, after, ok := strings.CutLast(filename, ".")
+	if !ok {
 		return ""
 	}
-	return filename[idx+1:]
+	return after
 }
 
 func GetFormat(filename string) string {
 	return GetFormatByExtension(getExtension(filename))
 }
 
-func LoadConfig(formatName string, input interface{}) (*Config, error) {
+func LoadConfig(formatName string, input any) (*Config, error) {
 	switch v := input.(type) {
 	case cmdarg.Arg:
 		files := make([]*ConfigSource, len(v))

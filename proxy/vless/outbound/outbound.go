@@ -475,8 +475,8 @@ var ConfigObjects = []common.ConfigObject{
 		Config: (*Config)(nil),
 		// An account is not created from a configuration, but it crosses the API by
 		// name like one.
-		Also: []interface{}{(*vless.Account)(nil)},
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		Also: []any{(*vless.Account)(nil)},
+		New: func(ctx context.Context, config any) (any, error) {
 			return New(ctx, config.(*Config))
 		},
 	},

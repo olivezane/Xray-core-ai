@@ -215,7 +215,7 @@ func SniffQUIC(b []byte) (*SniffHeader, error) {
 				if _, err = readShortQUICVarint(buffer); err != nil { // Field: First ACK Range
 					return nil, io.ErrUnexpectedEOF
 				}
-				for i := 0; i < int(ackRangeCount); i++ { // Field: ACK Range
+				for range ackRangeCount { // Field: ACK Range
 					if _, err = readShortQUICVarint(buffer); err != nil { // Field: ACK Range -> Gap
 						return nil, io.ErrUnexpectedEOF
 					}

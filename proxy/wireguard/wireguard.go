@@ -14,8 +14,8 @@ var ConfigObjects = []common.ConfigObject{
 		Config: (*DeviceConfig)(nil),
 		// A peer is not created from a configuration, but it crosses the API by
 		// name like one: it is the account of a wireguard user.
-		Also: []interface{}{(*PeerConfig)(nil)},
-		New: func(ctx context.Context, config interface{}) (interface{}, error) {
+		Also: []any{(*PeerConfig)(nil)},
+		New: func(ctx context.Context, config any) (any, error) {
 			deviceConfig := config.(*DeviceConfig)
 			if deviceConfig.IsClient {
 				return NewClient(ctx, deviceConfig)

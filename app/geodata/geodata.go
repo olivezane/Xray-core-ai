@@ -109,7 +109,7 @@ func reload() error {
 	return errors.Combine(commongeodata.IPReg.Reload(), commongeodata.DomainReg.Reload())
 }
 
-func (g *Instance) Type() interface{} {
+func (g *Instance) Type() any {
 	return (*Instance)(nil)
 }
 
@@ -153,7 +153,7 @@ func (g *Instance) Close() error {
 var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
-		New: func(ctx context.Context, cfg interface{}) (interface{}, error) {
+		New: func(ctx context.Context, cfg any) (any, error) {
 			return New(ctx, cfg.(*Config))
 		},
 	},

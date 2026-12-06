@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -379,7 +380,7 @@ func (s *driveStorage) do(ctx context.Context, method, target, contentType strin
 	backoff := s.backoff
 	var lastErr error
 
-	for attempt := 0; attempt < driveMaxAttempts; attempt++ {
+	for attempt := range driveMaxAttempts {
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
@@ -568,7 +569,7 @@ func (s *driveStorage) query(ctx context.Context, condition string) (map[string]
 		params := url.Values{
 			"q":                         {"'" + quoteDriveValue(s.folder) + "' in parents and trashed = false and " + condition},
 			"fields":                    {"nextPageToken,files(id,name,description)"},
-			"pageSize":                  {fmt.Sprint(drivePageSize)},
+			"pageSize":                  {strconv.Itoa(drivePageSize)},
 			"supportsAllDrives":         {"true"},
 			"includeItemsFromAllDrives": {"true"},
 		}
@@ -638,7 +639,7 @@ func (s *driveStorage) putInline(ctx context.Context, name string, data []byte) 
 func (s *driveStorage) create(ctx context.Context, name, description string) (string, error) {
 	flat := flatten(name)
 
-	body, err := json.Marshal(map[string]interface{}{
+	body, err := json.Marshal(map[string]any{
 		"name":        flat,
 		"parents":     []string{s.folder},
 		"description": description,
@@ -683,7 +684,7 @@ func multipartBody(metadata, data []byte) []byte {
 func (s *driveStorage) putMedia(ctx context.Context, name string, data []byte) error {
 	flat := flatten(name)
 
-	metadata, err := json.Marshal(map[string]interface{}{
+	metadata, err := json.Marshal(map[string]any{
 		"name":    flat,
 		"parents": []string{s.folder},
 	})

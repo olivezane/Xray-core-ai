@@ -45,7 +45,7 @@ var All = []internet.Transport{
 // Security is every stream security layer of this build, one line each. A
 // security layer wraps a transport rather than being one, so it is listed here
 // beside the transports: its settings cross the API by name the same way.
-var Security = []interface{}{
+var Security = []any{
 	(*tls.Config)(nil),
 	(*reality.Config)(nil),
 	(*xdrive.Config)(nil),
