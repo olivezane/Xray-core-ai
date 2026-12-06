@@ -1,0 +1,189 @@
+# golangci-lint configuration for Xray-core-ai.
+#
+# Policy: this repository is a downstream fork of XTLS/Xray-core, so the
+# historical code carries debt. The gate is therefore two-tiered:
+#
+#   * the linters below are chosen so that *new* code cannot make things worse
+#     (CI runs: golangci-lint run --new-from-rev=upstream/main ./...);
+#   * the same command without --new-from-rev is used to burn down the
+#     existing findings package by package.
+#
+# Every rule that is switched off below has a comment explaining why.
+
+version: "2"
+
+run:
+  concurrency: 4
+  timeout: 10m
+  tests: true
+
+output:
+  sort-order:
+    - file
+  show-stats: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+
+  enable:
+    # correctness
+    - errorlint     # errors.Is/As and %w instead of ==/type assertions
+    - nilerr        # "if err != nil { return nil }" mistakes
+    - durationcheck # time.Duration * time.Duration
+    - copyloopvar   # shadowed loop variables (Go 1.22+)
+    - bodyclose     # leaked HTTP response bodies
+    # style
+    # dupword is deliberately absent: its auto-fix rewrites duplicated words inside
+    # string literals, which corrupts the Lua/JSON/script fixtures embedded in tests.
+    - misspell
+    - predeclared  # shadowing len/cap/error/...
+    - errname      # ErrFoo / FooError naming
+    - unconvert    # pointless conversions
+    - whitespace   # superfluous blank lines
+    - nolintlint   # //nolint must be specific and justified
+    # modernization
+    - modernize     # Go 1.22+ idioms: any, range-over-int, min/max, ...
+    - intrange      # "for i := 0; i < n; i++" -> "for i := range n"
+    # usestdlibvars: its fixer rewrites string literals and matches spellings
+    # case-insensitively, so --fix can silently change a deliberately
+    # non-canonical value (e.g. a test's "Connect" becoming "CONNECT"). Review
+    # its --fix output, especially in tests.
+    - usestdlibvars
+    - perfsprint    # faster alternatives to fmt.Sprintf
+    # security
+    - gosec
+
+  settings:
+    errcheck:
+      # Type assertions without comma-ok are the dominant idiom in the legacy
+      # code; they are covered separately by --enable-only forcetypeassert.
+      check-type-assertions: false
+      check-blank: false
+      # Calls whose error is structurally not actionable, each listed explicitly so
+      # that a genuinely forgotten check still shows up:
+      #   - cleanup paths (Close / the common.Close|Interrupt helpers), which every
+      #     call site runs as its last statement;
+      #   - writes into memory buffers, which always return a nil error.
+      exclude-functions:
+        - (io.Closer).Close
+        - (net.Conn).Close
+        - (net.PacketConn).Close
+        - (net.Listener).Close
+        - (*os.File).Close
+        - (*github.com/xtls/xray-core/core.Instance).Close
+        - github.com/xtls/xray-core/common.Close
+        - github.com/xtls/xray-core/common.CloseIfExists
+        - github.com/xtls/xray-core/common.Interrupt
+        - (*github.com/xtls/xray-core/common/buf.Buffer).Release
+        - (*github.com/xtls/xray-core/common/buf.Buffer).Write
+        - (*github.com/xtls/xray-core/common/buf.Buffer).WriteByte
+        - (*bytes.Buffer).Write
+        - (*bytes.Buffer).WriteByte
+        - (*bytes.Buffer).WriteString
+        - (*strings.Builder).WriteString
+    gosec:
+      # Rules disabled below are either structural to this project or pure
+      # noise at this size.
+      excludes:
+        - G115 # integer overflow on protocol conversions (421 hits, reviewed)
+        - G404 # math/rand is deliberate for padding/jitter, not for secrets
+        - G103 # unsafe is required for the TUN/sockopt paths
+        - G304 # file paths come from the operator's own config
+        - G204 # subprocesses are operator-driven (browser dialer, process sniffer)
+        - G401 # MD5/SHA1/RC4 are wire-format requirements of the protocols
+        - G501 # ditto: crypto/md5
+        - G505 # ditto: crypto/sha1
+        - G407 # IV/nonce reuse warnings on protocol-fixed nonces
+        - G118 # background goroutines are intentionally instance-scoped
+        - G602 # slice bounds: verified safe, gosec cannot see the length checks
+        - G703 # path traversal: config paths are operator supplied
+        - G704 # SSRF: the whole program is a proxy, dialing user URLs is the job
+        - G301 # directory permissions: 0755 is intended for the asset dir
+        - G302 # file permissions: config/asset files are operator readable
+        - G306 # ditto (WriteFile 0644)
+        - G101 # no hardcoded credentials in the tree (single false positive)
+        - G123 # VerifyPeerCertificate: covered by the tls.Config VerifyConnection review
+        - G124 # http.Cookie without Secure/HttpOnly: these are camouflage headers, not session cookies
+        - G104 # unhandled errors: duplicates errcheck, whose settings above are the decided policy
+    staticcheck:
+      # Keep the SA (correctness) family and drop the opinionated style/QF
+      # families: they re-litigate conventions this fork inherits from upstream.
+      checks:
+        - all
+        - -ST1000 # package comment required
+        - -ST1003 # initialism naming (ID vs Id)
+        - -ST1005 # capitalized error strings: the tree is user-facing Chinese/English mixed
+        - -ST1011 # unit suffix on time.Duration names
+        - -ST1016 # receiver name consistency
+        - -ST1023 # omit redundant type in var declarations
+        - -QF1001 # De Morgan's law
+        - -QF1002 # tagged switch
+        - -QF1003 # tagged switch
+        - -QF1006 # lift into loop condition
+        - -QF1007 # merge conditional assignment
+        - -QF1008 # remove embedded field from selector
+        - -QF1009 # time.Time.Equal
+        - -QF1010 # convert argument to string
+        - -QF1011 # omit inferred type
+        - -QF1012 # WriteString(fmt.Sprintf(...))
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+    paths:
+      - third_party
+      - '.*\.pb\.go$'
+      - '.*_grpc\.pb\.go$'
+    rules:
+      # Dead by design, not by accident: each of these is kept deliberately.
+      # ed25519: upstream ships the command but leaves it out of the command
+      #   list (// cmdEd25519), so it is unreferenced on both sides.
+      - linters: [unused]
+        path: '^main/commands/all/ed25519\.go$'
+      # FileLocker.file is written and read by filelocker_other.go; only the
+      #   Windows build leaves it untouched.
+      - linters: [unused]
+        path: '^transport/internet/filelocker\.go$'
+      # verifyPrivilegedSignature is the counterpart of a disabled feature
+      #   (privileged Lua scripts); it is restored together with its callers.
+      - linters: [unused]
+        path: '^common/lua/privileged\.go$'
+      # Vendored copy of quic-go's BBR congestion control; keep it byte-identical
+      #   to upstream so a re-vendor stays a copy, dead helpers included.
+      - linters: [unused]
+        path: '^transport/internet/hysteria/congestion/bbr/'
+      # Every "Close" in this tree runs on a cleanup path, where the error cannot
+      # be surfaced to anyone: the value the caller cares about has already been
+      # written, and the failure mode of a failed close is an already-dead conn.
+      # The rule is text-based because Close is reached through a dozen concrete
+      # types (quic.Conn, poolConn, writevFile, ...) that enumerate badly.
+      - linters: [errcheck]
+        text: 'Error return value of `.*\.Close` is not checked'
+      # Legacy directives inherited from upstream, kept verbatim to stay mergeable.
+      - linters: [nolintlint]
+        text: 'directive `// nolint:'
+      # Tests may ignore errors from cleanup helpers and may skip t.Parallel.
+      - path: _test\.go$
+        linters:
+          - errcheck
+          - bodyclose
+          - gosec
+          - intrange
+          - predeclared
+          - perfsprint
+          - errorlint
+
+# Formatting is not configured here on purpose: it is enforced by
+# "go run ./infra/vformat/main.go -mode check" in CI, which applies gofumpt with
+# the module path and language version from go.mod. Duplicating it in the
+# golangci formatters section only adds platform noise (a Windows checkout with
+# core.autocrlf reports every LF-normalised file as unformatted).

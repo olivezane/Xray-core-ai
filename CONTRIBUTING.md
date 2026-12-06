@@ -27,3 +27,25 @@ We do not oppose the use of AI, but agent-led pull requests must have a human au
 ## Review
 
 Maintainers may ask for missing evidence before reviewing code or close a pull request that is outside the agreed scope. The contributor is responsible for understanding, testing, and explaining the change, regardless of the tools used to produce it.
+
+## Code quality tooling
+
+The tree is checked by three tools. Run them before opening a pull request:
+
+```bash
+# Formatting (gofumpt with the module path and language version from go.mod)
+go run ./infra/vformat/main.go -pwd ./
+
+# Protobuf regeneration check
+go run ./infra/vprotogen/main.go -mode check -pwd ./
+
+# Linting (configuration lives in .golangci.yml)
+golangci-lint run ./...
+golangci-lint run --fix ./...   # apply the fixes the linters can make
+```
+
+CI runs `golangci-lint` with `only-new-issues`, so a pull request only has to
+keep *new* lines clean; the historical findings are burned down package by
+package. `.golangci.yml` lists the enabled linters, and every disabled rule carries
+the reason it is disabled.
+

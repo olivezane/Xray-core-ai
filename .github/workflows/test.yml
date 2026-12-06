@@ -54,6 +54,40 @@ jobs:
       - name: Check Protobuf
         run: go run ./infra/vprotogen/main.go -mode check -pwd ./
 
+  lint:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout codebase
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      # Gate: a pull request may not add new lint findings. The configuration
+      # lives in .golangci.yml; only-new-issues diffs against the base branch.
+      - name: Lint (new findings only)
+        if: github.event_name == 'pull_request'
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: --timeout=10m
+          only-new-issues: true
+      # Informational: full-tree sweep on push, so the remaining debt stays
+      # visible in the log without blocking the build.
+      - name: Lint (whole tree, report only)
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: --timeout=10m
+
   test:
     needs: check-assets
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
