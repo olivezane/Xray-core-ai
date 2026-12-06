@@ -37,15 +37,15 @@ Example:
 
 func executeBalancerInfo(cmd *base.Command, args []string) {
 	setSharedFlags(cmd)
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 	unnamedArgs := cmd.Flag.Args()
 	if len(unnamedArgs) == 0 {
 		fmt.Println("set balancer tag")
 		unnamedArgs = []string{""}
 	}
 
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 	client := routerService.NewRoutingServiceClient(conn)
 	for _, tag := range unnamedArgs {
 		r := &routerService.GetBalancerInfoRequest{Tag: tag}
@@ -79,15 +79,7 @@ func showBalancerInfo(b *routerService.BalancerMsg) {
 			writeRow(sb, tableIndent, i+1, []string{o}, nil)
 		}
 	}
-	os.Stdout.WriteString(sb.String())
-}
-
-func getColumnFormats(titles []string) []string {
-	w := make([]string, len(titles))
-	for i, t := range titles {
-		w[i] = fmt.Sprintf("%%-%ds ", len(t))
-	}
-	return w
+	_, _ = os.Stdout.WriteString(sb.String())
 }
 
 func writeRow(sb *strings.Builder, indent, index int, values, formats []string) {

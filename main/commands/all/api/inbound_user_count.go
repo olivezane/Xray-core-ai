@@ -34,10 +34,10 @@ func executeInboundUserCount(cmd *base.Command, args []string) {
 	setSharedFlags(cmd)
 	var tag string
 	cmd.Flag.StringVar(&tag, "tag", "", "")
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 
 	client := handlerService.NewHandlerServiceClient(conn)
 	r := &handlerService.GetInboundUserRequest{

@@ -36,12 +36,10 @@ var (
 )
 
 func executeECH(cmd *base.Command, args []string) {
-	var kem uint16
-
 	// if *input_pqSignatureSchemesEnabled {
-	// 	kem = 0x30 // hpke.KEM_X25519_KYBER768_DRAFT00
+	// 	kem := uint16(0x30) // hpke.KEM_X25519_KYBER768_DRAFT00
 	// } else {
-	kem = hpke.DHKEM(ecdh.X25519()).ID()
+	kem := hpke.DHKEM(ecdh.X25519()).ID()
 	// }
 
 	echConfig, priv, err := generateECHKeySet(0, *input_serverName, kem)
@@ -64,13 +62,13 @@ func executeECH(cmd *base.Command, args []string) {
 	} else {
 		keySetsByte, err := base64.StdEncoding.DecodeString(*input_echServerKeys)
 		if err != nil {
-			os.Stdout.WriteString("Failed to decode ECHServerKeys: " + err.Error() + "\n")
+			_, _ = os.Stdout.WriteString("Failed to decode ECHServerKeys: " + err.Error() + "\n")
 			return
 		}
 		keyBuffer = keySetsByte
 		KeySets, err := tls.ConvertToGoECHKeys(keySetsByte)
 		if err != nil {
-			os.Stdout.WriteString("Failed to decode ECHServerKeys: " + err.Error() + "\n")
+			_, _ = os.Stdout.WriteString("Failed to decode ECHServerKeys: " + err.Error() + "\n")
 			return
 		}
 		var b cryptobyte.Builder
@@ -85,11 +83,11 @@ func executeECH(cmd *base.Command, args []string) {
 	if *input_pem {
 		configPEM := string(pem.EncodeToMemory(&pem.Block{Type: "ECH CONFIGS", Bytes: configBuffer}))
 		keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "ECH KEYS", Bytes: keyBuffer}))
-		os.Stdout.WriteString(configPEM)
-		os.Stdout.WriteString(keyPEM)
+		_, _ = os.Stdout.WriteString(configPEM)
+		_, _ = os.Stdout.WriteString(keyPEM)
 	} else {
-		os.Stdout.WriteString("ECH config list: \n" + base64.StdEncoding.EncodeToString(configBuffer) + "\n")
-		os.Stdout.WriteString("ECH server keys: \n" + base64.StdEncoding.EncodeToString(keyBuffer) + "\n")
+		_, _ = os.Stdout.WriteString("ECH config list: \n" + base64.StdEncoding.EncodeToString(configBuffer) + "\n")
+		_, _ = os.Stdout.WriteString("ECH server keys: \n" + base64.StdEncoding.EncodeToString(keyBuffer) + "\n")
 	}
 }
 
@@ -133,9 +131,9 @@ func marshalBinary(ech EchConfig) ([]byte, error) {
 		child.AddUint8(uint8(len(ech.PublicName)))
 		child.AddBytes(ech.PublicName)
 		child.AddUint16LengthPrefixed(func(child *cryptobyte.Builder) {
-			for _, extention := range ech.Extensions {
-				child.AddUint16(extention.Type)
-				child.AddBytes(extention.Data)
+			for _, extension := range ech.Extensions {
+				child.AddUint16(extension.Type)
+				child.AddBytes(extension.Data)
 			}
 		})
 	})

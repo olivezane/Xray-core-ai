@@ -32,14 +32,14 @@ func executeRemoveUsers(cmd *base.Command, args []string) {
 	setSharedFlags(cmd)
 	var tag string
 	cmd.Flag.StringVar(&tag, "tag", "", "")
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 	emails := cmd.Flag.Args()
 	if len(tag) < 1 {
 		base.Fatalf("inbound tag not specified")
 	}
 
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 	client := handlerService.NewHandlerServiceClient(conn)
 
 	success := 0

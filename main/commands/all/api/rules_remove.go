@@ -31,14 +31,14 @@ Example:
 
 func executeRemoveRules(cmd *base.Command, args []string) {
 	setSharedFlags(cmd)
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 	ruleTags := cmd.Flag.Args()
 	if len(ruleTags) == 0 {
 		fmt.Println("reading from stdin:")
 		ruleTags = []string{"stdin:"}
 	}
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 
 	client := routerService.NewRoutingServiceClient(conn)
 
@@ -46,7 +46,6 @@ func executeRemoveRules(cmd *base.Command, args []string) {
 		base.Fatalf("no valid ruleTag input")
 	}
 	for _, tag := range ruleTags {
-
 		rr := &routerService.RemoveRuleRequest{
 			RuleTag: tag,
 		}

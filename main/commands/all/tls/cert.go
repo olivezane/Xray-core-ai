@@ -99,8 +99,8 @@ func printJSON(certificate *cert.Certificate) {
 	}
 	content, err := json.MarshalIndent(jCert, "", "  ")
 	common.Must(err)
-	os.Stdout.Write(content)
-	os.Stdout.WriteString("\n")
+	_, _ = os.Stdout.Write(content)
+	_, _ = os.Stdout.WriteString("\n")
 }
 
 func writeFile(content []byte, name string) error {

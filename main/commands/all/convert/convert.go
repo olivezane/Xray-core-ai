@@ -4,7 +4,7 @@ import (
 	"github.com/xtls/xray-core/main/commands/base"
 )
 
-// CmdConvert do config convertion
+// CmdConvert do config conversion
 var CmdConvert = &base.Command{
 	UsageLine: "{{.Exec}} convert",
 	Short:     "Convert configs",

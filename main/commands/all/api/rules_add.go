@@ -41,15 +41,15 @@ func executeAddRules(cmd *base.Command, args []string) {
 	var shouldAppend bool
 	setSharedFlags(cmd)
 	cmd.Flag.BoolVar(&shouldAppend, "append", false, "")
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 
 	unnamedArgs := cmd.Flag.Args()
 	if len(unnamedArgs) == 0 {
 		fmt.Println("reading from stdin:")
 		unnamedArgs = []string{"stdin:"}
 	}
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 
 	client := routerService.NewRoutingServiceClient(conn)
 
@@ -74,7 +74,6 @@ func executeAddRules(cmd *base.Command, args []string) {
 		base.Fatalf("no valid rule found in config")
 	}
 	for _, in := range rcs {
-
 		config, err := in.Build()
 		if err != nil {
 			base.Fatalf("failed to build conf: %s", err)

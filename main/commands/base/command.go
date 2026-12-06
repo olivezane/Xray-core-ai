@@ -7,8 +7,10 @@
 package base
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -93,14 +95,29 @@ func Exit() {
 	os.Exit(exitStatus)
 }
 
+// ParseFlags parses the flags of cmd and exits when they are invalid.
+// The FlagSet embedded in a Command uses flag.ContinueOnError, so without this an
+// unknown flag would be reported and then ignored, and the command would run with
+// whatever it did manage to parse.
+func ParseFlags(cmd *Command, args []string) {
+	cmd.Flag.SetOutput(io.Discard) // Usage()/Fatalf report the outcome, once
+	if err := cmd.Flag.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			cmd.Usage()
+			return
+		}
+		Fatalf("%v", err)
+	}
+}
+
 // Fatalf logs error and exit with code 1
-func Fatalf(format string, args ...interface{}) {
+func Fatalf(format string, args ...any) {
 	Errorf(format, args...)
 	Exit()
 }
 
 // Errorf logs error and set exit status to 1, but not exit
-func Errorf(format string, args ...interface{}) {
+func Errorf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, format, args...)
 	fmt.Fprintln(os.Stderr)
 	SetExitStatus(1)

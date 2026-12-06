@@ -72,7 +72,7 @@ func writeSignedFile(path string, code []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func() { _ = os.Remove(file.Name()) }()
 	defer file.Close()
 	if _, err := file.Write(code); err != nil {
 		return err

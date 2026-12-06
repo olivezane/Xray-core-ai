@@ -28,7 +28,7 @@ Where typedMessage file need to be in the following format:
 Arguments:
 
 	-t, -type
-		Inject type infomation.
+		Inject type information.
 
 Examples:
 
@@ -41,7 +41,7 @@ func executeTypedMessageToJson(cmd *base.Command, args []string) {
 	var injectTypeInfo bool
 	cmd.Flag.BoolVar(&injectTypeInfo, "t", false, "")
 	cmd.Flag.BoolVar(&injectTypeInfo, "type", false, "")
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 
 	if cmd.Flag.NArg() < 1 {
 		base.Fatalf("empty input list")

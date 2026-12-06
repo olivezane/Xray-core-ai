@@ -33,10 +33,10 @@ Example:
 func executeOnlineStats(cmd *base.Command, args []string) {
 	setSharedFlags(cmd)
 	email := cmd.Flag.String("email", "", "")
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 	statName := "user>>>" + *email + ">>>online"
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 
 	client := statsService.NewStatsServiceClient(conn)
 	r := &statsService.GetStatsRequest{

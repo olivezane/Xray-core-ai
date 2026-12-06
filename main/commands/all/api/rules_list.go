@@ -29,10 +29,10 @@ Example:
 
 func executeListRules(cmd *base.Command, args []string) {
 	setSharedFlags(cmd)
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 
 	client := routerService.NewRoutingServiceClient(conn)
 	resp, err := client.ListRule(ctx, &routerService.ListRuleRequest{})

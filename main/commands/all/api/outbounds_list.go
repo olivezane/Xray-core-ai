@@ -29,10 +29,10 @@ Example:
 
 func executeListOutbounds(cmd *base.Command, args []string) {
 	setSharedFlags(cmd)
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 
 	client := handlerService.NewHandlerServiceClient(conn)
 	resp, err := client.ListOutbounds(ctx, &handlerService.ListOutboundsRequest{})

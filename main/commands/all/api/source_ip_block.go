@@ -59,15 +59,15 @@ func executeSourceIpBlock(cmd *base.Command, args []string) {
 	cmd.Flag.StringVar(&ruletag, "ruletag", "sourceIpBlock", "")
 	cmd.Flag.BoolVar(&reset, "reset", false, "")
 
-	cmd.Flag.Parse(args)
+	base.ParseFlags(cmd, args)
 
 	unnamedArgs := cmd.Flag.Args()
 	if len(unnamedArgs) == 0 {
 		fmt.Println("reading from stdin:")
 		unnamedArgs = []string{"stdin:"}
 	}
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 
 	client := routerService.NewRoutingServiceClient(conn)
 
@@ -125,7 +125,6 @@ func executeSourceIpBlock(cmd *base.Command, args []string) {
 			base.Fatalf("failed to perform RemoveRule: %s", err)
 		}
 		showJSONResponse(resp)
-
 	}
 	ra := &routerService.AddRuleRequest{
 		Config:       tmsg,

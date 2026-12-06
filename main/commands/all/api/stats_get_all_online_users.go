@@ -29,9 +29,9 @@ Example:
 
 func executeGetAllOnlineUsers(cmd *base.Command, args []string) {
 	setSharedFlags(cmd)
-	cmd.Flag.Parse(args)
-	conn, ctx, close := dialAPIServer()
-	defer close()
+	base.ParseFlags(cmd, args)
+	conn, ctx, cleanup := dialAPIServer()
+	defer cleanup()
 
 	client := statsService.NewStatsServiceClient(conn)
 	r := &statsService.GetAllOnlineUsersRequest{}
