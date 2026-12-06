@@ -124,6 +124,7 @@ func (h *httpHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *httpHandler) StreamDispatcher(ft http3.FrameType, stream *quic.Stream, err error) (bool, error) {
+	//nolint:nilerr // a broken stream is not a handler error: quitting the connection is done by the caller
 	if err != nil || !h.auth {
 		return false, nil
 	}
@@ -403,5 +404,6 @@ func (p *masqueradeProxyBufferPool) Put(buf []byte) {
 	if cap(buf) < masqueradeProxyBufferSize {
 		return
 	}
+	//nolint:staticcheck // httputil.BufferPool is Get()/Put([]byte): the slice header must be boxed, and the interface is stdlib
 	p.pool.Put(buf[:masqueradeProxyBufferSize])
 }

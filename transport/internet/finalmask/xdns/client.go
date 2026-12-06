@@ -25,12 +25,21 @@ const (
 
 var pool4K = sync.Pool{
 	New: func() any {
-		return make([]byte, 4096)
+		b := make([]byte, 4096)
+		return &b
 	},
+}
+
+// bufRef carries a pooled buffer to a reader together with the handle needed to
+// return it, so the return path does not box a slice header (staticcheck SA6002).
+type bufRef struct {
+	buf *[]byte
+	n   int
 }
 
 type packet struct {
 	p    []byte
+	buf  *[]byte // non-nil when p came from pool4K
 	addr net.Addr
 }
 
@@ -125,9 +134,7 @@ func (c *xdnsClient) send(p []byte) {
 
 	send := func(p []byte) {
 		msg := dnsmessage.Message{
-			Header: dnsmessage.Header{
-				RecursionDesired: true,
-			},
+			RecursionDesired: true,
 			Questions: []dnsmessage.Question{
 				{
 					Name:  domain.Encode(p),
@@ -248,9 +255,9 @@ func (c *xdnsClient) read(buf []byte, addr net.Addr) bool {
 
 	resp := NewResp(msg, domain, 0)
 
-	p := pool4K.Get().([]byte)
-	n := resp.Decode(p)
-	p = p[:n]
+	bp := pool4K.Get().(*[]byte)
+	written := resp.Decode(*bp)
+	p := (*bp)[:written]
 
 	b := p
 	var bs [][]byte
@@ -273,7 +280,7 @@ func (c *xdnsClient) read(buf []byte, addr net.Addr) bool {
 			bs = nil
 		}
 	}
-	pool4K.Put(p[:cap(p)])
+	pool4K.Put(bp)
 
 	for i := range bs {
 		select {

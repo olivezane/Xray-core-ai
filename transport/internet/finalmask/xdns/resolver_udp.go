@@ -16,7 +16,7 @@ type UDPResolver struct {
 	conn    net.PacketConn
 	udpAddr *net.UDPAddr
 
-	readCh  chan []byte
+	readCh  chan bufRef
 	closeCh chan struct{}
 	wg      sync.WaitGroup
 	mu      sync.Mutex
@@ -30,7 +30,7 @@ func NewUDPResolver(config *ResolverProto, dialer *finalmask.Dialer) (Resolver, 
 	r := &UDPResolver{
 		dest:    dest,
 		dialer:  dialer,
-		readCh:  make(chan []byte),
+		readCh:  make(chan bufRef),
 		closeCh: make(chan struct{}),
 	}
 	if err := r.dial(); err != nil {
@@ -76,12 +76,12 @@ func (r *UDPResolver) recv(conn net.PacketConn) {
 		if err != nil {
 			break
 		}
-		p := pool4K.Get().([]byte)
-		copy(p, buf[:n])
+		bp := pool4K.Get().(*[]byte)
+		copy(*bp, buf[:n])
 		select {
 		case <-r.closeCh:
-			pool4K.Put(p[:cap(p)])
-		case r.readCh <- p[:n]:
+			pool4K.Put(bp)
+		case r.readCh <- bufRef{buf: bp, n: n}:
 		}
 	}
 
@@ -97,10 +97,10 @@ func (r *UDPResolver) Addr() *net.UDPAddr {
 }
 
 func (r *UDPResolver) Read(p []byte) (n int, err error) {
-	packet, ok := <-r.readCh
+	ref, ok := <-r.readCh
 	if ok {
-		n = copy(p, packet)
-		pool4K.Put(packet[:cap(packet)])
+		n = copy(p, (*ref.buf)[:ref.n])
+		pool4K.Put(ref.buf)
 		return n, nil
 	}
 	return 0, io.ErrClosedPipe

@@ -18,9 +18,15 @@ import (
 	"lukechampine.com/blake3"
 )
 
+// outBytes is the pooled unit of OutBytesPool. It is a pointer so that Put
+// does not box a slice header on every Write (staticcheck SA6002).
+type outBytes struct {
+	b []byte
+}
+
 var OutBytesPool = sync.Pool{
 	New: func() any {
-		return make([]byte, 5+8192+16)
+		return &outBytes{b: make([]byte, 5+8192+16)}
 	},
 }
 
@@ -48,8 +54,9 @@ func (c *CommonConn) Write(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
 	}
-	outBytes := OutBytesPool.Get().([]byte)
-	defer OutBytesPool.Put(outBytes)
+	ob := OutBytesPool.Get().(*outBytes)
+	defer OutBytesPool.Put(ob)
+	outBytes := ob.b
 	for n := 0; n < len(b); {
 		b := b[n:]
 		if len(b) > 8192 {

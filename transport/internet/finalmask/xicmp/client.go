@@ -25,12 +25,14 @@ import (
 
 var pool = sync.Pool{
 	New: func() any {
-		return make([]byte, finalmask.UDPSize)
+		b := make([]byte, finalmask.UDPSize)
+		return &b
 	},
 }
 
 type packet struct {
 	p    []byte
+	buf  *[]byte // non-nil when p came from pool
 	addr net.Addr
 	err  error
 }
@@ -157,7 +159,8 @@ func (c *xicmpConnClient) recv4() {
 			continue
 		}
 
-		p := pool.Get().([]byte)[:len(echo.Data)]
+		bp := pool.Get().(*[]byte)
+		p := (*bp)[:len(echo.Data)]
 		copy(p, echo.Data)
 
 		if !c.udp {
@@ -167,10 +170,11 @@ func (c *xicmpConnClient) recv4() {
 		select {
 		case c.readCh <- packet{
 			p:    p,
+			buf:  bp,
 			addr: addr,
 		}:
 		case <-c.closeCh:
-			pool.Put(p)
+			pool.Put(bp)
 			return
 		}
 	}
@@ -225,7 +229,8 @@ func (c *xicmpConnClient) recv6() {
 			continue
 		}
 
-		p := pool.Get().([]byte)[:len(echo.Data)]
+		bp := pool.Get().(*[]byte)
+		p := (*bp)[:len(echo.Data)]
 		copy(p, echo.Data)
 
 		if !c.udp {
@@ -235,10 +240,11 @@ func (c *xicmpConnClient) recv6() {
 		select {
 		case c.readCh <- packet{
 			p:    p,
+			buf:  bp,
 			addr: addr,
 		}:
 		case <-c.closeCh:
-			pool.Put(p)
+			pool.Put(bp)
 			return
 		}
 	}
@@ -247,9 +253,9 @@ func (c *xicmpConnClient) recv6() {
 func (c *xicmpConnClient) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 	packet, ok := <-c.readCh
 	if ok {
-		if packet.p != nil {
+		if packet.buf != nil {
 			n = copy(p, packet.p)
-			pool.Put(packet.p)
+			pool.Put(packet.buf)
 		}
 		return n, packet.addr, packet.err
 	}
@@ -279,8 +285,9 @@ func (c *xicmpConnClient) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 		addr = &net.IPAddr{IP: ip}
 	}
 
-	b := pool.Get().([]byte)[:finalmask.UDPSize]
-	defer pool.Put(b)
+	bp := pool.Get().(*[]byte)
+	b := (*bp)[:finalmask.UDPSize]
+	defer pool.Put(bp)
 
 	copy(b[8:], c.clientID[:])
 	copy(b[16:], p)

@@ -15,7 +15,7 @@ type TCPResolver struct {
 	dialer *finalmask.Dialer
 
 	udpAddr *net.UDPAddr
-	readCh  chan []byte
+	readCh  chan bufRef
 	sendCh  chan []byte
 	closeCh chan struct{}
 	wg      sync.WaitGroup
@@ -30,7 +30,7 @@ func NewTCPResolver(config *ResolverProto, dialer *finalmask.Dialer) (Resolver, 
 	r := &TCPResolver{
 		dest:    dest,
 		dialer:  dialer,
-		readCh:  make(chan []byte),
+		readCh:  make(chan bufRef),
 		sendCh:  make(chan []byte),
 		closeCh: make(chan struct{}),
 	}
@@ -97,18 +97,19 @@ func (r *TCPResolver) do(conn *net.Conn, buf *[4096 + 2]byte, p []byte) error {
 		return err
 	}
 
-	b := pool4K.Get().([]byte)
+	bp := pool4K.Get().(*[]byte)
+	b := *bp
 	l, err = r.read(c, b)
 	if err != nil {
 		c.Close()
 		*conn = nil
-		pool4K.Put(b[:cap(b)])
+		pool4K.Put(bp)
 		return err
 	}
 	select {
 	case <-r.closeCh:
-		pool4K.Put(b[:cap(b)])
-	case r.readCh <- b[:l]:
+		pool4K.Put(bp)
+	case r.readCh <- bufRef{buf: bp, n: l}:
 	}
 	return nil
 }
@@ -158,10 +159,10 @@ func (r *TCPResolver) Addr() *net.UDPAddr {
 }
 
 func (r *TCPResolver) Read(p []byte) (n int, err error) {
-	packet, ok := <-r.readCh
+	ref, ok := <-r.readCh
 	if ok {
-		n = copy(p, packet)
-		pool4K.Put(packet[:cap(packet)])
+		n = copy(p, (*ref.buf)[:ref.n])
+		pool4K.Put(ref.buf)
 		return n, nil
 	}
 	return 0, io.ErrClosedPipe

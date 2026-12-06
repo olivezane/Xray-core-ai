@@ -211,16 +211,16 @@ func (c *xdnsServer) read(buf []byte, addr net.Addr) {
 	if kind == 8 {
 		return
 	}
-	p := pool4K.Get().([]byte)
-	p = p[:0]
+	bp := pool4K.Get().(*[]byte)
+	p := (*bp)[:0]
 	if fragmented {
-		out := pool4K.Get().([]byte)
-		n := c.fragManager.Feed(out, FragKey{clientID: clientID, fragID: decoded[12]}, decoded[13], decoded[14], decoded[dataOffset:n])
-		pool4K.Put(p[:cap(p)])
+		obp := pool4K.Get().(*[]byte)
+		n := c.fragManager.Feed(*obp, FragKey{clientID: clientID, fragID: decoded[12]}, decoded[13], decoded[14], decoded[dataOffset:n])
+		pool4K.Put(bp)
 		if n > 0 {
-			p = out[:n]
+			bp, p = obp, (*obp)[:n]
 		} else {
-			pool4K.Put(out[:cap(out)])
+			pool4K.Put(obp)
 			return
 		}
 	} else {
@@ -228,9 +228,9 @@ func (c *xdnsServer) read(buf []byte, addr net.Addr) {
 	}
 	select {
 	case <-c.closeCh:
-		pool4K.Put(p[:cap(p)])
+		pool4K.Put(bp)
 		return
-	case c.readCh <- packet{p: p, addr: clientID.Addr()}:
+	case c.readCh <- packet{p: p, buf: bp, addr: clientID.Addr()}:
 		return
 	}
 }
@@ -359,7 +359,9 @@ func (c *xdnsServer) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 	packet, ok := <-c.readCh
 	if ok {
 		n = copy(p, packet.p)
-		pool4K.Put(packet.p[:cap(packet.p)])
+		if packet.buf != nil {
+			pool4K.Put(packet.buf)
+		}
 		return n, packet.addr, nil
 	}
 	return 0, nil, io.ErrClosedPipe

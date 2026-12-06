@@ -18,14 +18,21 @@ import (
 	"github.com/xtls/xray-core/transport/internet/finalmask"
 )
 
+// buf is what the pool hands out. It is a pointer so that Put does not have to
+// box a slice header on every packet (staticcheck SA6002).
+type buf struct {
+	b []byte
+}
+
 var pool = sync.Pool{
 	New: func() any {
-		return make([]byte, finalmask.UDPSize)
+		return &buf{b: make([]byte, finalmask.UDPSize)}
 	},
 }
 
 type packet struct {
-	p    []byte
+	buf  *buf   // the pooled allocation this packet came from, nil for error packets
+	p    []byte // window into buf.b
 	addr net.Addr
 	err  error
 }
@@ -144,9 +151,9 @@ func (c *udpHopConn) hop() {
 			errors.LogErrorInner(context.Background(), err, "hop err")
 			return
 		}
-		conn.SetDeadline(c.deadline)
-		conn.SetReadDeadline(c.readDeadline)
-		conn.SetWriteDeadline(c.writeDeadline)
+		_ = conn.SetDeadline(c.deadline)
+		_ = conn.SetReadDeadline(c.readDeadline)
+		_ = conn.SetWriteDeadline(c.writeDeadline)
 		if c.pre != nil {
 			_ = c.pre.Close()
 		}
@@ -161,10 +168,10 @@ func (c *udpHopConn) recv(conn net.PacketConn) {
 	defer c.wg.Done()
 
 	for {
-		p := pool.Get().([]byte)
-		n, addr, err := conn.ReadFrom(p)
+		b := pool.Get().(*buf)
+		n, addr, err := conn.ReadFrom(b.b)
 		if err != nil {
-			pool.Put(p[:cap(p)])
+			pool.Put(b)
 			if c.closed() || goerrors.Is(err, stdnet.ErrClosed) {
 				return
 			}
@@ -181,9 +188,9 @@ func (c *udpHopConn) recv(conn net.PacketConn) {
 			return
 		}
 		select {
-		case c.readCh <- packet{p: p[:n], addr: addr}:
+		case c.readCh <- packet{buf: b, p: b.b[:n], addr: addr}:
 		case <-c.closeCh:
-			pool.Put(p[:cap(p)])
+			pool.Put(b)
 			return
 		}
 	}
@@ -192,9 +199,9 @@ func (c *udpHopConn) recv(conn net.PacketConn) {
 func (c *udpHopConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 	packet, ok := <-c.readCh
 	if ok {
-		if packet.p != nil {
+		if packet.buf != nil {
 			n = copy(p, packet.p)
-			pool.Put(packet.p[:cap(packet.p)])
+			pool.Put(packet.buf)
 		}
 		return n, packet.addr, packet.err
 	}

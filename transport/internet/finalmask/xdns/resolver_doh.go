@@ -31,7 +31,7 @@ type DOHResolver struct {
 	time   time.Time
 
 	udpAddr *net.UDPAddr
-	readCh  chan []byte
+	readCh  chan bufRef
 	sendCh  chan []byte
 	closeCh chan struct{}
 	wg      sync.WaitGroup
@@ -139,7 +139,7 @@ func NewDOHResolver(config *ResolverProto, dialer *finalmask.Dialer) (Resolver, 
 		url:    config.Addr,
 
 		udpAddr: &net.UDPAddr{IP: []byte{0, 0, 0, 0}},
-		readCh:  make(chan []byte),
+		readCh:  make(chan bufRef),
 		sendCh:  make(chan []byte),
 		closeCh: make(chan struct{}),
 	}
@@ -176,7 +176,7 @@ func (r *DOHResolver) setaddr(addr net.Addr) {
 func (r *DOHResolver) cooldown(t time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if t == (time.Time{}) {
+	if t.IsZero() {
 		return time.Now().Before(r.time)
 	}
 	if t.After(r.time) {
@@ -186,7 +186,7 @@ func (r *DOHResolver) cooldown(t time.Time) bool {
 }
 
 func (r *DOHResolver) do(p []byte) error {
-	req := common.Must2(http.NewRequestWithContext(r.ctx, "POST", r.url, bytes.NewReader(p)))
+	req := common.Must2(http.NewRequestWithContext(r.ctx, http.MethodPost, r.url, bytes.NewReader(p)))
 	req.Header.Set("Accept", "application/dns-message")
 	req.Header.Set("Content-Type", "application/dns-message")
 	req.Header.Set("User-Agent", "")
@@ -197,7 +197,8 @@ func (r *DOHResolver) do(p []byte) error {
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
-		p := pool4K.Get().([]byte)
+		bp := pool4K.Get().(*[]byte)
+		p := *bp
 		off := 0
 		for {
 			n, err := resp.Body.Read(p[off:])
@@ -206,7 +207,7 @@ func (r *DOHResolver) do(p []byte) error {
 			}
 			if off == len(p) || err != nil {
 				if err != io.EOF {
-					pool4K.Put(p[:cap(p)])
+					pool4K.Put(bp)
 					return err
 				}
 				break
@@ -214,8 +215,8 @@ func (r *DOHResolver) do(p []byte) error {
 		}
 		select {
 		case <-r.closeCh:
-			pool4K.Put(p[:cap(p)])
-		case r.readCh <- p[:off]:
+			pool4K.Put(bp)
+		case r.readCh <- bufRef{buf: bp, n: off}:
 		}
 		return nil
 	case http.StatusTooManyRequests:
@@ -261,10 +262,10 @@ func (r *DOHResolver) Addr() *net.UDPAddr {
 }
 
 func (r *DOHResolver) Read(p []byte) (n int, err error) {
-	packet, ok := <-r.readCh
+	ref, ok := <-r.readCh
 	if ok {
-		n = copy(p, packet)
-		pool4K.Put(packet[:cap(packet)])
+		n = copy(p, (*ref.buf)[:ref.n])
+		pool4K.Put(ref.buf)
 		return n, nil
 	}
 	return 0, io.ErrClosedPipe

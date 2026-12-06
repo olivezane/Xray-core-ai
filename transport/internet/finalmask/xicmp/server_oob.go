@@ -183,16 +183,18 @@ func (c *xicmpConnServer) recv4() {
 		}
 		c.mu.Unlock()
 
-		p := pool.Get().([]byte)[:len(echo.Data[8:])]
+		bp := pool.Get().(*[]byte)
+		p := (*bp)[:len(echo.Data[8:])]
 		copy(p, echo.Data[8:])
 
 		select {
 		case c.readCh <- packet{
 			p:    p,
+			buf:  bp,
 			addr: cAddr,
 		}:
 		case <-c.closeCh:
-			pool.Put(p)
+			pool.Put(bp)
 			return
 		}
 	}
@@ -264,16 +266,18 @@ func (c *xicmpConnServer) recv6() {
 		}
 		c.mu.Unlock()
 
-		p := pool.Get().([]byte)[:len(echo.Data[8:])]
+		bp := pool.Get().(*[]byte)
+		p := (*bp)[:len(echo.Data[8:])]
 		copy(p, echo.Data[8:])
 
 		select {
 		case c.readCh <- packet{
 			p:    p,
+			buf:  bp,
 			addr: cAddr,
 		}:
 		case <-c.closeCh:
-			pool.Put(p)
+			pool.Put(bp)
 			return
 		}
 	}
@@ -282,9 +286,9 @@ func (c *xicmpConnServer) recv6() {
 func (c *xicmpConnServer) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 	packet, ok := <-c.readCh
 	if ok {
-		if packet.p != nil {
+		if packet.buf != nil {
 			n = copy(p, packet.p)
-			pool.Put(packet.p)
+			pool.Put(packet.buf)
 		}
 		return n, packet.addr, packet.err
 	}
@@ -310,8 +314,9 @@ func (c *xicmpConnServer) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 
 	// errors.LogDebug(context.Background(), "id ", r.id, " seq ", r.seq, " addr ", r.addr)
 
-	b := pool.Get().([]byte)[:finalmask.UDPSize]
-	defer pool.Put(b)
+	bp := pool.Get().(*[]byte)
+	b := (*bp)[:finalmask.UDPSize]
+	defer pool.Put(bp)
 
 	copy(b[8:], p)
 
