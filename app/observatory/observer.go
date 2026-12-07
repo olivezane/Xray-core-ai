@@ -178,7 +178,10 @@ func (o *Observer) probe(outbound string) ProbeResult {
 		if o.config.ProbeUrl != "" {
 			probeURL = o.config.ProbeUrl
 		}
-		req, _ := http.NewRequest(http.MethodGet, probeURL, nil)
+		req, err := http.NewRequestWithContext(o.ctx, http.MethodGet, probeURL, nil)
+		if err != nil {
+			return errors.New("invalid probe url ", probeURL).Base(err)
+		}
 		utils.TryDefaultHeadersWith(req.Header, "nav")
 		response, err := httpClient.Do(req)
 		if err != nil {

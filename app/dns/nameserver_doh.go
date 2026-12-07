@@ -235,7 +235,7 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 
 func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte, time.Duration, error) {
 	body := bytes.NewBuffer(b)
-	req, err := http.NewRequest(http.MethodPost, s.dohURL, body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.dohURL, body)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -247,7 +247,7 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte, 
 
 	hc := s.httpClient
 
-	resp, err := utils.DoWithH2Padding(hc, req.WithContext(ctx))
+	resp, err := utils.DoWithH2Padding(hc, req)
 	if err != nil {
 		return nil, 0, err
 	}

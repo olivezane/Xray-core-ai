@@ -36,6 +36,7 @@ linters:
     - durationcheck # time.Duration * time.Duration
     - copyloopvar   # shadowed loop variables (Go 1.22+)
     - bodyclose     # leaked HTTP response bodies
+    - noctx         # a request or dial without a context cannot be cancelled
     # style
     # dupword is deliberately absent: its auto-fix rewrites duplicated words inside
     # string literals, which corrupts the Lua/JSON/script fixtures embedded in tests.
@@ -53,6 +54,9 @@ linters:
     # non-canonical value (e.g. a test's "Connect" becoming "CONNECT"). Review
     # its --fix output, especially in tests.
     - usestdlibvars
+    # tparallel is deliberately absent: it reports 150+ tests that would need a
+    # t.Parallel() the suite never asked for, and adding them wholesale changes
+    # what those tests share. Adopt it per package when a package is reworked.
     - perfsprint    # faster alternatives to fmt.Sprintf
     # security
     - gosec
@@ -171,11 +175,13 @@ linters:
       # Legacy directives inherited from upstream, kept verbatim to stay mergeable.
       - linters: [nolintlint]
         text: 'directive `// nolint:'
-      # Tests may ignore errors from cleanup helpers and may skip t.Parallel.
+      # Tests may ignore errors from cleanup helpers, may dial fixtures without a
+      # context, and may skip t.Parallel.
       - path: _test\.go$
         linters:
           - errcheck
           - bodyclose
+          - noctx
           - gosec
           - intrange
           - predeclared

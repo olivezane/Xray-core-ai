@@ -62,7 +62,7 @@ func runPlugin(pluginName, pwd string, req *pluginpb.CodeGeneratorRequest) (*plu
 		return nil, err
 	}
 
-	cmd := exec.Command("go", "tool", pluginName)
+	cmd := exec.CommandContext(context.Background(), "go", "tool", pluginName)
 	cmd.Dir = pwd
 	cmd.Stdin = bytes.NewReader(reqBytes)
 	cmd.Env = os.Environ()

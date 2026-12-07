@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"context"
 	"net"
 	"os"
 	"runtime"
@@ -8,12 +9,22 @@ import (
 	"time"
 )
 
+// probeTimeout bounds one probe. The result is cached behind a sync.Once, so a
+// probe that never returns would block every later CheckRoutes caller.
+const probeTimeout = 2 * time.Second
+
+// probeRoutes reports which address families can be routed. The probe dials a
+// name that does not resolve to anything usable: what matters is whether a route
+// and a resolver answer at all, not whether a peer replies, and a UDP dial sends
+// no packet to find out.
 func probeRoutes() (ipv4 bool, ipv6 bool) {
-	if conn, err := net.Dial("udp4", "192.33.4.12:53"); err == nil {
+	dialer := &net.Dialer{Timeout: probeTimeout}
+	ctx := context.Background()
+	if conn, err := dialer.DialContext(ctx, "udp4", "192.33.4.12:53"); err == nil {
 		ipv4 = true
 		conn.Close()
 	}
-	if conn, err := net.Dial("udp6", "[2001:500:2::c]:53"); err == nil {
+	if conn, err := dialer.DialContext(ctx, "udp6", "[2001:500:2::c]:53"); err == nil {
 		ipv6 = true
 		conn.Close()
 	}

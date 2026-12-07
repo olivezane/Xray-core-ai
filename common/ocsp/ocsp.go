@@ -2,6 +2,7 @@ package ocsp
 
 import (
 	"bytes"
+	"context"
 	"crypto/x509"
 	"encoding/pem"
 	"io"
@@ -25,10 +26,10 @@ func CheckOCSPFileIsNotExist(path string) bool {
 	return false
 }
 
-func GetOCSPStapling(cert [][]byte, path string) ([]byte, error) {
+func GetOCSPStapling(ctx context.Context, cert [][]byte, path string) ([]byte, error) {
 	ocspData, err := GetOCSPForFile(path)
 	if err != nil {
-		ocspData, err = GetOCSPForCert(cert)
+		ocspData, err = GetOCSPForCert(ctx, cert)
 		if err != nil {
 			return nil, err
 		}
@@ -48,7 +49,10 @@ func GetOCSPStapling(cert [][]byte, path string) ([]byte, error) {
 	return ocspData, nil
 }
 
-func GetOCSPForCert(cert [][]byte) ([]byte, error) {
+// GetOCSPForCert fetches the OCSP response for cert, including the issuing
+// certificate when the bundle does not carry it. The context bounds the two
+// network round trips: an unresponsive CA must not stall the certificate loader.
+func GetOCSPForCert(ctx context.Context, cert [][]byte) ([]byte, error) {
 	bundle := new(bytes.Buffer)
 	for _, derBytes := range cert {
 		err := pem.Encode(bundle, &pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
@@ -70,9 +74,13 @@ func GetOCSPForCert(cert [][]byte) ([]byte, error) {
 		if len(issuedCert.IssuingCertificateURL) == 0 {
 			return nil, errors.New("no issuing certificate URL")
 		}
-		resp, errC := http.Get(issuedCert.IssuingCertificateURL[0])
+		issuerReq, errC := http.NewRequestWithContext(ctx, http.MethodGet, issuedCert.IssuingCertificateURL[0], nil)
 		if errC != nil {
-			return nil, errors.New("no issuing certificate URL")
+			return nil, errors.New("no issuing certificate URL").Base(errC)
+		}
+		resp, errC := http.DefaultClient.Do(issuerReq)
+		if errC != nil {
+			return nil, errors.New("no issuing certificate URL").Base(errC)
 		}
 		defer resp.Body.Close()
 
@@ -95,12 +103,17 @@ func GetOCSPForCert(cert [][]byte) ([]byte, error) {
 		return nil, err
 	}
 	reader := bytes.NewReader(ocspReq)
-	req, err := http.Post(issuedCert.OCSPServer[0], "application/ocsp-request", reader)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, issuedCert.OCSPServer[0], reader)
 	if err != nil {
 		return nil, errors.New(err)
 	}
-	defer req.Body.Close()
-	ocspResBytes, err := io.ReadAll(req.Body)
+	req.Header.Set("Content-Type", "application/ocsp-request")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, errors.New(err)
+	}
+	defer resp.Body.Close()
+	ocspResBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, errors.New(err)
 	}

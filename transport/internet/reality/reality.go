@@ -237,14 +237,18 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
 					err  error
 					body []byte
 				)
+				var target string
 				if first {
-					req, _ = http.NewRequest(http.MethodGet, firstURL, nil)
+					target = firstURL
 				} else {
 					maps.Lock()
-					req, _ = http.NewRequest(http.MethodGet, string(prefix)+getPathLocked(paths), nil)
+					target = string(prefix) + getPathLocked(paths)
 					maps.Unlock()
 				}
-				if req == nil {
+				req, err = http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+				if err != nil {
+					// The spider is camouflage for an unmatched handshake: an
+					// unusable request ends it quietly.
 					return
 				}
 				utils.TryDefaultHeadersWith(req.Header, "nav")

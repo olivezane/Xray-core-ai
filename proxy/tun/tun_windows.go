@@ -543,6 +543,9 @@ func disableDNSRegistrationByNetsh(luid winipcfg.LUID, dns []netip.Addr) error {
 	return errors.Combine(err, luid.SetDNS(windows.AF_INET, dns, nil))
 }
 
+// netshTimeout bounds one netsh invocation.
+const netshTimeout = 30 * time.Second
+
 // runNetsh runs netsh.exe from the system directory. netsh reports some
 // failures, like a syntax error, only in its output, even with exit code 0,
 // so any output counts as a failure.
@@ -551,7 +554,11 @@ func runNetsh(args ...string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(filepath.Join(system32, "netsh.exe"), args...)
+	// netsh is interactive and will sit on a prompt forever if it decides to ask
+	// something; the TUN setup cannot wait for that.
+	ctx, cancel := context.WithTimeout(context.Background(), netshTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(system32, "netsh.exe"), args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := cmd.CombinedOutput()
 	if output = bytes.TrimSpace(output); err != nil || len(output) > 0 {

@@ -82,7 +82,10 @@ func (c *Config) BuildCertificates() []*tls.Certificate {
 				}
 			}
 			if isOcspstapling {
-				if newOCSPData, err := ocsp.GetOCSPForCert(cert.Certificate); err != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), ocspTimeout)
+				newOCSPData, err := ocsp.GetOCSPForCert(ctx, cert.Certificate)
+				cancel()
+				if err != nil {
 					errors.LogWarningInner(context.Background(), err, "ignoring invalid OCSP")
 				} else if string(newOCSPData) != string(cert.OCSPStaple) {
 					cert.OCSPStaple = newOCSPData
@@ -93,6 +96,10 @@ func (c *Config) BuildCertificates() []*tls.Certificate {
 	}
 	return certs
 }
+
+// ocspTimeout bounds one OCSP refresh: two requests to the CA, from a ticker
+// callback that runs on a goroutine nobody waits for.
+const ocspTimeout = 30 * time.Second
 
 func setupOcspTicker(entry *Certificate, callback func(isReloaded, isOcspstapling bool)) {
 	go func() {
