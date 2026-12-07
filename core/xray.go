@@ -254,6 +254,12 @@ func (s *Instance) Type() any {
 }
 
 // Close shutdown the Xray instance.
+//
+// Features are closed in the reverse of the order they were started, so a feature
+// is stopped before the ones it was built on: the handlers that accept
+// connections stop before the dispatcher they hand them to, and that dispatcher
+// stops before the dialers and services it uses. Closing in start order would
+// pull a resource out from under everything that still depends on it.
 func (s *Instance) Close() error {
 	s.statusLock.Lock()
 	defer s.statusLock.Unlock()
@@ -261,7 +267,7 @@ func (s *Instance) Close() error {
 	s.running = false
 
 	var errs []any
-	for _, f := range s.features {
+	for _, f := range slices.Backward(s.features) {
 		if err := f.Close(); err != nil {
 			errs = append(errs, err)
 		}
