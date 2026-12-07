@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"go.uber.org/goleak"
 
 	. "github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
@@ -402,4 +405,78 @@ func TestStatsChannelConcurrency(t *testing.T) {
 		t.Fatal(e)
 	case <-stopCh:
 	}
+}
+
+// TestStatsChannelCloseStopsPendingDeliveries pins the delivery policy: a
+// non-blocking channel with nobody reading hands messages to parked deliveries,
+// and closing the channel has to end them. Without the close signal they wait
+// for room that never comes, and the goroutine count grows with every publish.
+func TestStatsChannelCloseStopsPendingDeliveries(t *testing.T) {
+	// Goroutines that earlier tests in this package left behind are ignored: what
+	// this test is about is the deliveries the channel starts below. The stdout
+	// logger keeps one goroutine per handler until its next idle tick, which is a
+	// property of common/log rather than of this channel.
+	defer goleak.VerifyNone(t,
+		goleak.IgnoreCurrent(),
+		goleak.IgnoreTopFunction("github.com/xtls/xray-core/common/log.(*generalLogger).run"))
+
+	c := NewChannel(&ChannelConfig{BufferSize: 0, Blocking: false})
+	common.Must(c.Start())
+	subscriber, err := c.Subscribe()
+	common.Must(err)
+
+	for range MaxPendingDeliveries * 2 { // more than the pool, so drops happen too
+		c.Publish(context.Background(), 1)
+	}
+	common.Must(c.Close())
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		select {
+		case _, ok := <-subscriber:
+			if ok {
+				continue // a parked delivery that won the race with the close
+			}
+			return // closed, and goleak checks the deliveries are gone
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("expected the subscriber channel to be closed after Close")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestStatsChannelDropPolicy checks that a non-blocking channel replaces an
+// unbounded goroutine per message with a bounded pool. The messages past the
+// pool are dropped; the ones inside it must still be delivered.
+func TestStatsChannelDropPolicy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewChannel(&ChannelConfig{BufferSize: 0, Blocking: false})
+		common.Must(c.Start())
+		defer c.Close()
+		subscriber, err := c.Subscribe()
+		common.Must(err)
+
+		// Nothing reads the subscriber yet, so everything published here is
+		// either parked or dropped: a blocking channel would hang forever.
+		for range MaxPendingDeliveries * 4 {
+			c.Publish(context.Background(), 1)
+		}
+
+		received := 0
+		for range MaxPendingDeliveries + 1 { // drain what is actually there
+			select {
+			case <-subscriber:
+				received++
+			case <-time.After(time.Second):
+			}
+		}
+		if received == 0 {
+			t.Fatal("expected the parked deliveries to reach the subscriber")
+		}
+		if received > MaxPendingDeliveries*4 {
+			t.Fatal("received more messages than were published")
+		}
+	})
 }
