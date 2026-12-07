@@ -4,14 +4,12 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/xtls/xray-core/common/cmdarg"
@@ -20,7 +18,6 @@ import (
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/main/commands/base"
-	"github.com/xtls/xray-core/main/distro/all"
 )
 
 var cmdRun = &base.Command{
@@ -76,8 +73,6 @@ var (
 )
 
 func executeRun(cmd *base.Command, args []string) {
-	all.Wire()
-
 	if *dump {
 		clog.ReplaceWithSeverityLogger(clog.Severity_Warning)
 		errCode := dumpConfig()
@@ -101,17 +96,12 @@ func executeRun(cmd *base.Command, args []string) {
 		fmt.Println("Failed to start:", err)
 		os.Exit(-1)
 	}
-	defer server.Close()
 
 	// Explicitly triggering GC to remove garbage from config loading.
 	runtime.GC()
 	debug.FreeOSMemory()
 
-	{
-		osSignals := make(chan os.Signal, 1)
-		signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM)
-		<-osSignals
-	}
+	base.SetExitStatus(waitForShutdown(server))
 }
 
 func dumpConfig() int {

@@ -1,70 +1,14 @@
 package main
 
 import (
-	"flag"
-	"log"
-	"os"
-
 	"github.com/xtls/xray-core/main/commands/base"
-	"github.com/xtls/xray-core/main/distro/all"
 )
 
+// main is the whole of the program's entry point: wire the build, hand over to
+// the command tree. Everything a command needs is installed by bootstrap, so no
+// command has to know how it was started.
 func main() {
-	// Wire the build before anything runs, so that the configuration formats, the
-	// connection handling and the environment-backed settings are in place whatever
-	// command is used.
-	all.Wire()
-	InstallRun()
-	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds)
-
-	os.Args = getArgsV4Compatible()
-
-	base.RootCommand.Long = "Xray is a platform for building proxies."
-	base.RootCommand.Commands = append(
-		[]*base.Command{
-			cmdRun,
-			cmdLookup,
-			cmdVersion,
-		},
-		base.RootCommand.Commands...,
-	)
+	serveDiagnostics()
+	bootstrap()
 	base.Execute()
-}
-
-func getArgsV4Compatible() []string {
-	if len(os.Args) == 1 {
-		return []string{os.Args[0], "run"}
-	}
-	if os.Args[1][0] != '-' {
-		return os.Args
-	}
-	version := false
-	fs := flag.NewFlagSet("", flag.ContinueOnError)
-	fs.BoolVar(&version, "version", false, "")
-	// parse silently, no usage, no error output
-	fs.Usage = func() {}
-	fs.SetOutput(&null{})
-	err := fs.Parse(os.Args[1:])
-	if err == flag.ErrHelp {
-		// fmt.Println("DEPRECATED: -h, WILL BE REMOVED IN V5.")
-		// fmt.Println("PLEASE USE: xray help")
-		// fmt.Println()
-		return []string{os.Args[0], "help"}
-	}
-	if version {
-		// fmt.Println("DEPRECATED: -version, WILL BE REMOVED IN V5.")
-		// fmt.Println("PLEASE USE: xray version")
-		// fmt.Println()
-		return []string{os.Args[0], "version"}
-	}
-	// fmt.Println("COMPATIBLE MODE, DEPRECATED.")
-	// fmt.Println("PLEASE USE: xray run [arguments] INSTEAD.")
-	// fmt.Println()
-	return append([]string{os.Args[0], "run"}, os.Args[1:]...)
-}
-
-type null struct{}
-
-func (n *null) Write(p []byte) (int, error) {
-	return len(p), nil
 }
