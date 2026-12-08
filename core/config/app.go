@@ -19,7 +19,8 @@ type API struct {
 	// AllowOrigins are the browser origins allowed to call the HTTP API ("*" for
 	// any). Default: any origin when a secret is set, none otherwise.
 	AllowOrigins []string `json:"allowOrigins"`
-	// UI is a directory served at /ui/ on the API port, for a web dashboard.
+	// UI is the web dashboard at /ui/ on the API port: empty for the built-in
+	// one, a directory to serve instead, or "off" for none.
 	UI string `json:"ui"`
 	// Observatory and BurstObservatory configure outbound health checks.
 	Observatory      *Observatory      `json:"observatory"`

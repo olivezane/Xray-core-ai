@@ -52,7 +52,8 @@ type Options struct {
 	// any. Empty means any when Secret is set and none otherwise, so that a web
 	// page cannot drive an API that has no secret.
 	AllowOrigins []string
-	// UI is a directory served at /ui/, for a web dashboard.
+	// UI is a directory of a web dashboard to serve at /ui/ instead of the
+	// built-in one, or "off" for none.
 	UI string
 	// Reader reads posted configuration. Without one, the endpoints that take a
 	// configuration answer 501.
@@ -184,11 +185,7 @@ func (a *API) registerRoutes() {
 	a.handle("POST /stats/reset", a.resetStats)
 	a.handle("GET /stats/online", a.getOnline)
 
-	if a.opts.UI != "" {
-		ui := http.StripPrefix("/ui/", http.FileServer(http.Dir(a.opts.UI)))
-		a.mux.Handle("GET /ui/", ui)
-		a.mux.Handle("GET /ui", http.RedirectHandler("/ui/", http.StatusMovedPermanently))
-	}
+	a.registerUI()
 	if a.opts.Extra != nil {
 		a.mux.Handle("/debug/", a.opts.Extra)
 	}
@@ -211,12 +208,35 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A page of another origin can send a POST that needs no preflight (a
+	// text/plain body), so CORS alone does not stop it from changing anything:
+	// refuse the changes it was not allowed to make.
+	if origin := r.Header.Get("Origin"); origin != "" && !safeMethod(r.Method) && !a.originAllowed(origin) && !sameOrigin(r, origin) {
+		writeError(w, http.StatusForbidden, "cross_origin", "origin "+origin+" is not allowed to change this instance; see api.allowOrigins")
+		return
+	}
 	if !a.authorized(r) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="xray"`)
 		writeError(w, http.StatusUnauthorized, "unauthorized", "a valid secret is required: send it as \"Authorization: Bearer <secret>\" or ?token=<secret>")
 		return
 	}
 	a.mux.ServeHTTP(w, r)
+}
+
+// redirectRelative redirects to a path relative to the request, which
+// http.Redirect would make absolute: behind a reverse proxy that mounts the API
+// under a prefix, only a relative one stays under it.
+func redirectRelative(w http.ResponseWriter, to string, code int) {
+	w.Header().Set("Location", to)
+	w.WriteHeader(code)
+}
+
+func safeMethod(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
+}
+
+func (a *API) uiEnabled() bool {
+	return !strings.EqualFold(a.opts.UI, "off")
 }
 
 func (a *API) originAllowed(origin string) bool {
@@ -232,8 +252,13 @@ func (a *API) authorized(r *http.Request) bool {
 	if a.opts.Secret == "" {
 		return true
 	}
-	if r.Method == http.MethodGet && (r.URL.Path == "/ui" || strings.HasPrefix(r.URL.Path, "/ui/")) {
-		return true // a dashboard is static files; it asks for the secret itself
+	if r.Method == http.MethodGet && a.uiEnabled() {
+		if r.URL.Path == "/ui" || strings.HasPrefix(r.URL.Path, "/ui/") {
+			return true // a dashboard is static files; it asks for the secret itself
+		}
+		if r.URL.Path == "/" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			return true // only redirected to the dashboard
+		}
 	}
 	given := r.URL.Query().Get("token")
 	if auth := r.Header.Get("Authorization"); auth != "" {
@@ -245,7 +270,12 @@ func (a *API) authorized(r *http.Request) bool {
 }
 
 // getIndex lists the routes, so that the API can be explored with curl alone.
+// A browser that opens the bare address is sent to the dashboard.
 func (a *API) getIndex(w http.ResponseWriter, r *http.Request) {
+	if a.uiEnabled() && strings.Contains(r.Header.Get("Accept"), "text/html") {
+		redirectRelative(w, "ui/", http.StatusFound)
+		return
+	}
 	routes := slices.Clone(a.routes)
 	routes = slices.DeleteFunc(routes, func(s string) bool { return s == "GET /{$}" })
 	writeJSON(w, http.StatusOK, map[string]any{

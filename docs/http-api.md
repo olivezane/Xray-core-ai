@@ -1,15 +1,13 @@
 # HTTP API
 
-`api` 块的端口上除了 gRPC 和 `/debug/*`，还有一套 HTTP + JSON 的控制 API。
-不需要生成客户端、不需要 `.proto`，`curl` 或浏览器就能用；面板直接连。
+`api` 块的端口上除了 gRPC 和 `/debug/*`，还有一套 HTTP + JSON 的控制 API，
+以及一个内置的网页面板。不需要生成客户端、不需要 `.proto`，`curl` 或浏览器就能用。
 
 ```json
 {
   "api": {
     "listen": "127.0.0.1:10085",
-    "secret": "change-me",
-    "allowOrigins": ["https://dashboard.example"],
-    "ui": "/usr/share/xray/ui"
+    "secret": "change-me"
   }
 }
 ```
@@ -17,10 +15,26 @@
 | 字段 | 作用 |
 |---|---|
 | `secret` | 设置后每个请求都要带 `Authorization: Bearer <secret>`，浏览器 WebSocket 等加不了头的场合用 `?token=<secret>`。同时保护 `/debug/*`；gRPC 不受影响 |
-| `allowOrigins` | 允许从浏览器跨域调用的来源，`"*"` 为全部。**不填时：有 secret 则允许任意来源，没有 secret 则一律不允许**——防止任意网页借你的浏览器操作一个没设密码的本地 API |
-| `ui` | 一个目录，以 `/ui/` 提供静态文件（面板）。`/ui/` 本身不需要 secret，由面板自己询问 |
+| `allowOrigins` | 允许从浏览器跨域调用的来源，`"*"` 为全部。**不填时：有 secret 则允许任意来源，没有 secret 则一律不允许**——防止任意网页借你的浏览器操作一个没设密码的本地 API。不被允许的来源发来的修改请求（POST/PUT/DELETE…）直接 403，哪怕它用的是浏览器不做预检的 `text/plain` |
+| `ui` | 不填：`/ui/` 提供内置面板。填一个目录：改为提供该目录里的静态文件（自己的面板）。填 `"off"`：不提供面板。`/ui/` 本身不需要 secret，由面板自己询问 |
 
 `listen` 不是回环地址又没设 `secret` 时，启动日志会打一条 warning。
+
+## 面板
+
+浏览器打开 API 地址（如 `http://127.0.0.1:10085`）会自动跳到 `/ui/`。面板编译进二进制，
+不联网、不加载任何第三方资源，只用这套 API：
+
+- **概览**：实时上下行速度与累计、连接数、内存；近两分钟流量曲线（可切换成表格）；各出站的连接与速度。
+- **连接**：实时连接表，显示每条连接命中的规则和出站、速度、时长；筛选、排序、暂停、单条或批量断开。
+- **出站**：健康状态（配了 observatory 时）、单个或全部测速、查看详情、按配置写法新增、删除。
+- **路由**：输入目标查"会走哪条规则、哪个出站"；按实例的 DNS 配置做一次解析；负载均衡器成员测速与钉住；规则列表、追加、删除。
+- **入站**：入站列表与新增、删除；用户列表（流量、在线 IP）、新增用户（按协议给出模板）、断开、移除。
+- **日志**：实时日志，按级别和关键字筛选，可暂停。
+
+界面中文/英文、浅色/深色（默认跟随系统）在右上角设置里切换。设了 `secret` 时面板会先要求输入，
+保存在本浏览器里；"退出"即清除。面板的响应头带严格的 Content-Security-Policy
+（只允许本站脚本、强制 Trusted Types），页面不执行任何内联脚本。
 
 ## 约定
 
@@ -91,7 +105,7 @@ curl -X DELETE -H "$AUTH" "$API/connections?user=alice@example.com"
 # 加一个出站——就是 config.json 里的那段
 curl -H "$AUTH" -X POST $API/outbounds -d '{
   "tag": "hk", "protocol": "vless",
-  "settings": {"vnext": [{"address": "hk.example.com", "port": 443, "users": [{"id": "…", "encryption": "none"}]}]},
+  "settings": {"address": "hk.example.com", "port": 443, "id": "…", "encryption": "none"},
   "streamSettings": {"security": "tls"}
 }'
 

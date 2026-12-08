@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -150,6 +151,13 @@ func (c *Commander) Start() error {
 			return err
 		}
 		errors.LogInfo(context.Background(), "API server listening on ", l.Addr())
+		if tcp, ok := l.Addr().(*net.TCPAddr); ok && !strings.EqualFold(c.restOpts.UI, "off") {
+			host := tcp.String()
+			if tcp.IP.IsUnspecified() {
+				host = net.JoinHostPort("127.0.0.1", strconv.Itoa(tcp.Port))
+			}
+			errors.LogInfo(context.Background(), "dashboard: http://", host, "/ui/")
+		}
 		if c.restOpts.Secret == "" && !isLocal(l.Addr()) {
 			errors.LogWarning(context.Background(), "the API on ", l.Addr(), " is reachable from other hosts and has no secret: set api.secret")
 		}
