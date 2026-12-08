@@ -32,8 +32,8 @@ type pingRTT struct {
 }
 
 // NewHealthPingResult returns a *HealthPingResult with specified capacity
-func NewHealthPingResult(cap int, validity time.Duration) *HealthPingRTTS {
-	return &HealthPingRTTS{cap: cap, validity: validity}
+func NewHealthPingResult(capacity int, validity time.Duration) *HealthPingRTTS {
+	return &HealthPingRTTS{cap: capacity, validity: validity}
 }
 
 // Get gets statistics of the HealthPingRTTS

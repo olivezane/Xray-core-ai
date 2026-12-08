@@ -65,12 +65,12 @@ func (c *CommonConn) Write(b []byte) (int, error) {
 		n += len(b)
 		headerAndData := outBytes[:5+len(b)+16]
 		EncodeHeader(headerAndData, len(b)+16)
-		max := false
+		nonceExhausted := false
 		if bytes.Equal(c.AEAD.Nonce[:], MaxNonce) {
-			max = true
+			nonceExhausted = true
 		}
 		c.AEAD.Seal(headerAndData[:5], nil, b, headerAndData[:5])
-		if max {
+		if nonceExhausted {
 			c.AEAD = NewAEAD(headerAndData, c.UnitedKey, c.UseAES)
 		}
 		if c.PreWrite != nil {

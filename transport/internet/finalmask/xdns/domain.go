@@ -138,11 +138,11 @@ func NewDomain(domain string, lenLimit int, labelLimit int, types []uint16, edns
 	if left > 1 {
 		total += left - 1
 	}
-	cap := table[total]
-	if cap < 17 {
+	capacity := table[total]
+	if capacity < 17 {
 		return nil, errors.New("cap < 17")
 	}
-	total = table_[cap]
+	total = table_[capacity]
 	lenMax := int(name.Length) + 1 + total + total/labelLimit
 	if total%labelLimit > 0 {
 		lenMax += 1
@@ -155,7 +155,7 @@ func NewDomain(domain string, lenLimit int, labelLimit int, types []uint16, edns
 		edns0:      edns0,
 		encoding:   encoding,
 
-		cap:    cap,
+		cap:    capacity,
 		lenMax: lenMax,
 	}, nil
 }

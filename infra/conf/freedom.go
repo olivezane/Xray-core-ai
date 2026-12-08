@@ -215,12 +215,12 @@ func ParseNoise(noise *Noise) (*freedom.Noise, error) {
 
 	switch noise.Type {
 	case "rand":
-		min, max, err := ParseRangeString(noise.Packet)
+		lo, hi, err := ParseRangeString(noise.Packet)
 		if err != nil {
 			return nil, errors.New("invalid value for rand Length").Base(err)
 		}
-		NConfig.LengthMin = uint64(min)
-		NConfig.LengthMax = uint64(max)
+		NConfig.LengthMin = uint64(lo)
+		NConfig.LengthMax = uint64(hi)
 		if NConfig.LengthMin == 0 {
 			return nil, errors.New("rand lengthMin or lengthMax cannot be 0")
 		}

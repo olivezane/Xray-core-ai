@@ -90,7 +90,7 @@ func PortListFromProto(l *PortList) MemoryPortList {
 func (l *PortList) Ports() []uint32 {
 	var ports []uint32
 	for _, r := range l.Range {
-		for i := uint32(r.From); i <= uint32(r.To); i++ {
+		for i := r.From; i <= r.To; i++ {
 			ports = append(ports, i)
 		}
 	}

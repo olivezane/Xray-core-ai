@@ -243,7 +243,7 @@ func SniffQUIC(b []byte) (*SniffHeader, error) {
 				if err != nil || length > buffer.Len() {
 					return nil, io.ErrUnexpectedEOF
 				}
-				currentCryptoLen := int32(offset + length)
+				currentCryptoLen := offset + length
 				if cryptoLen < currentCryptoLen {
 					if cryptoDataBuf.Cap() < currentCryptoLen {
 						return nil, io.ErrShortBuffer
@@ -265,7 +265,7 @@ func SniffQUIC(b []byte) (*SniffHeader, error) {
 				if err != nil {
 					return nil, io.ErrUnexpectedEOF
 				}
-				if _, err := buffer.ReadBytes(int32(length)); err != nil { // Field: Reason Phrase
+				if _, err := buffer.ReadBytes(length); err != nil { // Field: Reason Phrase
 					return nil, io.ErrUnexpectedEOF
 				}
 			default:

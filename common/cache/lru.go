@@ -27,9 +27,9 @@ type lruElement struct {
 }
 
 // NewLru initializes a lru cache
-func NewLru(cap int) Lru {
+func NewLru(capacity int) Lru {
 	return &lru{
-		capacity:         cap,
+		capacity:         capacity,
 		doubleLinkedlist: list.New(),
 		keyToElement:     new(sync.Map),
 		valueToElement:   new(sync.Map),

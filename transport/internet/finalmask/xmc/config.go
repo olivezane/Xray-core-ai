@@ -13,7 +13,7 @@ import (
 
 // maxPaddingDelayMilliseconds keeps the millisecond value convertible to a
 // time.Duration on every platform.
-const maxPaddingDelayMilliseconds = int64(math.MaxInt64 / int64(time.Millisecond))
+const maxPaddingDelayMilliseconds = math.MaxInt64 / int64(time.Millisecond)
 
 // MaxLegacyPasswordLength is the longest pre-shared password the login can
 // carry. The verify token (4 random bytes) and the password travel together in

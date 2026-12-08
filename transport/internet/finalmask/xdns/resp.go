@@ -35,29 +35,29 @@ func NewResp(msg dnsmessage.Message, domain *Domain, edns0 uint16) *Resp {
 	if edns0 > 0 {
 		left -= 1 + 2 + 2 + 4 + 2 + 0
 	}
-	cap := 0
+	capacity := 0
 	switch msg.Questions[0].Type {
 	case dnsmessage.TypeA:
 		single := 2 + 2 + 2 + 4 + 2 + 4
 		n := min(left/single, 255)
-		cap = 4*n - n - 1
+		capacity = 4*n - n - 1
 	case dnsmessage.TypeCNAME:
 		single := 2 + 2 + 2 + 4 + 2 + domain.lenMax
 		n := min(left/single, 255)
-		cap = domain.cap*n - n - 1
+		capacity = domain.cap*n - n - 1
 	case dnsmessage.TypeTXT:
 		left -= 2 + 2 + 2 + 4 + 2
 		single := 255
 		n := left / single
 		m := left % single
-		cap = 255*n - n
+		capacity = 255*n - n
 		if m > 1 {
-			cap += m - 1
+			capacity += m - 1
 		}
 	case dnsmessage.TypeAAAA:
 		single := 2 + 2 + 2 + 4 + 2 + 16
 		n := min(left/single, 255)
-		cap = 16*n - n - 1
+		capacity = 16*n - n - 1
 	}
 
 	return &Resp{
@@ -65,7 +65,7 @@ func NewResp(msg dnsmessage.Message, domain *Domain, edns0 uint16) *Resp {
 		domain: domain,
 		edns0:  edns0,
 
-		cap: cap,
+		cap: capacity,
 	}
 }
 

@@ -601,23 +601,23 @@ func XtlsUnpadding(b *buf.Buffer, s *TrafficState, isUplink bool, ctx context.Co
 			}
 			*remainingCommand--
 		} else if *remainingContent > 0 {
-			len := *remainingContent
-			if b.Len() < len {
-				len = b.Len()
+			n := *remainingContent
+			if b.Len() < n {
+				n = b.Len()
 			}
-			data, err := b.ReadBytes(len)
+			data, err := b.ReadBytes(n)
 			if err != nil {
 				return newbuffer
 			}
 			newbuffer.Write(data)
-			*remainingContent -= len
+			*remainingContent -= n
 		} else { // remainingPadding > 0
-			len := *remainingPadding
-			if b.Len() < len {
-				len = b.Len()
+			n := *remainingPadding
+			if b.Len() < n {
+				n = b.Len()
 			}
-			b.Advance(len)
-			*remainingPadding -= len
+			b.Advance(n)
+			*remainingPadding -= n
 		}
 		if *remainingCommand <= 0 && *remainingContent <= 0 && *remainingPadding <= 0 { // this block done
 			if *currentCommand == 0 {

@@ -38,8 +38,8 @@ func (m *TypedSyncMap[K, V]) CompareAndDelete(key K, old V) (deleted bool) {
 // CompareAndSwap swaps the old and new values for key
 // if the value stored in the map is equal to old.
 // The old value must be of a comparable type.
-func (m *TypedSyncMap[K, V]) CompareAndSwap(key K, old V, new V) (swapped bool) {
-	return m.syncMap.CompareAndSwap(key, old, new)
+func (m *TypedSyncMap[K, V]) CompareAndSwap(key K, old V, newValue V) (swapped bool) {
+	return m.syncMap.CompareAndSwap(key, old, newValue)
 }
 
 // Delete deletes the value for a key.

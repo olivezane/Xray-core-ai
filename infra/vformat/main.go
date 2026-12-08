@@ -202,12 +202,12 @@ func main() {
 // diff algorithm copied from mvdan.cc/gofumpt/internal/govendor/diff
 type pair struct{ x, y int }
 
-func diff(oldName string, old []byte, newName string, new []byte) []byte {
-	if bytes.Equal(old, new) {
+func diff(oldName string, oldData []byte, newName string, newData []byte) []byte {
+	if bytes.Equal(oldData, newData) {
 		return nil
 	}
-	x := diffLines(old)
-	y := diffLines(new)
+	x := diffLines(oldData)
+	y := diffLines(newData)
 
 	var out bytes.Buffer
 	fmt.Fprintf(&out, "diff %s %s\n", oldName, newName)

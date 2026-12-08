@@ -277,17 +277,17 @@ func (h *Handler) policy() policy.Session {
 }
 
 func (r *Firewall) blockDuration() time.Duration {
-	min := uint64(30)
-	max := uint64(90)
+	lo := uint64(30)
+	hi := uint64(90)
 	if r.delay != nil {
-		min = r.delay.Min
-		max = r.delay.Max
+		lo = r.delay.Min
+		hi = r.delay.Max
 	}
-	span := max - min
-	if max < min {
-		span = min - max
+	span := hi - lo
+	if hi < lo {
+		span = lo - hi
 	}
-	return time.Duration(min+uint64(dice.Roll(int(span+1)))) * time.Second
+	return time.Duration(lo+uint64(dice.Roll(int(span+1)))) * time.Second
 }
 
 func (r *Firewall) log(ctx context.Context, msg ...any) {

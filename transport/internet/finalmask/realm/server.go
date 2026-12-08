@@ -319,8 +319,8 @@ func (c *realmConnServer) heartbeatLoop(ctx context.Context, sid string, ttl int
 			return
 		case <-ticker.C:
 			req := HeartbeatRequest{}
-			if new := c.getlocals(false); !slices.Equal(cur, new) {
-				cur = new
+			if next := c.getlocals(false); !slices.Equal(cur, next) {
+				cur = next
 				req.Addresses = addrPortStrings(cur)
 			}
 			start := time.Now()

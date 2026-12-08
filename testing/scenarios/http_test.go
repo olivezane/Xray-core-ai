@@ -190,7 +190,7 @@ func TestHTTPConnectMethod(t *testing.T) {
 		ctx := context.Background()
 		// "Connect" is deliberately not the canonical spelling: the server has to treat a
 		// tunnel request whose method case differs as a tunnel too.
-		req, err := http.NewRequestWithContext(ctx, "Connect", "http://"+dest.NetAddr()+"/", bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(ctx, "Connect", "http://"+dest.NetAddr()+"/", bytes.NewReader(payload)) //nolint:usestdlibvars // the non-canonical case is what this test checks
 		req.Header.Set("X-a", "b")
 		req.Header.Set("X-b", "d")
 		common.Must(err)

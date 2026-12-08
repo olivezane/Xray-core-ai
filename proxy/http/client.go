@@ -94,10 +94,10 @@ func (c *Client) Process(ctx context.Context, link *transport.Link, dialer inter
 	} else {
 		mbuf, _ = link.Reader.ReadMultiBuffer()
 	}
-	len := mbuf.Len()
-	firstPayload := bytespool.Alloc(len)
+	n := mbuf.Len()
+	firstPayload := bytespool.Alloc(n)
 	mbuf, _ = buf.SplitBytes(mbuf, firstPayload)
-	firstPayload = firstPayload[:len]
+	firstPayload = firstPayload[:n]
 
 	buf.ReleaseMulti(mbuf)
 	defer bytespool.Free(firstPayload)

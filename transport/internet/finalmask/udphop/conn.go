@@ -277,14 +277,14 @@ func randPrefix(p netip.Prefix) []byte {
 	}
 	b := p.Addr().AsSlice()
 	prefix := p.Bits()
-	var new [16]byte
-	common.Must2(rand.Read(new[:len(b)]))
+	var fresh [16]byte
+	common.Must2(rand.Read(fresh[:len(b)]))
 	i := prefix / 8
 	j := prefix % 8
 	if i+1 < len(b) {
-		copy(b[i+1:], new[i+1:])
+		copy(b[i+1:], fresh[i+1:])
 	}
 	mask := byte(0xff << (8 - j))
-	b[i] = (b[i] & mask) | (new[i] &^ mask)
+	b[i] = (b[i] & mask) | (fresh[i] &^ mask)
 	return b
 }

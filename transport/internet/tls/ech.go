@@ -337,7 +337,7 @@ func ConvertToGoECHKeys(data []byte) ([]tls.EncryptedClientHelloKey, error) {
 		if len(s) < 2+keyLength+2+configLength {
 			return keys, ErrInvalidLen
 		}
-		child := cryptobyte.String(s[:2+keyLength+2+configLength])
+		child := s[:2+keyLength+2+configLength]
 		var sk, config cryptobyte.String
 		if !child.ReadUint16LengthPrefixed(&sk) || !child.ReadUint16LengthPrefixed(&config) || !child.Empty() {
 			return keys, ErrInvalidLen

@@ -498,11 +498,11 @@ func buildSplitHTTP(c *coreconfig.SplitHTTP) (any, error) {
 	return config, nil
 }
 
-func roomSize(tableSize int, min, max int32) *big.Int {
+func roomSize(tableSize int, lo, hi int32) *big.Int {
 	base := big.NewInt(int64(tableSize))
 	sum := new(big.Int)
 	term := new(big.Int)
-	for k := min; k <= max; k++ {
+	for k := lo; k <= hi; k++ {
 		term.Exp(base, big.NewInt(int64(k)), nil)
 		sum.Add(sum, term)
 	}

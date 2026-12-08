@@ -63,8 +63,8 @@ func WriteTCPRequest(w io.Writer, addr string) error {
 	padding := hysteria.TcpRequestPadding.String()
 	paddingLen := len(padding)
 	addrLen := len(addr)
-	sz := int(quicvarint.Len(uint64(addrLen))) + addrLen +
-		int(quicvarint.Len(uint64(paddingLen))) + paddingLen
+	sz := quicvarint.Len(uint64(addrLen)) + addrLen +
+		quicvarint.Len(uint64(paddingLen)) + paddingLen
 	buf := make([]byte, sz)
 	i := varintPut(buf, uint64(addrLen))
 	i += copy(buf[i:], addr)
@@ -123,8 +123,8 @@ func WriteTCPResponse(w io.Writer, ok bool, msg string) error {
 	padding := hysteria.TcpResponsePadding.String()
 	paddingLen := len(padding)
 	msgLen := len(msg)
-	sz := 1 + int(quicvarint.Len(uint64(msgLen))) + msgLen +
-		int(quicvarint.Len(uint64(paddingLen))) + paddingLen
+	sz := 1 + quicvarint.Len(uint64(msgLen)) + msgLen +
+		quicvarint.Len(uint64(paddingLen)) + paddingLen
 	buf := make([]byte, sz)
 	if ok {
 		buf[0] = 0
@@ -159,7 +159,7 @@ type UDPMessage struct {
 
 func (m *UDPMessage) HeaderSize() int {
 	lAddr := len(m.Addr)
-	return 4 + 2 + 1 + 1 + int(quicvarint.Len(uint64(lAddr))) + lAddr
+	return 4 + 2 + 1 + 1 + quicvarint.Len(uint64(lAddr)) + lAddr
 }
 
 func (m *UDPMessage) Size() int {

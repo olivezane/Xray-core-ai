@@ -124,14 +124,14 @@ func GetAvailableTunName() (string, error) {
 	)
 }
 
-func randomInt(min, max int) (int, error) {
+func randomInt(lo, hi int) (int, error) {
 	value, err := rand.Int(
 		rand.Reader,
-		big.NewInt(int64(max-min+1)),
+		big.NewInt(int64(hi-lo+1)),
 	)
 	if err != nil {
 		return 0, err
 	}
 
-	return min + int(value.Int64()), nil
+	return lo + int(value.Int64()), nil
 }

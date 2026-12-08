@@ -208,7 +208,7 @@ func asciiLayout() *byteLayout {
 	}
 
 	encodeGroup := func(group byte) byte {
-		b := byte(0x40 | (group & 0x3f))
+		b := 0x40 | (group & 0x3f)
 		if b == 0x7f {
 			return '\n'
 		}
