@@ -8,7 +8,6 @@ import (
 	gonet "net"
 	"os"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -19,7 +18,6 @@ import (
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/cmdarg"
 	"github.com/xtls/xray-core/common/errors"
-	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
@@ -333,7 +331,7 @@ func (r *lookupResult) fillRule(c *core.Config, route routing.Route) {
 	}
 	r.Rule.Tag = route.GetRuleTag()
 	if rc := routerConfig(c); rc != nil && r.Rule.Index >= 0 && r.Rule.Index < len(rc.Rule) {
-		r.Rule.Match = describeRule(rc.Rule[r.Rule.Index])
+		r.Rule.Match = rc.Rule[r.Rule.Index].Describe()
 		if tag := rc.Rule[r.Rule.Index].GetBalancingTag(); tag != "" {
 			r.Balancer = balancingRule(c, tag)
 		}
@@ -665,64 +663,6 @@ func pickRoute(inst *core.Instance, ctx *routercommand.RoutingContext) (routing.
 		return nil, nil
 	}
 	return route, err
-}
-
-// describeRule renders a routing rule as key=value pairs.
-func describeRule(r *router.RoutingRule) string {
-	var kv []string
-	add := func(k, v string) {
-		if v != "" {
-			kv = append(kv, k+"="+v)
-		}
-	}
-	add("outbound", r.GetTag())
-	add("balancer", r.GetBalancingTag())
-	add("domain", describeAll(r.Domain, geodata.FormatDomainRule))
-	add("ip", describeAll(r.Ip, geodata.FormatIPRule))
-	add("sourceIp", describeAll(r.SourceIp, geodata.FormatIPRule))
-	add("localIp", describeAll(r.LocalIp, geodata.FormatIPRule))
-	add("port", describePortList(r.PortList))
-	add("sourcePort", describePortList(r.SourcePortList))
-	add("localPort", describePortList(r.LocalPortList))
-	add("vlessRoute", describePortList(r.VlessRouteList))
-	add("network", describeAll(r.Networks, func(n net.Network) string { return strings.ToLower(n.String()) }))
-	add("inboundTag", strings.Join(r.InboundTag, ","))
-	add("protocol", strings.Join(r.Protocol, ","))
-	add("user", strings.Join(r.UserEmail, ","))
-	add("process", strings.Join(r.Process, ","))
-	add("localOS", strings.Join(r.LocalOs, ","))
-	if r.GetWebhook() != nil {
-		kv = append(kv, "webhook")
-	}
-	if attrs := r.Attributes; len(attrs) > 0 {
-		pairs := make([]string, 0, len(attrs))
-		for k, v := range attrs {
-			pairs = append(pairs, k+"="+v)
-		}
-		sort.Strings(pairs)
-		add("attrs", strings.Join(pairs, ";"))
-	}
-	return strings.Join(kv, " ")
-}
-
-func describeAll[T any](items []T, format func(T) string) string {
-	ss := make([]string, len(items))
-	for i, item := range items {
-		ss[i] = format(item)
-	}
-	return strings.Join(ss, ",")
-}
-
-func describePortList(l *net.PortList) string {
-	ss := make([]string, 0, len(l.GetRange()))
-	for _, r := range l.GetRange() {
-		if r.GetFrom() == r.GetTo() {
-			ss = append(ss, strconv.Itoa(int(r.GetFrom())))
-		} else {
-			ss = append(ss, strconv.Itoa(int(r.GetFrom()))+"-"+strconv.Itoa(int(r.GetTo())))
-		}
-	}
-	return strings.Join(ss, ",")
 }
 
 func balancingRule(c *core.Config, tag string) *lookupBalanc {

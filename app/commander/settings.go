@@ -4,6 +4,7 @@
 package commander
 
 import (
+	"github.com/xtls/xray-core/app/commander/rest"
 	serial "github.com/xtls/xray-core/common/serial"
 )
 
@@ -12,6 +13,14 @@ type Config struct {
 	Tag     string                 `json:"tag,omitempty"`
 	Listen  string                 `json:"listen,omitempty"`
 	Service []*serial.TypedMessage `json:"service,omitempty"`
+
+	// Secret, AllowOrigins and UI configure the HTTP API; see rest.Options.
+	Secret       string   `json:"secret,omitempty"`
+	AllowOrigins []string `json:"allowOrigins,omitempty"`
+	UI           string   `json:"ui,omitempty"`
+	// Reader lets the HTTP API take configuration as JSON. The configuration
+	// loader sets it; it is not configuration itself.
+	Reader rest.ConfigReader `json:"-"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xtls/xray-core/app/commander/rest"
 	"github.com/xtls/xray-core/app/metrics"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"
@@ -29,6 +30,8 @@ type Commander struct {
 	ctx        context.Context
 	tag        string
 	listen     string
+	restOpts   rest.Options
+	restAPI    *rest.API
 }
 
 // NewCommander creates a new Commander based on the given config.
@@ -37,6 +40,12 @@ func NewCommander(ctx context.Context, config *Config) (*Commander, error) {
 		tag:    config.Tag,
 		listen: config.Listen,
 		ctx:    ctx,
+		restOpts: rest.Options{
+			Secret:       config.Secret,
+			AllowOrigins: config.AllowOrigins,
+			UI:           config.UI,
+			Reader:       config.Reader,
+		},
 	}
 
 	common.Must(core.RequireFeatures(ctx, func(om outbound.Manager) {
@@ -88,13 +97,20 @@ func (c *Commander) Start() error {
 		return err
 	}
 
-	// A single port serves both the gRPC API and /debug/vars + /debug/pprof.
+	opts := c.restOpts
+	opts.Extra = debugHandler
+	restAPI, err := rest.New(c.ctx, opts)
+	if err != nil {
+		return err
+	}
+
+	// A single port serves the gRPC API, the HTTP API and /debug/vars + /debug/pprof.
 	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			grpcServer.ServeHTTP(w, r)
 			return
 		}
-		debugHandler.ServeHTTP(w, r)
+		restAPI.ServeHTTP(w, r)
 	})
 	httpServer := &http.Server{
 		Handler:           root,
@@ -106,6 +122,7 @@ func (c *Commander) Start() error {
 
 	c.Lock()
 	c.httpServer = httpServer
+	c.restAPI = restAPI
 	c.Unlock()
 
 	listen := func(listener net.Listener) {
@@ -133,6 +150,9 @@ func (c *Commander) Start() error {
 			return err
 		}
 		errors.LogInfo(context.Background(), "API server listening on ", l.Addr())
+		if c.restOpts.Secret == "" && !isLocal(l.Addr()) {
+			errors.LogWarning(context.Background(), "the API on ", l.Addr(), " is reachable from other hosts and has no secret: set api.secret")
+		}
 		go listen(l)
 		return nil
 	}
@@ -171,7 +191,23 @@ func (c *Commander) Close() error {
 		c.server = nil
 	}
 
+	if c.restAPI != nil {
+		_ = c.restAPI.Close()
+		c.restAPI = nil
+	}
+
 	return nil
+}
+
+// isLocal says whether addr only takes connections from this host.
+func isLocal(addr net.Addr) bool {
+	switch a := addr.(type) {
+	case *net.UnixAddr:
+		return true
+	case *net.TCPAddr:
+		return a.IP.IsLoopback()
+	}
+	return false
 }
 
 // ConfigObjects is what this package creates from a configuration, for

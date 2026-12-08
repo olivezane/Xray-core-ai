@@ -134,22 +134,43 @@ func (o *Observer) clearRemovedOutbounds(outbounds []string) {
 }
 
 func (o *Observer) probe(outbound string) ProbeResult {
+	delay, err := Probe(o.ctx, o.dispatcher, outbound, o.config.ProbeUrl, 5*time.Second)
+	if err != nil {
+		errorMessage := "the outbound " + outbound + " is dead: " + err.Error()
+		errors.LogInfo(o.ctx, errorMessage)
+		return ProbeResult{Alive: false, LastErrorReason: errorMessage}
+	}
+	errors.LogInfo(o.ctx, "the outbound ", outbound, " is alive:", delay.Seconds())
+	return ProbeResult{Alive: true, Delay: delay.Milliseconds()}
+}
+
+// DefaultProbeURL is what a probe requests when no URL is configured.
+const DefaultProbeURL = "https://www.google.com/generate_204"
+
+// Probe measures how long a GET of probeURL takes when it is relayed through the
+// outbound tagged tag, the way the observatory judges an outbound alive. An empty
+// probeURL is DefaultProbeURL. The error names the underlying connection failure
+// the outbound reported, when there is one.
+func Probe(ctx context.Context, dispatcher routing.Dispatcher, tag, probeURL string, timeout time.Duration) (time.Duration, error) {
+	if probeURL == "" {
+		probeURL = DefaultProbeURL
+	}
 	errorCollectorForRequest := newErrorCollector()
 
 	httpTransport := http.Transport{
 		Proxy: func(*http.Request) (*url.URL, error) {
 			return nil, nil
 		},
-		DialContext: func(ctx context.Context, network string, addr string) (net.Conn, error) {
+		DialContext: func(dialCtx context.Context, network string, addr string) (net.Conn, error) {
 			var connection net.Conn
-			taskErr := task.Run(ctx, func() error {
+			taskErr := task.Run(dialCtx, func() error {
 				// MUST use Xray's built in context system
 				dest, err := v2net.ParseDestination(network + ":" + addr)
 				if err != nil {
 					return errors.New("cannot understand address").Base(err)
 				}
-				trackedCtx := session.TrackedConnectionError(o.ctx, errorCollectorForRequest)
-				conn, err := tagged.Dial(trackedCtx, o.dispatcher, dest, outbound)
+				trackedCtx := session.TrackedConnectionError(ctx, errorCollectorForRequest)
+				conn, err := tagged.Dial(trackedCtx, dispatcher, dest, tag)
 				if err != nil {
 					return errors.New("cannot dial remote address ", dest).Base(err)
 				}
@@ -161,24 +182,21 @@ func (o *Observer) probe(outbound string) ProbeResult {
 			}
 			return connection, nil
 		},
-		TLSHandshakeTimeout: time.Second * 5,
+		TLSHandshakeTimeout: timeout,
 	}
+	defer httpTransport.CloseIdleConnections()
 	httpClient := &http.Client{
 		Transport: &httpTransport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 		Jar:     nil,
-		Timeout: time.Second * 5,
+		Timeout: timeout,
 	}
 	var GETTime time.Duration
-	err := task.Run(o.ctx, func() error {
+	err := task.Run(ctx, func() error {
 		startTime := time.Now()
-		probeURL := "https://www.google.com/generate_204"
-		if o.config.ProbeUrl != "" {
-			probeURL = o.config.ProbeUrl
-		}
-		req, err := http.NewRequestWithContext(o.ctx, http.MethodGet, probeURL, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
 		if err != nil {
 			return errors.New("invalid probe url ", probeURL).Base(err)
 		}
@@ -190,17 +208,17 @@ func (o *Observer) probe(outbound string) ProbeResult {
 		if response.Body != nil {
 			response.Body.Close()
 		}
-		endTime := time.Now()
-		GETTime = endTime.Sub(startTime)
+		GETTime = time.Since(startTime)
 		return nil
 	})
 	if err != nil {
-		errorMessage := "the outbound " + outbound + " is dead: GET request failed:" + err.Error() + "with outbound handler report underlying connection failed"
-		errors.LogInfoInner(o.ctx, errorCollectorForRequest.UnderlyingError(), errorMessage)
-		return ProbeResult{Alive: false, LastErrorReason: errorMessage}
+		if errorCollectorForRequest.errors != nil {
+			// the outbound said why: that is the more useful of the two causes
+			return 0, errors.New("GET request failed: ", err).Base(errorCollectorForRequest.errors)
+		}
+		return 0, errors.New("GET request failed").Base(err)
 	}
-	errors.LogInfo(o.ctx, "the outbound ", outbound, " is alive:", GETTime.Seconds())
-	return ProbeResult{Alive: true, Delay: GETTime.Milliseconds()}
+	return GETTime, nil
 }
 
 func (o *Observer) updateStatusForResult(outbound string, result *ProbeResult) {

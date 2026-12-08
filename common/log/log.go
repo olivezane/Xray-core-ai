@@ -33,6 +33,57 @@ func Record(msg Message) {
 	if h := currentHandler(); h != nil {
 		h.Handle(msg)
 	}
+	if subs := subscribers.Load(); subs != nil {
+		for _, s := range *subs {
+			s.fn(msg)
+		}
+	}
+}
+
+type subscriber struct {
+	fn func(Message)
+}
+
+// subscribers is copied on write, so that Record reads it without a lock and
+// costs one atomic load while nobody listens.
+var (
+	subscribers   atomic.Pointer[[]*subscriber]
+	subscribersMu sync.Mutex
+)
+
+// Subscribe has fn called with every message recorded from now on, besides the
+// registered handler, until the returned function is called. fn runs on the
+// goroutine that records the message, so it must not block.
+func Subscribe(fn func(Message)) (unsubscribe func()) {
+	s := &subscriber{fn: fn}
+	subscribersMu.Lock()
+	var next []*subscriber
+	if cur := subscribers.Load(); cur != nil {
+		next = append(next, *cur...)
+	}
+	next = append(next, s)
+	subscribers.Store(&next)
+	subscribersMu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			subscribersMu.Lock()
+			defer subscribersMu.Unlock()
+			cur := *subscribers.Load()
+			next := make([]*subscriber, 0, len(cur))
+			for _, x := range cur {
+				if x != s {
+					next = append(next, x)
+				}
+			}
+			if len(next) == 0 {
+				subscribers.Store(nil)
+			} else {
+				subscribers.Store(&next)
+			}
+		})
+	}
 }
 
 type SeverityLogger interface {

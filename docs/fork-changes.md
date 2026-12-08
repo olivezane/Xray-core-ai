@@ -49,6 +49,11 @@
 `/debug/vars` 与 pprof 与 gRPC 共用同一个端口：HTTP/1.1 走调试端点，
 `Content-Type: application/grpc` 的 HTTP/2 请求走 gRPC，控制端不用改。
 
+同一个端口上还有一套 **HTTP + JSON 控制 API**（新增，不影响 gRPC）：实时连接列表与断开、
+实时流量与日志流（NDJSON 或 WebSocket）、出站测速、负载均衡器钉住、按配置文件写法
+增删出站/入站/规则/用户、`/route` 查分流。`api` 块新增 `secret`、`allowOrigins`、`ui`
+三个可选字段。详见 [http-api.md](http-api.md)。
+
 ## 2. protobuf 不再是配置格式（必须迁移）
 
 配置模型现在是普通的 Go 结构体，protobuf 只保留在 API 边界——它是值跨 gRPC 时的形状，

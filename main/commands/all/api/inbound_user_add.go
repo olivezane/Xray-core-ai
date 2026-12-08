@@ -13,13 +13,6 @@ import (
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf"
 	"github.com/xtls/xray-core/infra/conf/serial"
-	"github.com/xtls/xray-core/proxy/hysteria"
-	"github.com/xtls/xray-core/proxy/masque"
-	"github.com/xtls/xray-core/proxy/shadowsocks"
-	"github.com/xtls/xray-core/proxy/shadowsocks_2022"
-	"github.com/xtls/xray-core/proxy/trojan"
-	vlessin "github.com/xtls/xray-core/proxy/vless/inbound"
-	vmessin "github.com/xtls/xray-core/proxy/vmess/inbound"
 
 	"github.com/xtls/xray-core/main/commands/base"
 )
@@ -80,25 +73,11 @@ func extractInboundUsers(inb *core.InboundHandlerConfig) []*protocol.User {
 		fmt.Println("failed to get inbound instance")
 		return nil
 	}
-	switch ty := inst.(type) {
-	case *vmessin.Config:
-		return ty.User
-	case *vlessin.Config:
-		return ty.Users
-	case *trojan.ServerConfig:
-		return ty.Users
-	case *shadowsocks.ServerConfig:
-		return ty.Users
-	case *shadowsocks_2022.MultiUserServerConfig:
-		return ty.Users
-	case *masque.ServerConfig:
-		return ty.Users
-	case *hysteria.ServerConfig:
-		return ty.Users
-	default:
+	users, ok := conf.InboundUsers(inst)
+	if !ok {
 		fmt.Println("unsupported inbound type")
 	}
-	return nil
+	return users
 }
 
 func extractInboundsConfig(unnamedArgs []string) []conf.InboundDetourConfig {

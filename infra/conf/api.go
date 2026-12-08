@@ -14,8 +14,8 @@ import (
 	coreconfig "github.com/xtls/xray-core/core/config"
 )
 
-// APIConfig is the single management block. Its one port serves both the gRPC
-// control service and the HTTP /debug/vars + /debug/pprof endpoints.
+// APIConfig is the single management block. Its one port serves the gRPC control
+// service, the HTTP API and the HTTP /debug/vars + /debug/pprof endpoints.
 // Statistics collection is implied, so the stats app never needs a block of its own.
 // APIConfig is the management block of the configuration model.
 type APIConfig = coreconfig.API
@@ -53,8 +53,12 @@ func BuildAPI(c *coreconfig.API) (*commander.Config, error) {
 	}
 
 	return &commander.Config{
-		Tag:     c.Tag,
-		Listen:  c.Listen,
-		Service: services,
+		Tag:          c.Tag,
+		Listen:       c.Listen,
+		Service:      services,
+		Secret:       c.Secret,
+		AllowOrigins: c.AllowOrigins,
+		UI:           c.UI,
+		Reader:       apiReader{},
 	}, nil
 }

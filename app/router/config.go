@@ -12,11 +12,14 @@ import (
 )
 
 type Rule struct {
-	Tag       string
-	RuleTag   string
-	Balancer  *Balancer
-	Condition Condition
-	Webhook   *WebhookNotifier
+	Tag         string
+	RuleTag     string
+	Balancer    *Balancer
+	BalancerTag string
+	Condition   Condition
+	Webhook     *WebhookNotifier
+	// Source is the configuration the rule was built from, kept to describe it.
+	Source *RoutingRule
 }
 
 func (r *Rule) GetTag() (string, error) {

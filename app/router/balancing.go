@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"strings"
 	sync "sync"
 
 	"github.com/xtls/xray-core/app/observatory"
@@ -83,12 +84,28 @@ func (s *RoundRobinStrategy) PickOutbound(tags []string) string {
 }
 
 type Balancer struct {
-	selectors   []string
-	strategy    BalancingStrategy
-	ohm         outbound.Manager
-	fallbackTag string
+	selectors    []string
+	strategy     BalancingStrategy
+	strategyName string
+	ohm          outbound.Manager
+	fallbackTag  string
 
 	override override
+}
+
+// strategyName is the canonical spelling of a configured strategy, with the same
+// default BalancingRule.Build applies.
+func strategyName(s string) string {
+	switch strings.ToLower(s) {
+	case "leastping":
+		return "leastPing"
+	case "roundrobin":
+		return "roundRobin"
+	case "leastload":
+		return "leastLoad"
+	default:
+		return "random"
+	}
 }
 
 // PickOutbound picks the tag of a outbound

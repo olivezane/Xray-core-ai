@@ -37,6 +37,7 @@ type Route struct {
 	outboundTag       string
 	ruleTag           string
 	ruleIndex         int
+	balancerTag       string
 }
 
 // Init initializes the Router.
@@ -78,7 +79,24 @@ func (r *Router) PickRoute(ctx routing.Context) (routing.Route, error) {
 	if rule.Webhook != nil {
 		rule.Webhook.Fire(originalCtx, tag)
 	}
-	return &Route{Context: ctx, outboundTag: tag, ruleTag: rule.RuleTag, ruleIndex: index}, nil
+	return &Route{Context: ctx, outboundTag: tag, ruleTag: rule.RuleTag, ruleIndex: index, balancerTag: rule.BalancerTag}, nil
+}
+
+// TestRoute is PickRoute for a request that is not real: it does not fire the
+// webhook of the rule that matches. A balancer still picks, as it would.
+func (r *Router) TestRoute(ctx routing.Context) (routing.Route, error) {
+	if r.script != nil {
+		return r.script.pickRoute(ctx)
+	}
+	rule, ctx, index, err := r.pickRouteInternal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tag, err := rule.GetTag()
+	if err != nil {
+		return nil, err
+	}
+	return &Route{Context: ctx, outboundTag: tag, ruleTag: rule.RuleTag, ruleIndex: index, balancerTag: rule.BalancerTag}, nil
 }
 
 // AddRule implements routing.Router.
@@ -118,6 +136,7 @@ func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
 			return err
 		}
 		balancer.InjectContext(r.ctx)
+		balancer.strategyName = strategyName(rule.Strategy)
 		newBalancers[rule.Tag] = balancer
 	}
 
@@ -130,6 +149,7 @@ func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
 			Condition: cond,
 			Tag:       rule.GetTag(),
 			RuleTag:   rule.GetRuleTag(),
+			Source:    rule,
 		}
 		if rr.RuleTag != "" && existTags[rr.RuleTag] {
 			return errors.New("duplicate ruleTag ", rr.RuleTag)
@@ -148,6 +168,7 @@ func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
 				return errors.New("balancer ", btag, " not found")
 			}
 			rr.Balancer = brule
+			rr.BalancerTag = btag
 		}
 		newRules = append(newRules, rr)
 	}
@@ -285,6 +306,11 @@ func (r *Route) GetRuleTag() string {
 // rule list, or -1 when no rule matched.
 func (r *Route) GetRuleIndex() int {
 	return r.ruleIndex
+}
+
+// GetBalancerTag returns the balancer the matched rule went through, or "".
+func (r *Route) GetBalancerTag() string {
+	return r.balancerTag
 }
 
 // ConfigObjects is what this package creates from a configuration, for

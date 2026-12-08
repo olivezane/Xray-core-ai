@@ -103,6 +103,8 @@ type DefaultDispatcher struct {
 	policy policy.Manager
 	stats  stats.Manager
 	fdns   dns.FakeDNSEngine
+
+	flows flowTable
 }
 
 // Init initializes DefaultDispatcher.
@@ -178,6 +180,11 @@ func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *tran
 }
 
 func WrapLink(ctx context.Context, policyManager policy.Manager, statsManager stats.Manager, link *transport.Link) *transport.Link {
+	return wrapLink(ctx, policyManager, statsManager, link, nil)
+}
+
+// wrapLink is WrapLink counting the uplink into flowUplink as well, when set.
+func wrapLink(ctx context.Context, policyManager policy.Manager, statsManager stats.Manager, link *transport.Link, flowUplink stats.Counter) *transport.Link {
 	sessionInbound := session.InboundFromContext(ctx)
 	var user *protocol.MemoryUser
 	if sessionInbound != nil {
@@ -206,6 +213,7 @@ func WrapLink(ctx context.Context, policyManager policy.Manager, statsManager st
 		}
 	}
 
+	uplinkCounter = joinCounters(uplinkCounter, flowUplink)
 	if reader, ok := link.Reader.(nativeReader); ok {
 		reader.SetUplinkCounter(uplinkCounter)
 	} else {
@@ -277,10 +285,20 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
 
 	sniffingRequest := content.SniffingRequest
 	inbound, outbound := d.getLink(ctx)
+	f, ctx := d.flows.begin(ctx, destination)
+	if f != nil {
+		inbound.Writer = &SizeStatWriter{Counter: f.uploadCounter(), Writer: inbound.Writer}
+		outbound.Writer = &SizeStatWriter{Counter: f.downloadCounter(), Writer: outbound.Writer}
+		f.interruptWith(outbound.Reader, inbound.Reader)
+	}
 	if !sniffingRequest.Enabled {
-		go d.routedDispatch(ctx, outbound, destination)
+		go func() {
+			defer f.end()
+			d.routedDispatch(ctx, f, outbound, destination)
+		}()
 	} else {
 		go func() {
+			defer f.end()
 			cReader := &cachedReader{
 				reader: outbound.Reader.(*pipe.Reader),
 			}
@@ -288,6 +306,7 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
 			result, err := sniffer(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
 			if err == nil {
 				content.Protocol = result.Protocol()
+				f.sniffed(result.Domain(), result.Protocol())
 			}
 			if err == nil && d.shouldOverride(ctx, result, sniffingRequest, destination) {
 				domain := result.Domain()
@@ -307,7 +326,7 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
 					ob.Target = destination
 				}
 			}
-			d.routedDispatch(ctx, outbound, destination)
+			d.routedDispatch(ctx, f, outbound, destination)
 		}()
 	}
 	return inbound, nil
@@ -331,10 +350,20 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 		content = new(session.Content)
 		ctx = session.ContextWithContent(ctx, content)
 	}
-	outbound = WrapLink(ctx, d.policy, d.stats, outbound)
+	f, ctx := d.flows.begin(ctx, destination)
+	defer f.end()
+	var flowUplink stats.Counter
+	if f != nil {
+		flowUplink = f.uploadCounter()
+	}
+	outbound = wrapLink(ctx, d.policy, d.stats, outbound, flowUplink)
+	if f != nil {
+		outbound.Writer = &SizeStatWriter{Counter: f.downloadCounter(), Writer: outbound.Writer}
+		f.interruptWith(outbound.Reader, outbound.Writer)
+	}
 	sniffingRequest := content.SniffingRequest
 	if !sniffingRequest.Enabled {
-		d.routedDispatch(ctx, outbound, destination)
+		d.routedDispatch(ctx, f, outbound, destination)
 	} else {
 		cReader := &cachedReader{
 			reader: outbound.Reader.(buf.TimeoutReader),
@@ -343,6 +372,7 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 		result, err := sniffer(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
 		if err == nil {
 			content.Protocol = result.Protocol()
+			f.sniffed(result.Domain(), result.Protocol())
 		}
 		if err == nil && d.shouldOverride(ctx, result, sniffingRequest, destination) {
 			domain := result.Domain()
@@ -362,7 +392,7 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 				ob.Target = destination
 			}
 		}
-		d.routedDispatch(ctx, outbound, destination)
+		d.routedDispatch(ctx, f, outbound, destination)
 	}
 
 	return nil
@@ -424,11 +454,12 @@ func sniffer(ctx context.Context, cReader *cachedReader, metadataOnly bool, netw
 	return contentResult, contentErr
 }
 
-func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.Link, destination net.Destination) {
+func (d *DefaultDispatcher) routedDispatch(ctx context.Context, f *flow, link *transport.Link, destination net.Destination) {
 	outbounds := session.OutboundsFromContext(ctx)
 	ob := outbounds[len(outbounds)-1]
 
 	var handler outbound.Handler
+	var route routing.Route
 
 	routingLink := routing_session.AsRoutingContext(ctx)
 	inTag := routingLink.GetInboundTag()
@@ -446,7 +477,8 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
 			return
 		}
 	} else if d.router != nil {
-		if route, err := d.router.PickRoute(routingLink); err == nil {
+		if picked, err := d.router.PickRoute(routingLink); err == nil {
+			route = picked
 			outTag := route.GetOutboundTag()
 			if h := d.ohm.GetHandler(outTag); h != nil {
 				isPickRoute = 2
@@ -482,6 +514,7 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
 	}
 
 	ob.Tag = handler.Tag()
+	f.routed(handler.Tag(), route)
 	if accessMessage := log.AccessMessageFromContext(ctx); accessMessage != nil {
 		if tag := handler.Tag(); tag != "" {
 			if inTag == "" {

@@ -56,7 +56,7 @@ func (p *DebugHandler) handleDebugVars(w http.ResponseWriter, r *http.Request) {
 		}
 		vars[kv.Key] = value
 	})
-	vars["stats"] = marshalJSON(p.stats())
+	vars["stats"] = marshalJSON(CounterTree(p.statsManager))
 	vars["observatory"] = marshalJSON(p.observatoryStatus())
 
 	payload, err := json.Marshal(vars)
@@ -75,13 +75,15 @@ func marshalJSON(value any) json.RawMessage {
 	return data
 }
 
-func (p *DebugHandler) stats() map[string]map[string]map[string]int64 {
+// CounterTree arranges the traffic counters by kind, then tag or user, then
+// direction: {"inbound": {"socks": {"uplink": 1, "downlink": 2}}, "user": {...}}.
+func CounterTree(sm feature_stats.Manager) map[string]map[string]map[string]int64 {
 	resp := map[string]map[string]map[string]int64{
 		"inbound":  {},
 		"outbound": {},
 		"user":     {},
 	}
-	p.statsManager.VisitCounters(func(name string, counter feature_stats.Counter) bool {
+	sm.VisitCounters(func(name string, counter feature_stats.Counter) bool {
 		nameSplit := strings.Split(name, ">>>")
 		if len(nameSplit) < 4 {
 			return true
