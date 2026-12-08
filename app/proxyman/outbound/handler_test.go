@@ -175,6 +175,7 @@ func TestTagsCache(t *testing.T) {
 	stop_get = true
 	wg_get.Wait()
 }
+
 func TestMain(m *testing.M) {
 	configs.MustInstall(freedom.ConfigObjects)
 	os.Exit(m.Run())

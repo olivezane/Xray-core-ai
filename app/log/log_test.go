@@ -61,7 +61,8 @@ func TestMaskAddress(t *testing.T) {
 		Mask4: m4,
 		Mask6: m6,
 
-		Message: net.ParseIP("11.45.1.4")}
+		Message: net.ParseIP("11.45.1.4"),
+	}
 	if maskedAddr.String() != "11.45.*.*" {
 		t.Fatal("expected '11.45.*.*', but actually ", maskedAddr.String())
 	}
@@ -78,7 +79,8 @@ func TestMaskAddress(t *testing.T) {
 		Mask4: m4,
 		Mask6: m6,
 
-		Message: net.ParseIP("11.45.1.4")}
+		Message: net.ParseIP("11.45.1.4"),
+	}
 	if maskedAddr.String() != "11.45.*.*" {
 		t.Fatal("expected '11.45.*.*', but actually ", maskedAddr.String())
 	}

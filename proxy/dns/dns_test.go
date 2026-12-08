@@ -499,6 +499,7 @@ func TestDNSRules(t *testing.T) {
 		}
 	}
 }
+
 func TestMain(m *testing.M) {
 	configs.MustInstall(dnsapp.ConfigObjects, dns_proxy.ConfigObjects, dokodemo.ConfigObjects)
 	os.Exit(m.Run())

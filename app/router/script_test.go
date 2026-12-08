@@ -420,6 +420,7 @@ end`)
 		t.Fatal("DNS query did not pass through the dispatcher")
 	}
 }
+
 func TestMain(m *testing.M) {
 	configs.MustInstall(ConfigObjects, freedom.ConfigObjects, appdns.ConfigObjects)
 	os.Exit(m.Run())

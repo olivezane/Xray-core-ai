@@ -1036,6 +1036,7 @@ func TestMultiMatchPrioritizedDomain(t *testing.T) {
 		t.Error("DNS query doesn't finish in 2 seconds.")
 	}
 }
+
 func TestMain(m *testing.M) {
 	configs.MustInstall(ConfigObjects, freedom.ConfigObjects)
 	os.Exit(m.Run())

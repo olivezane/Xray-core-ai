@@ -128,6 +128,7 @@ func TestProtobufConfigValidation(t *testing.T) {
 		})
 	}
 }
+
 func TestMain(m *testing.M) {
 	configs.MustInstall(ConfigObjects)
 	os.Exit(m.Run())
