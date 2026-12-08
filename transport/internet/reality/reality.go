@@ -10,7 +10,6 @@ import (
 	"crypto/mldsa"
 	"crypto/sha256"
 	"crypto/sha512"
-	gotls "crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
 	"fmt"
@@ -32,7 +31,6 @@ import (
 	"github.com/xtls/xray-core/common/utils"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/transport/internet/tls"
-	"golang.org/x/net/http2"
 )
 
 type Conn struct {
@@ -208,8 +206,10 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
 		errors.LogError(ctx, "REALITY: received real certificate (potential MITM or redirection)")
 		go func() {
 			client := &http.Client{
-				Transport: &http2.Transport{
-					DialTLSContext: func(ctx context.Context, network, addr string, cfg *gotls.Config) (net.Conn, error) {
+				Transport: &http.Transport{
+					// uConn already finished its handshake with the real site; speak h2 on it.
+					Protocols: utils.H2PriorKnowledge(),
+					DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 						if config.Show {
 							fmt.Printf("REALITY localAddr: %v\tDialTLSContext\n", localAddr)
 						}

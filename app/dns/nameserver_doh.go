@@ -53,6 +53,10 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
 	s.httpClient = &http.Client{
 		// RFC8484 §4.1: only the configured URI may be used, so a redirect is an error.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		// The A and AAAA queries go out together. http2.Transport waits for one dial
+		// per server and shares that conn. A plain http.Transport dials for each and
+		// closes the extra conns, which adds TLS handshakes on the wire.
+		//nolint:staticcheck // SA1019: http.Transport does not share concurrent dials
 		Transport: &http2.Transport{
 			IdleConnTimeout: net.ConnIdleTimeout,
 			ReadIdleTimeout: net.ChromeH2KeepAlivePeriod,

@@ -291,6 +291,29 @@ func TestDialWarpHTTP3(t *testing.T) {
 	}
 }
 
+// h2PriorKnowledgeListener does the TLS handshake itself and hides the
+// *tls.Conn type from http.Server. The server then speaks HTTP/2 whatever
+// ALPN negotiated, as http2.Server.ServeConn did.
+type h2PriorKnowledgeListener struct {
+	gonet.Listener
+	config *gotls.Config
+}
+
+func (l h2PriorKnowledgeListener) Accept() (gonet.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		tc := gotls.Server(c, l.config)
+		if err := tc.Handshake(); err != nil {
+			c.Close()
+			continue
+		}
+		return struct{ gonet.Conn }{tc}, nil
+	}
+}
+
 func TestDialWarpHTTP2(t *testing.T) {
 	for _, alpn := range []string{http2.NextProtoTLS, ""} {
 		t.Run(map[string]string{http2.NextProtoTLS: "h2 ALPN", "": "no ALPN"}[alpn], func(t *testing.T) {
@@ -330,22 +353,10 @@ func TestDialWarpHTTP2(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer ln.Close()
-			go func() {
-				for {
-					c, err := ln.Accept()
-					if err != nil {
-						return
-					}
-					go func() {
-						defer c.Close()
-						tc := gotls.Server(c, serverTLS)
-						if err := tc.Handshake(); err != nil {
-							return
-						}
-						(&http2.Server{}).ServeConn(tc, &http2.ServeConnOpts{Handler: handler})
-					}()
-				}
-			}()
+			srv := &http.Server{Handler: handler, Protocols: new(http.Protocols)}
+			srv.Protocols.SetUnencryptedHTTP2(true)
+			defer srv.Close()
+			go srv.Serve(h2PriorKnowledgeListener{ln, serverTLS})
 
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()

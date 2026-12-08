@@ -255,6 +255,11 @@ func createHTTPClient(dest net.Destination, streamSettings *internet.MemoryStrea
 		if keepAlivePeriod < 0 {
 			keepAlivePeriod = 0
 		}
+		// Upload and download requests start together. http2.Transport waits for
+		// one dial and shares that conn; a plain http.Transport dials for each and
+		// closes the extras, adding TLS/REALITY handshakes on the wire. It would
+		// also fall back to HTTP/1.1 on a crypto/tls conn that did not negotiate h2.
+		//nolint:staticcheck // SA1019: http.Transport does not share concurrent dials
 		transport = &http2.Transport{
 			DialTLSContext: func(ctxInner context.Context, network string, addr string, cfg *gotls.Config) (net.Conn, error) {
 				return dialContext(ctxInner)

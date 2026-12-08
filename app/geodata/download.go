@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
-	"crypto/tls"
 	go_errors "errors"
 	"io"
 	"net/http"
@@ -21,7 +20,6 @@ import (
 	"github.com/xtls/xray-core/common/utils"
 	"github.com/xtls/xray-core/features/routing"
 	"github.com/xtls/xray-core/transport/internet/tagged"
-	"golang.org/x/net/http2"
 )
 
 const (
@@ -96,8 +94,9 @@ func newClient(baseCtx context.Context, dispatcher routing.Dispatcher, outbound 
 		}, nil
 	}
 	return &http.Client{
-		Transport: &http2.Transport{
-			DialTLSContext: func(ctx context.Context, network string, address string, cfg *tls.Config) (net.Conn, error) {
+		Transport: &http.Transport{
+			Protocols: utils.H2PriorKnowledge(),
+			DialTLSContext: func(ctx context.Context, network string, address string) (net.Conn, error) {
 				conn, err := dial(ctx, network, address)
 				if err != nil {
 					return nil, err

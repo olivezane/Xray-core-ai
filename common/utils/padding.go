@@ -13,8 +13,8 @@ var (
 	base62Chars            = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 )
 
-// errHeaderListTooLarge is the text of httpcommon.ErrRequestHeaderListSize
-// (golang.org/x/net/internal/httpcommon/request.go), which x/net/http2 does not export.
+// errHeaderListTooLarge is the text of httpcommon.ErrRequestHeaderListSize, which
+// neither net/http (net/http/internal/httpcommon) nor x/net/http2 exports.
 const errHeaderListTooLarge = "request header list larger than peer's advertised limit"
 
 // h2PadMaxLen bounds the padding so the whole header list stays under the 2048-byte

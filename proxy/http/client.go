@@ -29,7 +29,6 @@ import (
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/stat"
 	"github.com/xtls/xray-core/transport/internet/tls"
-	"golang.org/x/net/http2"
 )
 
 type Client struct {
@@ -40,7 +39,7 @@ type Client struct {
 
 type h2Conn struct {
 	rawConn net.Conn
-	h2Conn  *http2.ClientConn
+	h2Conn  *http.ClientConn
 }
 
 var (
@@ -261,7 +260,7 @@ func setUpHTTPTunnel(ctx context.Context, dest net.Destination, target string, u
 		return rawConn, nil
 	}
 
-	connectHTTP2 := func(rawConn net.Conn, h2clientConn *http2.ClientConn) (net.Conn, error) {
+	connectHTTP2 := func(rawConn net.Conn, h2clientConn *http.ClientConn) (net.Conn, error) {
 		pr, pw := io.Pipe()
 		req.Body = pr
 
@@ -299,7 +298,7 @@ func setUpHTTPTunnel(ctx context.Context, dest net.Destination, target string, u
 
 	if cachedConnFound {
 		rc, cc := cachedConn.rawConn, cachedConn.h2Conn
-		if cc.CanTakeNewRequest() {
+		if cc.Available() > 0 {
 			proxyConn, err := connectHTTP2(rc, cc)
 			if err != nil {
 				return nil, err
@@ -335,8 +334,15 @@ func setUpHTTPTunnel(ctx context.Context, dest net.Destination, target string, u
 	case "", "http/1.1":
 		return connectHTTP1(rawConn)
 	case "h2":
-		t := http2.Transport{}
-		h2clientConn, err := t.NewClientConn(rawConn)
+		// The "dial" hands back rawConn, which already negotiated h2,
+		// so NewClientConn only wraps it in an HTTP/2 client connection.
+		t := &http.Transport{
+			Protocols: utils.H2PriorKnowledge(),
+			DialTLSContext: func(context.Context, string, string) (net.Conn, error) {
+				return rawConn, nil
+			},
+		}
+		h2clientConn, err := t.NewClientConn(context.Background(), "https", dest.NetAddr())
 		if err != nil {
 			rawConn.Close()
 			return nil, err
