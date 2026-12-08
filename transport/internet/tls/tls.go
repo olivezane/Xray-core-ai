@@ -184,7 +184,7 @@ func GeneraticUClient(c net.Conn, config *tls.Config) *utls.UConn {
 
 func copyConfig(c *tls.Config) *utls.Config {
 	config := &utls.Config{
-		Rand:                           c.Rand,
+		Rand:                           c.Rand, //nolint:staticcheck // SA1019: Rand carries RandCarrier (verification state), not randomness
 		RootCAs:                        c.RootCAs,
 		ServerName:                     c.ServerName,
 		InsecureSkipVerify:             c.InsecureSkipVerify,

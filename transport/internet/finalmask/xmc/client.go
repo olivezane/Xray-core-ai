@@ -324,7 +324,7 @@ func (c *clientConn) handleEncryptionRequest(pkt *mcPacket, profile loginProfile
 		return profile, false, fmt.Errorf("generate shared secret: %w", err)
 	}
 
-	encryptedSharedSecret, err := rsa.EncryptPKCS1v15(rand.Reader, rsaPublicKey, sharedSecret)
+	encryptedSharedSecret, err := rsa.EncryptPKCS1v15(rand.Reader, rsaPublicKey, sharedSecret) //nolint:staticcheck // SA1019: the Minecraft login protocol mandates PKCS #1 v1.5
 	if err != nil {
 		return profile, false, fmt.Errorf("encrypt shared secret: %w", err)
 	}
@@ -333,7 +333,7 @@ func (c *clientConn) handleEncryptionRequest(pkt *mcPacket, profile loginProfile
 		verifyToken = append(verifyToken, []byte(c.password)...) // append pre-shared password
 	}
 
-	encryptedVerifyToken, err := rsa.EncryptPKCS1v15(rand.Reader, rsaPublicKey, verifyToken)
+	encryptedVerifyToken, err := rsa.EncryptPKCS1v15(rand.Reader, rsaPublicKey, verifyToken) //nolint:staticcheck // SA1019: the Minecraft login protocol mandates PKCS #1 v1.5
 	if err != nil {
 		return profile, false, fmt.Errorf("encrypt verify token: %w", err)
 	}

@@ -45,7 +45,7 @@ func (c *serverConn) decryptSharedSecret(encryptedSharedSecret []byte) ([]byte, 
 	// modulus: it was longer than the modulus, or equal to or above N. Both are
 	// properties of the peer's own bytes, not a padding verdict, and the random
 	// secret stands either way, so the error is dropped on purpose.
-	_ = rsa.DecryptPKCS1v15SessionKey(nil, c.rsaPrivateKey, encryptedSharedSecret, secret)
+	_ = rsa.DecryptPKCS1v15SessionKey(nil, c.rsaPrivateKey, encryptedSharedSecret, secret) //nolint:staticcheck // SA1019: the Minecraft login protocol mandates PKCS #1 v1.5
 
 	// A secret the AES layer cannot use cannot happen here - the buffer is
 	// sixteen bytes either way - but the caller must not be able to reach a
@@ -70,7 +70,7 @@ func (c *serverConn) decryptSharedSecret(encryptedSharedSecret []byte) ([]byte, 
 // rsa.DecryptPKCS1v15 is the right call: its error is the public padding
 // verdict vanilla already draws, and its length is not secret.
 func decryptVerifyToken(key *rsa.PrivateKey, encryptedVerifyToken []byte) ([]byte, bool) {
-	plaintext, err := rsa.DecryptPKCS1v15(nil, key, encryptedVerifyToken)
+	plaintext, err := rsa.DecryptPKCS1v15(nil, key, encryptedVerifyToken) //nolint:staticcheck // SA1019: the Minecraft login protocol mandates PKCS #1 v1.5
 	if err != nil {
 		return nil, false
 	}

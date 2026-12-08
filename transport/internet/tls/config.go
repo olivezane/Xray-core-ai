@@ -392,7 +392,7 @@ func (c *Config) GetTLSConfig(opts ...Option) *tls.Config {
 		PinnedPeerCertSha256: c.PinnedPeerCertSha256,
 	}
 	config := &tls.Config{
-		Rand:                   randCarrier,
+		Rand:                   randCarrier, //nolint:staticcheck // SA1019: Rand carries RandCarrier (verification state), not randomness
 		ClientSessionCache:     globalSessionCache,
 		RootCAs:                root,
 		NextProtos:             slices.Clone(c.NextProtocol),
