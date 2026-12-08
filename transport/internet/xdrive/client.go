@@ -83,7 +83,7 @@ func (t *serviceTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // stalled returns errStalled for an error that the stall gave, which http2 reports
 // as a plain cancel
 func stalled(ctx context.Context, err error) error {
-	if context.Cause(ctx) == errStalled {
+	if errors.Is(context.Cause(ctx), errStalled) {
 		return errStalled
 	}
 	return err
@@ -104,7 +104,7 @@ func (b *progressBody) Read(p []byte) (int, error) {
 	if n > 0 {
 		b.alive()
 	}
-	if err != nil && err != io.EOF && b.ctx != nil {
+	if err != nil && !errors.Is(err, io.EOF) && b.ctx != nil {
 		err = stalled(b.ctx, err)
 	}
 	return n, err

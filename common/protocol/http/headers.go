@@ -69,7 +69,8 @@ func ParseHost(rawHost string, defaultPort net.Port) (net.Destination, error) {
 	port := defaultPort
 	host, rawPort, err := net.SplitHostPort(rawHost)
 	if err != nil {
-		if addrError, ok := err.(*net.AddrError); ok && strings.Contains(addrError.Err, "missing port") {
+		var addrError *net.AddrError
+		if errors.As(err, &addrError) && strings.Contains(addrError.Err, "missing port") {
 			host = rawHost
 		} else {
 			return net.Destination{}, err

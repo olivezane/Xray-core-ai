@@ -213,7 +213,7 @@ func (r *AuthenticationReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 
 	for i := 1; i < readSize; i++ {
 		err := r.readInternal(true, &mb)
-		if err == errSoft || err == io.EOF {
+		if errors.Is(err, errSoft) || errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

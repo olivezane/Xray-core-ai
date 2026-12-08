@@ -211,7 +211,7 @@ func (h *Handler) Process(ctx context.Context, link *transport.Link, d internet.
 		defer timer.SetTimeout(0)
 		for {
 			b, err := reader.ReadMessage()
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				return nil
 			}
 			if err != nil {
@@ -268,7 +268,7 @@ func (h *Handler) Process(ctx context.Context, link *transport.Link, d internet.
 		defer timer.SetTimeout(0)
 		for {
 			b, err := connReader.ReadMessage()
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				return nil
 			}
 

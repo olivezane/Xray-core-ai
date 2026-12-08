@@ -71,7 +71,7 @@ func loadSite(file, code, attrs string, fn func(Domain_Type, []byte)) error {
 		return errors.New("failed to load code ", code, " from ", file).Base(err)
 	}
 	loadErr := func(err error) error {
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			err = io.ErrUnexpectedEOF
 		}
 		return errors.New("failed to load code ", code, " from ", file).Base(err)
@@ -166,7 +166,7 @@ func seek(br *bufio.Reader, code []byte, size int64) (int, error) {
 		// length byte anyway, so a short peek only skips it, as base find (io.ReadFull) does.
 		prefix, err := br.Peek(min(bodyL, need, br.Size()))
 		if err != nil {
-			if err == io.EOF && len(prefix) > 0 {
+			if errors.Is(err, io.EOF) && len(prefix) > 0 {
 				err = io.ErrUnexpectedEOF // as io.ReadFull
 			}
 			return 0, err
@@ -251,7 +251,7 @@ func (d *siteDecoder) decode(b []byte, more bool) (int, error) {
 	used := 0
 	for used < len(b) {
 		f, n, err := consumeField(b[used:])
-		if err == io.ErrUnexpectedEOF && more {
+		if errors.Is(err, io.ErrUnexpectedEOF) && more {
 			break
 		}
 		if err != nil {

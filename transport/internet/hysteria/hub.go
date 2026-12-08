@@ -191,7 +191,7 @@ func (l *Listener) keepAccepting() {
 	for {
 		conn, err := l.listener.Accept(context.Background())
 		if err != nil {
-			if err != quic.ErrServerClosed {
+			if !errors.Is(err, quic.ErrServerClosed) {
 				errors.LogErrorInner(context.Background(), err, "failed to serve hysteria")
 			}
 			break

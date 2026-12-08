@@ -150,7 +150,7 @@ func (p *pipe) WriteMultiBuffer(mb buf.MultiBuffer) error {
 			return nil
 		}
 
-		if err == errBufferFull {
+		if errors.Is(err, errBufferFull) {
 			if p.option.discardOverflow {
 				buf.ReleaseMulti(mb)
 				return nil

@@ -170,7 +170,7 @@ func (c *carrier) WaitClosed() <-chan struct{} { return c.ctx.Done() }
 // Err reports the first close cause, excluding normal cancellation.
 func (c *carrier) Err() error {
 	err := context.Cause(c.ctx)
-	if err == context.Canceled {
+	if errors.Is(err, context.Canceled) {
 		return nil
 	}
 	return err
@@ -241,7 +241,7 @@ func (c *carrier) run(ctx context.Context, accept func(context.Context, *FrameMe
 	for !c.Closed() {
 		var meta FrameMetadata
 		err = meta.Unmarshal(reader, session.IsReverseMuxFromContext(ctx))
-		if errors.Cause(err) == io.EOF {
+		if errors.Is(err, io.EOF) {
 			err = nil // clean EOF before the next metadata prefix
 			return
 		}

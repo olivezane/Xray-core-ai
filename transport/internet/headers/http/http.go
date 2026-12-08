@@ -89,7 +89,7 @@ func (h *HeaderReader) Read(reader io.Reader) (*buf.Buffer, error) {
 			buffer.Clear()
 			copy(buffer.Extend(lenEnding), leftover)
 
-			if _, err := readRequest(bufio.NewReader(bytes.NewReader(headerBuf.Bytes()))); err != io.ErrUnexpectedEOF {
+			if _, err := readRequest(bufio.NewReader(bytes.NewReader(headerBuf.Bytes()))); !errors.Is(err, io.ErrUnexpectedEOF) {
 				return nil, err
 			}
 		}
@@ -222,10 +222,10 @@ func (c *Conn) Close() error {
 		// is probably not valid. Sending back a server error header in this case.
 
 		// Write response based on error reason
-		switch c.errReason {
-		case ErrHeaderMisMatch:
+		switch {
+		case errors.Is(c.errReason, ErrHeaderMisMatch):
 			_ = c.errorMismatchWriter.Write(c.Conn)
-		case ErrHeaderToLong:
+		case errors.Is(c.errReason, ErrHeaderToLong):
 			_ = c.errorTooLongWriter.Write(c.Conn)
 		default:
 			_ = c.errorWriter.Write(c.Conn)

@@ -398,10 +398,10 @@ func sniffer(ctx context.Context, cReader *cachedReader, metadataOnly bool, netw
 
 				if !payload.IsEmpty() {
 					result, err := sniffer.Sniff(ctx, payload.Bytes(), network)
-					switch err {
-					case common.ErrNoClue: // No Clue: protocol not matches, and sniffer cannot determine whether there will be a match or not
+					switch {
+					case errors.Is(err, common.ErrNoClue): // No Clue: protocol not matches, and sniffer cannot determine whether there will be a match or not
 						totalAttempt++
-					case protocol.ErrProtoNeedMoreData: // Protocol Need More Data: protocol matches, but need more data to complete sniffing
+					case errors.Is(err, protocol.ErrProtoNeedMoreData): // Protocol Need More Data: protocol matches, but need more data to complete sniffing
 						// in this case, do not add totalAttempt(allow to read until timeout)
 					default:
 						return result, err
@@ -463,7 +463,7 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
 				return // DO NOT CHANGE: the traffic shouldn't be processed by default outbound if the specified outbound tag doesn't exist (yet), e.g., VLESS Reverse Proxy
 			}
 		} else {
-			if err != common.ErrNoClue {
+			if !errors.Is(err, common.ErrNoClue) {
 				errors.LogErrorInner(ctx, err, "failed to pick route for ", destination)
 			}
 			errors.LogInfo(ctx, "default route for ", destination)

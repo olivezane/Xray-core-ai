@@ -202,7 +202,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 	svrSession := encoding.NewServerSession(h.clients, h.sessionHistory)
 	request, err := svrSession.DecodeRequestHeader(reader, isDrain)
 	if err != nil {
-		if errors.Cause(err) != io.EOF {
+		if !errors.Is(err, io.EOF) {
 			log.Record(&log.AccessMessage{
 				From:   connection.RemoteAddr(),
 				To:     "",

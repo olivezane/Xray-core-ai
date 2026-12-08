@@ -173,8 +173,8 @@ func (e authError) Error() string {
 }
 
 func isAuthError(err error) bool {
-	_, ok := err.(authError)
-	return ok
+	var e authError
+	return errors.As(err, &e)
 }
 
 func (s *driveStorage) accessToken(ctx context.Context) (string, error) {
@@ -721,7 +721,7 @@ func (s *driveStorage) Get(ctx context.Context, name string) ([]byte, error) {
 	}
 
 	payload, err := s.readBody(ctx, id)
-	if err == errNotFound {
+	if errors.Is(err, errNotFound) {
 		s.forgetID(flat)
 	}
 	if err != nil || len(payload) > 0 {
@@ -764,7 +764,7 @@ func (s *driveStorage) Delete(ctx context.Context, name string) error {
 		if err := s.deleteID(ctx, flat, id); err != nil {
 			return err
 		}
-	} else if err != errNotFound {
+	} else if !errors.Is(err, errNotFound) {
 		return err
 	}
 

@@ -318,7 +318,8 @@ func (s *s3Storage) attempt(ctx context.Context, method, key string, query url.V
 	s.sign(req, hash, time.Now())
 	resp, err := s.client.Do(req)
 	if err != nil {
-		if urlErr, ok := err.(*url.Error); ok {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
 		return 0, nil, 0, errors.New("S3 request failed").Base(err)

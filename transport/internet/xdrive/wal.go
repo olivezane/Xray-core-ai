@@ -337,7 +337,7 @@ func (r *walReader) poll() (advanced, eof bool, err error) {
 
 		chunks, err := r.fetch(batch)
 		if err != nil {
-			if err == errNotFound {
+			if errors.Is(err, errNotFound) {
 				return advanced, false, nil
 			}
 			return advanced, false, err

@@ -74,11 +74,11 @@ func ReadTCPSession(validator *Validator, reader io.Reader) (*protocol.RequestHe
 	bs := buffer.Bytes()
 	user, aead, _, ivLen, err := validator.Get(bs, protocol.RequestCommandTCP)
 
-	switch err {
-	case ErrNotFound:
+	switch {
+	case errors.Is(err, ErrNotFound):
 		drainer.AcknowledgeReceive(int(buffer.Len()))
 		return nil, nil, drain.WithError(drainer, reader, errors.New("failed to match an user").Base(err))
-	case ErrIVNotUnique:
+	case errors.Is(err, ErrIVNotUnique):
 		drainer.AcknowledgeReceive(int(buffer.Len()))
 		return nil, nil, drain.WithError(drainer, reader, errors.New("failed iv check").Base(err))
 	default:

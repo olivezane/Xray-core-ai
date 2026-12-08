@@ -114,7 +114,7 @@ func (g *MphMatcherGroup) Build() error {
 			hashes[i] = mphMix(mphHash(mul, g.recKey(rec)))
 		}
 		g.mul = mul
-		if err := g.place(recs, hashes); err != errMphCollision {
+		if err := g.place(recs, hashes); !errors.Is(err, errMphCollision) {
 			return err
 		}
 	}

@@ -156,7 +156,7 @@ Start:
 	keepAlive := (strings.TrimSpace(strings.ToLower(request.Header.Get("Proxy-Connection"))) == "keep-alive")
 
 	err = s.handlePlainHTTP(ctx, request, conn, dest, dispatcher)
-	if err == errWaitAnother {
+	if errors.Is(err, errWaitAnother) {
 		if keepAlive {
 			goto Start
 		}

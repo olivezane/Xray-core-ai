@@ -71,7 +71,7 @@ func runPlugin(pluginName, pwd string, req *pluginpb.CodeGeneratorRequest) (*plu
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%v: %s", err, stderr.String())
+		return nil, fmt.Errorf("%w: %s", err, stderr.String())
 	}
 
 	var resp pluginpb.CodeGeneratorResponse

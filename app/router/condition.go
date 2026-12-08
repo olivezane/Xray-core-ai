@@ -364,7 +364,7 @@ func (m *ProcessNameMatcher) Apply(ctx routing.Context) bool {
 
 	pid, name, absPath, err := net.FindProcess(network, srcIP, uint16(srcPort), dstIP, uint16(dstPort))
 	if err != nil {
-		if err != net.ErrNotLocal {
+		if !errors.Is(err, net.ErrNotLocal) {
 			errors.LogError(context.Background(), "Unables to find local process name: ", err)
 		}
 		return false

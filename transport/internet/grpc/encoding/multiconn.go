@@ -47,7 +47,7 @@ func NewMultiHunkConn(hc MultiHunkConn, cancel context.CancelFunc, trustedXForwa
 func (h *MultiHunkReaderWriter) forceFetch() error {
 	hunk, err := h.hc.Recv()
 	if err != nil {
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return err
 		}
 

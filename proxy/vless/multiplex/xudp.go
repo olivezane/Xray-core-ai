@@ -228,7 +228,7 @@ func (c *carrier) responseTurn(id uint16, s *Session) (buf.MultiBuffer, bool) {
 	x := s.flow
 	ready := s.packetReady()
 	if ready && len(x.response) == 0 {
-		s.closeLocked(x, x.responseErr == io.ErrClosedPipe, true)
+		s.closeLocked(x, errors.Is(x.responseErr, io.ErrClosedPipe), true)
 	}
 	if s.phase == outputDone {
 		delete(c.ready, s.ID)
@@ -328,7 +328,7 @@ func (w *ServerWorker) bindXUDP(ctx context.Context, meta *FrameMetadata, reader
 				s.phase = outputOpen
 				w.active++
 			} else {
-				s.closeLocked(x, x.responseErr == io.ErrClosedPipe, true)
+				s.closeLocked(x, errors.Is(x.responseErr, io.ErrClosedPipe), true)
 			}
 			w.scheduleLocked(s)
 		}

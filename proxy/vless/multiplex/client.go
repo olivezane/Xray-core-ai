@@ -243,7 +243,7 @@ func (c *ClientWorker) TotalConnections() uint32 {
 
 func writeFirstPayload(s *Session) error {
 	err := buf.CopyOnceTimeout(s.input, s, time.Millisecond*100)
-	if err == buf.ErrNotTimeoutReader || err == buf.ErrReadTimeout {
+	if errors.Is(err, buf.ErrNotTimeoutReader) || errors.Is(err, buf.ErrReadTimeout) {
 		return s.WriteMultiBuffer(nil)
 	}
 	return err

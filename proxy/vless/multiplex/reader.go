@@ -11,7 +11,7 @@ import (
 
 // frameReadError distinguishes truncation inside a frame from EOF between frames.
 func frameReadError(err error) error {
-	if errors.Cause(err) == io.EOF {
+	if errors.Is(err, io.EOF) {
 		return io.ErrUnexpectedEOF
 	}
 	return err

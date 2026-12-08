@@ -31,18 +31,17 @@ func Combine(maybeError ...error) error {
 }
 
 func AllEqual(expected error, actual error) bool {
-	switch errs := actual.(type) {
-	case multiError:
-		if len(errs) == 0 {
+	var errs multiError
+	if !errors.As(actual, &errs) {
+		return errors.Is(actual, expected)
+	}
+	if len(errs) == 0 {
+		return false
+	}
+	for _, err := range errs {
+		if !errors.Is(err, expected) {
 			return false
 		}
-		for _, err := range errs {
-			if !errors.Is(err, expected) {
-				return false
-			}
-		}
-		return true
-	default:
-		return errors.Is(errs, expected)
 	}
+	return true
 }

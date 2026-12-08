@@ -205,7 +205,7 @@ func (h *Handler) process(ctx context.Context, link *transport.Link, dialer inte
 		if singleXUDP {
 			stream = xudp.NewPacketWriter(bodyWriter, target, xudp.GetGlobalID(ctx))
 		}
-		if err := buf.CopyOnceTimeout(link.Reader, stream, time.Millisecond*100); err != nil && err != buf.ErrNotTimeoutReader && err != buf.ErrReadTimeout {
+		if err := buf.CopyOnceTimeout(link.Reader, stream, time.Millisecond*100); err != nil && !errors.Is(err, buf.ErrNotTimeoutReader) && !errors.Is(err, buf.ErrReadTimeout) {
 			return errors.New("failed to write first payload").Base(err)
 		}
 

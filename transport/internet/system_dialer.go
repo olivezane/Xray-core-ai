@@ -80,7 +80,8 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 							errors.LogInfoInner(ctx, sockErr, "failed to apply socket options")
 						}
 					})
-					if _, ok := sockErr.(*BindError); ok {
+					var bindError *BindError
+					if errors.As(sockErr, &bindError) {
 						return sockErr
 					}
 					return controlErr
@@ -154,7 +155,8 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 						errors.LogInfoInner(ctx, sockErr, "failed to apply socket options")
 					}
 				})
-				if _, ok := sockErr.(*BindError); ok {
+				var bindError *BindError
+				if errors.As(sockErr, &bindError) {
 					return sockErr
 				}
 				return controlErr

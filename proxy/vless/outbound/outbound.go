@@ -409,7 +409,7 @@ func (h *Handler) process(ctx context.Context, link *transport.Link, dialer inte
 				if err := serverWriter.WriteMultiBuffer(multiBuffer); err != nil {
 					return err // ...
 				}
-			} else if err1 != buf.ErrReadTimeout {
+			} else if !errors.Is(err1, buf.ErrReadTimeout) {
 				return err1
 			} else if requestAddons.Flow == vless.XRV {
 				mb := make(buf.MultiBuffer, 1)

@@ -135,6 +135,12 @@ func TestParseHost(t *testing.T) {
 			DefaultPort: 443,
 			Destination: net.TCPDestination(net.ParseAddress("[2401:1bc0:51f0:ec08::1]"), 80),
 		},
+		{
+			// An address error other than "missing port" must not be read as a bare host.
+			RawHost:     "a:b:c",
+			DefaultPort: 443,
+			Error:       true,
+		},
 	}
 
 	for _, testCase := range testCases {

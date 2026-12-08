@@ -156,20 +156,16 @@ func doLog(ctx context.Context, inner error, severity log.Severity, msg ...any) 
 
 // Cause returns the root cause of this error.
 func Cause(err error) error {
-	if err == nil {
-		return nil
-	}
-L:
-	for {
-		switch inner := err.(type) {
-		case hasInnerError:
-			if inner.Unwrap() == nil {
-				break L
-			}
-			err = inner.Unwrap()
-		default:
-			break L
+	for err != nil {
+		u, ok := err.(hasInnerError)
+		if !ok {
+			break
 		}
+		inner := u.Unwrap()
+		if inner == nil {
+			break
+		}
+		err = inner
 	}
 	return err
 }

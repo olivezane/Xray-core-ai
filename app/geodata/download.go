@@ -202,7 +202,7 @@ func (d *downloader) fetch(rawURL string, writer io.Writer) error {
 
 	br := bufio.NewReader(resp.Body)
 	header, err := br.Peek(2)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 	var body io.Reader = br

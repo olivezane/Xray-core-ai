@@ -396,14 +396,14 @@ func (tnet *Net) exchange(ctx context.Context, server netip.Addr, q dnsmessage.Q
 			} else if ctx.Err() != nil {
 				err = ctx.Err()
 			}
-			if err == context.Canceled {
+			if errors.Is(err, context.Canceled) {
 				err = errCanceled
-			} else if err == context.DeadlineExceeded {
+			} else if errors.Is(err, context.DeadlineExceeded) {
 				err = errTimeout
 			}
 			return dnsmessage.Parser{}, dnsmessage.Header{}, err
 		}
-		if err := p.SkipQuestion(); err != dnsmessage.ErrSectionDone {
+		if err := p.SkipQuestion(); !errors.Is(err, dnsmessage.ErrSectionDone) {
 			return dnsmessage.Parser{}, dnsmessage.Header{}, errInvalidDNSResponse
 		}
 		if h.Truncated {
@@ -419,10 +419,10 @@ func checkHeader(p *dnsmessage.Parser, h dnsmessage.Header) error {
 		return errNoSuchHost
 	}
 	_, err := p.AnswerHeader()
-	if err != nil && err != dnsmessage.ErrSectionDone {
+	if err != nil && !errors.Is(err, dnsmessage.ErrSectionDone) {
 		return errCannotUnmarshalDNSMessage
 	}
-	if h.RCode == dnsmessage.RCodeSuccess && !h.Authoritative && !h.RecursionAvailable && err == dnsmessage.ErrSectionDone {
+	if h.RCode == dnsmessage.RCodeSuccess && !h.Authoritative && !h.RecursionAvailable && errors.Is(err, dnsmessage.ErrSectionDone) {
 		return errLameReferral
 	}
 	if h.RCode != dnsmessage.RCodeSuccess && h.RCode != dnsmessage.RCodeNameError {
@@ -437,7 +437,7 @@ func checkHeader(p *dnsmessage.Parser, h dnsmessage.Header) error {
 func skipToAnswer(p *dnsmessage.Parser, qtype dnsmessage.Type) error {
 	for {
 		h, err := p.AnswerHeader()
-		if err == dnsmessage.ErrSectionDone {
+		if errors.Is(err, dnsmessage.ErrSectionDone) {
 			return errNoSuchHost
 		}
 		if err != nil {
@@ -474,10 +474,10 @@ func (tnet *Net) tryOneName(ctx context.Context, name string, qtype dnsmessage.T
 					Name:   name,
 					Server: server.String(),
 				}
-				if nerr, ok := err.(net.Error); ok && nerr.Timeout() {
+				if nerr, ok := errors.AsType[net.Error](err); ok && nerr.Timeout() {
 					dnsErr.IsTimeout = true
 				}
-				if _, ok := err.(*net.OpError); ok {
+				if _, ok := errors.AsType[*net.OpError](err); ok {
 					dnsErr.IsTemporary = true
 				}
 				lastErr = dnsErr
@@ -490,10 +490,10 @@ func (tnet *Net) tryOneName(ctx context.Context, name string, qtype dnsmessage.T
 					Name:   name,
 					Server: server.String(),
 				}
-				if err == errServerTemporarilyMisbehaving {
+				if errors.Is(err, errServerTemporarilyMisbehaving) {
 					dnsErr.IsTemporary = true
 				}
-				if err == errNoSuchHost {
+				if errors.Is(err, errNoSuchHost) {
 					dnsErr.IsNotFound = true
 					return p, server.String(), dnsErr
 				}
@@ -505,13 +505,14 @@ func (tnet *Net) tryOneName(ctx context.Context, name string, qtype dnsmessage.T
 			if err == nil {
 				return p, server.String(), nil
 			}
-			lastErr = &net.DNSError{
+			dnsErr := &net.DNSError{
 				Err:    err.Error(),
 				Name:   name,
 				Server: server.String(),
 			}
-			if err == errNoSuchHost {
-				lastErr.(*net.DNSError).IsNotFound = true
+			lastErr = dnsErr
+			if errors.Is(err, errNoSuchHost) {
+				dnsErr.IsNotFound = true
 				return p, server.String(), lastErr
 			}
 		}
@@ -579,7 +580,7 @@ func (tnet *Net) LookupContextHost(ctx context.Context, host string) ([]string, 
 	loop:
 		for {
 			h, err := result.p.AnswerHeader()
-			if err != nil && err != dnsmessage.ErrSectionDone {
+			if err != nil && !errors.Is(err, dnsmessage.ErrSectionDone) {
 				lastErr = &net.DNSError{
 					Err:    errCannotMarshalDNSMessage.Error(),
 					Name:   host,

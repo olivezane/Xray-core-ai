@@ -730,7 +730,7 @@ func (r *slotReader) fetch(ctx context.Context, seq int64, offset int, f *slotFe
 			description, err = r.store.readDescription(ctx, id)
 		}
 		frame, ok := decodeSlot(description)
-		if err == errNotFound || (err == nil && description == "") {
+		if errors.Is(err, errNotFound) || (err == nil && description == "") {
 			// An absent or empty slot is idle, not a failure.
 			visibleSince = time.Time{}
 		}
@@ -785,7 +785,7 @@ func (r *slotReader) fetch(ctx context.Context, seq int64, offset int, f *slotFe
 				f.err = errors.New("slot ", id, " of segment ", seq, " holds an invalid frame")
 				return
 			}
-		case err == errNotFound:
+		case errors.Is(err, errNotFound):
 			if goneSince.IsZero() {
 				goneSince = time.Now()
 			} else if time.Since(goneSince) > slotGoneTimeout && r.isHead(seq) {

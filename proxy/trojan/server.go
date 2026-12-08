@@ -269,7 +269,7 @@ func (s *Server) handleUDPPayload(ctx context.Context, sessionPolicy policy.Sess
 			default:
 				mb, err := clientReader.ReadMultiBuffer()
 				if err != nil {
-					if errors.Cause(err) != io.EOF {
+					if !errors.Is(err, io.EOF) {
 						return errors.New("unexpected EOF").Base(err)
 					}
 					return nil
