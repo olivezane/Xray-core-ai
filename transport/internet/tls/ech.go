@@ -18,7 +18,6 @@ import (
 	utls "github.com/refraction-networking/utls"
 	"github.com/xtls/xray-core/common/crypto"
 	"github.com/xtls/xray-core/common/session"
-	"golang.org/x/net/http2"
 
 	"github.com/miekg/dns"
 	"github.com/xtls/xray-core/common/errors"
@@ -195,14 +194,12 @@ func dnsQuery(server string, domain string, sockopt *internet.SocketConfig) ([]b
 		if client, _ = clientForECHDOH.Load(serverKey); client == nil {
 			// All traffic sent by core should via xray's internet.DialSystem
 			// This involves the behavior of some Android VPN GUI clients
-			// The client is shared by lookups for every domain. http2.Transport waits
-			// for one dial per server and shares that conn. A plain http.Transport dials
-			// for each request and closes the extra conns, adding TLS handshakes.
-			//nolint:staticcheck // SA1019: http.Transport does not share concurrent dials
-			tr := &http2.Transport{
+			// Lookups for every domain share this client; H2Transport has
+			// concurrent ones share one dial.
+			tr := &utils.H2Transport{
 				IdleConnTimeout: net.ConnIdleTimeout,
-				ReadIdleTimeout: net.ChromeH2KeepAlivePeriod,
-				DialTLSContext: func(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
+				SendPingTimeout: net.ChromeH2KeepAlivePeriod,
+				DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 					host, _, err := net.SplitHostPort(addr)
 					if err != nil {
 						return nil, err

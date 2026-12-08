@@ -23,6 +23,7 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/net/cnc"
 	"github.com/xtls/xray-core/common/signal/done"
+	"github.com/xtls/xray-core/common/utils"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/browser_dialer"
 	"github.com/xtls/xray-core/transport/internet/hysteria/congestion"
@@ -31,7 +32,6 @@ import (
 	"github.com/xtls/xray-core/transport/internet/stat"
 	"github.com/xtls/xray-core/transport/internet/tls"
 	"github.com/xtls/xray-core/transport/pipe"
-	"golang.org/x/net/http2"
 )
 
 type dialerConf struct {
@@ -255,17 +255,15 @@ func createHTTPClient(dest net.Destination, streamSettings *internet.MemoryStrea
 		if keepAlivePeriod < 0 {
 			keepAlivePeriod = 0
 		}
-		// Upload and download requests start together. http2.Transport waits for
-		// one dial and shares that conn; a plain http.Transport dials for each and
-		// closes the extras, adding TLS/REALITY handshakes on the wire. It would
-		// also fall back to HTTP/1.1 on a crypto/tls conn that did not negotiate h2.
-		//nolint:staticcheck // SA1019: http.Transport does not share concurrent dials
-		transport = &http2.Transport{
-			DialTLSContext: func(ctxInner context.Context, network string, addr string, cfg *gotls.Config) (net.Conn, error) {
+		// Upload and download requests start together; H2Transport has them
+		// share one dial, and speaks h2 even if a crypto/tls conn did not
+		// negotiate it.
+		transport = &utils.H2Transport{
+			DialTLSContext: func(ctxInner context.Context, network string, addr string) (net.Conn, error) {
 				return dialContext(ctxInner)
 			},
 			IdleConnTimeout: net.ConnIdleTimeout,
-			ReadIdleTimeout: keepAlivePeriod,
+			SendPingTimeout: keepAlivePeriod,
 		}
 	} else {
 		httpDialContext := func(ctxInner context.Context, network string, addr string) (net.Conn, error) {
