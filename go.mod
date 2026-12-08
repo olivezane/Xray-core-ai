@@ -38,6 +38,7 @@ require (
 	h12.io/socks v1.0.3
 	layeh.com/gopher-luar v1.0.11
 	lukechampine.com/blake3 v1.5.3
+	maragu.dev/gomponents v1.4.0
 	mvdan.cc/gofumpt v0.12.0
 )
 

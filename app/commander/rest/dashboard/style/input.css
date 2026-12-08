@@ -1,0 +1,119 @@
+/*
+ * The dashboard's stylesheet: Tailwind with daisyUI, built into
+ * ../assets/app.css, which is committed. To rebuild it, put the Tailwind CSS
+ * standalone CLI (v4) and daisyUI's daisyui.mjs and daisyui-theme.mjs (v5)
+ * in this directory, then run here:
+ *
+ *   tailwindcss -i input.css -o ../assets/app.css --minify
+ *
+ * Classes are found in the Go files and app.js, so a class must be written
+ * out whole there, never put together from pieces.
+ *
+ * Third-party code in ../assets: Tailwind CSS 4.3.5 (MIT) and daisyUI 5.8.3
+ * (MIT), compiled into app.css; htmx 2.0.11 (0BSD), as htmx.min.js.
+ */
+@import "tailwindcss" source(none);
+@source "../*.go";
+@source "../assets/app.js";
+@plugin "./daisyui.mjs" {
+  themes: light --default, dark --prefersdark, corporate, business, nord, dim;
+  logs: false;
+}
+
+/* The two series of the traffic chart: blue and orange, a pair readers with
+   any of the common color vision deficiencies tell apart, a step each for
+   light and dark surfaces. */
+:root {
+  --series-up: light-dark(#257de0, #338ced);
+  --series-down: light-dark(#f47230, #e76624);
+}
+
+@layer components {
+  .stroke-up, .stroke-down {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .stroke-up { stroke: var(--series-up); }
+  .stroke-down { stroke: var(--series-down); }
+  .fill-up { fill: var(--series-up); }
+  .fill-down { fill: var(--series-down); }
+  .fill-bg-up { background: var(--series-up); }
+  .fill-bg-down { background: var(--series-down); }
+
+  .swatch {
+    display: inline-block;
+    width: 1rem;
+    height: 0.25rem;
+    border-radius: 999px;
+  }
+  .swatch-up { background: var(--series-up); }
+  .swatch-down { background: var(--series-down); }
+  .swatch-dot {
+    display: inline-block;
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+  }
+
+  .chart-grid line {
+    stroke: var(--color-base-300);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .chart-hits rect { fill: transparent; }
+  .chart-labels text {
+    fill: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .chart-cross {
+    position: absolute;
+    width: 1px;
+    background: color-mix(in oklab, var(--color-base-content) 35%, transparent);
+    pointer-events: none;
+  }
+  .chart-tip {
+    position: absolute;
+    min-width: 11rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+    font-size: 0.75rem;
+    pointer-events: none;
+  }
+  .chart-cross[hidden], .chart-tip[hidden] { display: none; }
+
+  /* The table switch shows the chart's numbers instead of its lines. */
+  .chart-table { display: none; }
+  .card:has(.chart-toggle:checked) .chart { display: none; }
+  .card:has(.chart-toggle:checked) .chart-table { display: block; }
+
+  .log-lines:empty::before {
+    content: attr(data-empty);
+    color: color-mix(in oklab, var(--color-base-content) 50%, transparent);
+  }
+}
+
+/* Outside the layers, so that daisyUI's .loading does not show the spinner
+   at rest: a button shows it in place of its icon while it works. */
+.htmx-indicator { display: none; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline-block; }
+.htmx-request > .idle-icon { display: none; }
+.btn.htmx-request { pointer-events: none; }
+
+/* The toasts sit in a popover, above an open dialog. */
+#toasts {
+  inset: auto 0 0 auto;
+  margin: 0;
+  padding: 1rem;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+#toasts:not(:popover-open) { display: none; }

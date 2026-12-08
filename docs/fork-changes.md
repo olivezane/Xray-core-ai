@@ -177,8 +177,8 @@ DoQ 按声明的长度读取应答，解析失败不再把半截数据当结果�
 
 - CI 上传的构建产物名带 7 位短 commit（`Xray-linux-64-1f4c389`），目录里能直接区分
   是哪次提交构建的。
-- `go.mod` 的运行时依赖与上游一致；新增的 `go.uber.org/goleak` 只在测试里用，
-  发布产物不受影响。
+- `go.mod` 比上游多一个运行时依赖 `maragu.dev/gomponents`（内置面板的 HTML 渲染，纯 Go、
+  无传递依赖）；新增的 `go.uber.org/goleak` 只在测试里用。
 - 现场排查可以设 `XRAY_PROFILE=1`（或规范化后的 `xray.profile`）启动，会在
   `127.0.0.1:6060` 上开 `/debug/pprof/`；不设只走普通启动路径，行为与上游一致。
 

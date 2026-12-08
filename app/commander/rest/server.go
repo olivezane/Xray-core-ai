@@ -252,13 +252,11 @@ func (a *API) authorized(r *http.Request) bool {
 	if a.opts.Secret == "" {
 		return true
 	}
-	if r.Method == http.MethodGet && a.uiEnabled() {
-		if r.URL.Path == "/ui" || strings.HasPrefix(r.URL.Path, "/ui/") {
-			return true // a dashboard is static files; it asks for the secret itself
-		}
-		if r.URL.Path == "/" && strings.Contains(r.Header.Get("Accept"), "text/html") {
-			return true // only redirected to the dashboard
-		}
+	if a.uiPath(r) {
+		return true
+	}
+	if r.Method == http.MethodGet && a.uiEnabled() && r.URL.Path == "/" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+		return true // only redirected to the dashboard
 	}
 	given := r.URL.Query().Get("token")
 	if auth := r.Header.Get("Authorization"); auth != "" {

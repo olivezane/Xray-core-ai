@@ -1,54 +1,49 @@
 package rest
 
 import (
-	"embed"
-	"io/fs"
 	"net/http"
+	"strings"
+
+	"github.com/xtls/xray-core/app/commander/rest/dashboard"
 )
 
-// dashboard is the built-in web dashboard, served at /ui/ unless the
-// configuration names a directory of its own.
-//
-//go:embed ui
-var dashboard embed.FS
-
+// registerUI serves a dashboard at /ui/: the built-in one, or the files of the
+// directory the configuration names.
 func (a *API) registerUI() {
 	if !a.uiEnabled() {
 		return
 	}
-	a.mux.Handle("GET /ui/", uiHandler(a.opts.UI))
+	if a.builtInUI() {
+		// The built-in dashboard is one more client of this API, called
+		// in-process; it signs its users in itself.
+		d := dashboard.New(dashboard.Options{API: a, Secret: a.opts.Secret, Context: a.ctx})
+		a.mux.Handle("/ui/", http.StripPrefix("/ui", d))
+	} else {
+		a.mux.Handle("GET /ui/", staticUI(a.opts.UI))
+	}
 	a.mux.HandleFunc("GET /ui", func(w http.ResponseWriter, r *http.Request) {
 		redirectRelative(w, "ui/", http.StatusMovedPermanently)
 	})
 }
 
-// uiHandler serves the dashboard: the built-in one, or the files of dir.
-func uiHandler(dir string) http.Handler {
-	var files http.FileSystem
-	if dir != "" {
-		files = http.Dir(dir)
-	} else {
-		sub, err := fs.Sub(dashboard, "ui")
-		if err != nil {
-			panic(err) // the embedded tree is fixed at build time
-		}
-		files = http.FS(sub)
+func (a *API) builtInUI() bool { return a.opts.UI == "" }
+
+// uiPath says whether a request is for the dashboard, which needs no secret:
+// the built-in one asks for it itself, and a directory is static files that
+// call the API with the secret their user gives.
+func (a *API) uiPath(r *http.Request) bool {
+	if !a.uiEnabled() || r.URL.Path != "/ui" && !strings.HasPrefix(r.URL.Path, "/ui/") {
+		return false
 	}
-	server := http.StripPrefix("/ui/", http.FileServer(files))
-	builtIn := dir == ""
+	return r.Method == http.MethodGet || a.builtInUI()
+}
+
+// staticUI serves the files of dir.
+func staticUI(dir string) http.Handler {
+	server := http.StripPrefix("/ui/", http.FileServer(http.Dir(dir)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		// The built-in dashboard needs nothing but its own origin: no inline
-		// script or style, no string-to-HTML sinks.
-		if builtIn {
-			h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "+
-				"connect-src 'self' ws://"+r.Host+" wss://"+r.Host+"; object-src 'none'; base-uri 'none'; form-action 'none'; "+
-				"frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
-			h.Set("X-Content-Type-Options", "nosniff")
-			h.Set("Referrer-Policy", "no-referrer")
-		}
-		// Revalidate, so that an upgraded binary is not hidden by a cache.
-		h.Set("Cache-Control", "no-cache")
+		// Revalidate, so that an updated dashboard is not hidden by a cache.
+		w.Header().Set("Cache-Control", "no-cache")
 		server.ServeHTTP(w, r)
 	})
 }
