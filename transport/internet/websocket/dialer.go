@@ -273,7 +273,7 @@ func (d *delayDialConn) setDelayedDeadline(t time.Time, f func(time.Time) error)
 		defer cancel()
 		select {
 		case <-d.dialed:
-			f(t)
+			_ = f(t) // the caller has already returned; nobody is left to take the error
 		case <-ctx.Done():
 			return
 		}
