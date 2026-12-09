@@ -11,6 +11,7 @@ import (
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/antireplay"
 	"github.com/xtls/xray-core/common/buf"
+	c "github.com/xtls/xray-core/common/ctx"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
@@ -69,8 +70,8 @@ func NewMultiServer(ctx context.Context, config *MultiUserServerConfig) (*MultiU
 		networks:      networks,
 		method:        method,
 		masterPSK:     masterPSK,
-		usersByHash:   utils.NewTypedSyncMap[[AESBlockSize]byte, *protocol.MemoryUser](),
-		usersByEmail:  utils.NewTypedSyncMap[string, *protocol.MemoryUser](),
+		usersByHash:   &utils.TypedSyncMap[[AESBlockSize]byte, *protocol.MemoryUser]{},
+		usersByEmail:  &utils.TypedSyncMap[string, *protocol.MemoryUser]{},
 		saltFilter:    antireplay.NewMapFilter[[32]byte](60),
 		udpCodec:      udpCodec,
 		policyManager: v.GetFeature(policy.ManagerType()).(policy.Manager),
@@ -115,6 +116,8 @@ func (i *MultiUserInbound) AddUser(ctx context.Context, u *protocol.MemoryUser) 
 		return ErrBadKey
 	}
 
+	memAcc.Ctx, memAcc.Cancel = context.WithCancel(context.Background())
+
 	pskHash := DeriveUserPSKHash(memAcc.Key)
 	i.usersByHash.Store(pskHash, u)
 	if emailKey != "" {
@@ -140,9 +143,11 @@ func (i *MultiUserInbound) RemoveUser(ctx context.Context, email string) error {
 		return errors.New("user ", email, " not found")
 	}
 
-	pskHash := DeriveUserPSKHash(u.Account.(*MemoryAccount).Key)
+	a := u.Account.(*MemoryAccount)
+	pskHash := DeriveUserPSKHash(a.Key)
 	i.usersByHash.Delete(pskHash)
 	i.userCount.Add(-1)
+	a.Cancel()
 
 	return nil
 }
@@ -236,6 +241,10 @@ func (i *MultiUserInbound) processTCP(ctx context.Context, conn net.Conn, dispat
 	// Dispatch Connection to Xray routing with matched User
 	inbound := session.InboundFromContext(ctx)
 	inbound.SetUser(user)
+
+	var cancel context.CancelFunc
+	ctx, cancel = c.ContextWithParents(ctx, user.Account.(*MemoryAccount).Ctx)
+	defer cancel()
 
 	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 		From:   conn.RemoteAddr(),

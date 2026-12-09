@@ -20,12 +20,14 @@ type SocksServer struct {
 
 // SocksClient is the settings of a socks outbound.
 type SocksClient struct {
-	Address  *Address `json:"address"`
-	Port     uint16   `json:"port"`
-	Level    uint32   `json:"level"`
-	Email    string   `json:"email"`
-	Username string   `json:"user"`
-	Password string   `json:"pass"`
+	Address  Address `json:"address"`
+	Port     uint16  `json:"port"`
+	Level    uint32  `json:"level"`
+	Email    string  `json:"email"`
+	Username string  `json:"user"`
+	Password string  `json:"pass"`
+
+	LegacyServers json.RawMessage `json:"servers,omitempty"` // removed legacy nested format
 }
 
 // HTTPAccount is one user of an HTTP inbound.
@@ -44,22 +46,26 @@ type HTTPServer struct {
 
 // HTTPClient is the settings of an HTTP outbound.
 type HTTPClient struct {
-	Address  *Address          `json:"address"`
+	Address  Address           `json:"address"`
 	Port     uint16            `json:"port"`
 	Level    uint32            `json:"level"`
 	Email    string            `json:"email"`
 	Username string            `json:"user"`
 	Password string            `json:"pass"`
 	Headers  map[string]string `json:"headers"`
+
+	LegacyServers json.RawMessage `json:"servers,omitempty"` // removed legacy nested format
 }
 
 // TrojanClient is the settings of a trojan outbound.
 type TrojanClient struct {
-	Address  *Address `json:"address"`
-	Port     uint16   `json:"port"`
-	Level    byte     `json:"level"`
-	Email    string   `json:"email"`
-	Password string   `json:"password"`
+	Address  Address `json:"address"`
+	Port     uint16  `json:"port"`
+	Level    byte    `json:"level"`
+	Email    string  `json:"email"`
+	Password string  `json:"password"`
+
+	LegacyServers json.RawMessage `json:"servers,omitempty"` // removed legacy nested format
 }
 
 // TrojanFallback is one fallback of a trojan inbound.
@@ -121,7 +127,7 @@ type Multiplex struct {
 
 // VLessOutbound is the settings of a VLESS outbound.
 type VLessOutbound struct {
-	Address    *Address      `json:"address"`
+	Address    Address       `json:"address"`
 	Port       uint16        `json:"port"`
 	Level      uint32        `json:"level"`
 	Email      string        `json:"email"`
@@ -133,6 +139,8 @@ type VLessOutbound struct {
 	Reverse    *VLessReverse `json:"reverse"`
 	Testpre    uint32        `json:"testpre"`
 	Testseed   []uint32      `json:"testseed"`
+
+	LegacyVnext json.RawMessage `json:"vnext,omitempty"` // removed legacy nested format
 }
 
 // VMessAccount is one user of a VMess inbound or outbound.
@@ -156,7 +164,7 @@ type VMessInbound struct {
 
 // VMessOutbound is the settings of a VMess outbound.
 type VMessOutbound struct {
-	Address     *Address   `json:"address"`
+	Address     Address    `json:"address"`
 	Port        uint16     `json:"port"`
 	Level       uint32     `json:"level"`
 	Email       string     `json:"email"`
@@ -164,11 +172,13 @@ type VMessOutbound struct {
 	Security    string     `json:"security"`
 	Experiments string     `json:"experiments"`
 	Multiplex   *Multiplex `json:"multiplex"`
+
+	LegacyVnext json.RawMessage `json:"vnext,omitempty"` // removed legacy nested format
 }
 
 // MasqueClient is the settings of a MASQUE outbound.
 type MasqueClient struct {
-	Address   *Address `json:"address"`
+	Address   Address  `json:"address"`
 	Port      uint16   `json:"port"`
 	RemoteDNS []string `json:"remoteDNS"`
 }
@@ -190,9 +200,9 @@ type MasqueServer struct {
 
 // HysteriaClient is the settings of a HYSTERIA outbound.
 type HysteriaClient struct {
-	Version int32    `json:"version"`
-	Address *Address `json:"address"`
-	Port    uint16   `json:"port"`
+	Version int32   `json:"version"`
+	Address Address `json:"address"`
+	Port    uint16  `json:"port"`
 }
 
 // HysteriaUser is one user of a HYSTERIA inbound.
@@ -256,12 +266,14 @@ type ShadowsocksServer struct {
 
 // ShadowsocksClient is the settings of a shadowsocks outbound.
 type ShadowsocksClient struct {
-	Address  *Address `json:"address"`
-	Port     uint16   `json:"port"`
-	Level    byte     `json:"level"`
-	Email    string   `json:"email"`
-	Cipher   string   `json:"method"`
-	Password string   `json:"password"`
+	Address  Address `json:"address"`
+	Port     uint16  `json:"port"`
+	Level    byte    `json:"level"`
+	Email    string  `json:"email"`
+	Cipher   string  `json:"method"`
+	Password string  `json:"password"`
+
+	LegacyServers json.RawMessage `json:"servers,omitempty"` // removed legacy nested format
 }
 
 // Tun is the settings of a Tun inbound.

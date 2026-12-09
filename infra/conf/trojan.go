@@ -24,13 +24,13 @@ type TrojanClientConfig struct {
 
 // Build implements Buildable
 func (c *TrojanClientConfig) Build() (any, error) {
+	if c.LegacyServers != nil {
+		return nil, errors.PrintRemovedFeatureError(`Trojan outbound "settings.servers"`, `flat "settings" ("address", "port", ... directly in "settings")`)
+	}
 	errors.PrintNonRemovalDeprecatedFeatureWarning("Trojan (with no Flow, etc.)", "VLESS with Flow & Seed")
 
 	config := &trojan.ClientConfig{}
 
-	if c.Address == nil {
-		return nil, errors.New("Trojan server address is not set.")
-	}
 	if c.Port == 0 {
 		return nil, errors.New("Invalid Trojan port.")
 	}
@@ -39,7 +39,7 @@ func (c *TrojanClientConfig) Build() (any, error) {
 	}
 
 	config.Server = &protocol.ServerEndpoint{
-		Address: BuildAddress(c.Address),
+		Address: BuildAddress(&c.Address),
 		Port:    uint32(c.Port),
 		User: &protocol.User{
 			Level: uint32(c.Level),

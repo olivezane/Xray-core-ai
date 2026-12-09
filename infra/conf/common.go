@@ -33,6 +33,9 @@ func BuildAddress(v *coreconfig.Address) *net.IPOrDomain {
 	if v == nil {
 		return nil
 	}
+	if v.Address == nil {
+		return net.NewIPOrDomain(net.AnyIP)
+	}
 	return net.NewIPOrDomain(v.Address)
 }
 

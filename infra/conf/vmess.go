@@ -104,6 +104,9 @@ type VMessOutboundConfig struct {
 
 // Build implements Buildable
 func (c *VMessOutboundConfig) Build() (any, error) {
+	if c.LegacyVnext != nil {
+		return nil, errors.PrintRemovedFeatureError(`VMess outbound "settings.vnext"`, `flat "settings" ("address", "port", ... directly in "settings")`)
+	}
 	errors.PrintNonRemovalDeprecatedFeatureWarning("VMess (with no Forward Secrecy, etc.)", "VLESS Encryption")
 
 	multiplex, err := BuildMultiplex(c.Multiplex)
@@ -112,9 +115,6 @@ func (c *VMessOutboundConfig) Build() (any, error) {
 	}
 	config := &outbound.Config{Multiplex: multiplex}
 
-	if c.Address == nil {
-		return nil, errors.New(`VMess: "address" is not set`)
-	}
 	uid, err := uuid.ParseString(c.ID)
 	if err != nil {
 		return nil, err
@@ -126,7 +126,7 @@ func (c *VMessOutboundConfig) Build() (any, error) {
 		Experiments: c.Experiments,
 	}
 	spec := &protocol.ServerEndpoint{
-		Address: BuildAddress(c.Address),
+		Address: BuildAddress(&c.Address),
 		Port:    uint32(c.Port),
 		User: &protocol.User{
 			Level:   c.Level,

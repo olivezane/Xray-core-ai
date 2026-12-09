@@ -50,6 +50,27 @@ func TestVLessOutbound(t *testing.T) {
 	})
 }
 
+func TestVLessOutboundRejectsLegacyVnextAndDefaultsAddress(t *testing.T) {
+	c := new(VLessOutboundConfig)
+	c.LegacyVnext = []byte(`[]`)
+	if _, err := c.Build(); err == nil {
+		t.Fatal(`expected an error for the removed "vnext" format`)
+	}
+
+	// A missing address must not panic: it builds as 0.0.0.0, like upstream.
+	c = new(VLessOutboundConfig)
+	c.Port = 443
+	c.Id = "27848739-7e62-4138-9fd3-098a63964b6b"
+	c.Encryption = "none"
+	msg, err := c.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := msg.(*outbound.Config).Vnext.Address.AsAddress(); got != net.AnyIP {
+		t.Fatalf("address = %v, want %v", got, net.AnyIP)
+	}
+}
+
 func TestVLessInbound(t *testing.T) {
 	creator := func() Buildable {
 		return new(VLessInboundConfig)

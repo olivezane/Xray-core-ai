@@ -1,6 +1,8 @@
 package vless
 
 import (
+	"context"
+
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/uuid"
@@ -41,6 +43,9 @@ type MemoryAccount struct {
 
 	Testpre  uint32
 	Testseed []uint32
+
+	Ctx    context.Context
+	Cancel context.CancelFunc
 }
 
 // Equals implements protocol.Account.Equals().

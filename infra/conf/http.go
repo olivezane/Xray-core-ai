@@ -1,6 +1,7 @@
 package conf
 
 import (
+	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/serial"
 	coreconfig "github.com/xtls/xray-core/core/config"
@@ -48,10 +49,13 @@ type HTTPClientConfig struct {
 }
 
 func (v *HTTPClientConfig) Build() (any, error) {
+	if v.LegacyServers != nil {
+		return nil, errors.PrintRemovedFeatureError(`HTTP outbound "settings.servers"`, `flat "settings" ("address", "port", ... directly in "settings")`)
+	}
 	config := new(http.ClientConfig)
 
 	server := &protocol.ServerEndpoint{
-		Address: BuildAddress(v.Address),
+		Address: BuildAddress(&v.Address),
 		Port:    uint32(v.Port),
 	}
 	if len(v.Username) > 0 {

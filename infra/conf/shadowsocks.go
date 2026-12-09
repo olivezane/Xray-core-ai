@@ -172,11 +172,11 @@ type ShadowsocksClientConfig struct {
 }
 
 func (v *ShadowsocksClientConfig) Build() (any, error) {
+	if v.LegacyServers != nil {
+		return nil, errors.PrintRemovedFeatureError(`Shadowsocks outbound "settings.servers"`, `flat "settings" ("address", "port", ... directly in "settings")`)
+	}
 	errors.PrintNonRemovalDeprecatedFeatureWarning("Shadowsocks (with no Forward Secrecy, etc.)", "VLESS Encryption")
 
-	if v.Address == nil {
-		return nil, errors.New("Shadowsocks server address is not set.")
-	}
 	if v.Port == 0 {
 		return nil, errors.New("Invalid Shadowsocks port.")
 	}
@@ -186,7 +186,7 @@ func (v *ShadowsocksClientConfig) Build() (any, error) {
 
 	if _, err := shadowsocks_2022.GetCipherMethod(v.Cipher); err == nil {
 		config := new(shadowsocks_2022.ClientConfig)
-		config.Address = BuildAddress(v.Address)
+		config.Address = BuildAddress(&v.Address)
 		config.Port = uint32(v.Port)
 		config.Method = v.Cipher
 		config.Key = v.Password
@@ -198,7 +198,7 @@ func (v *ShadowsocksClientConfig) Build() (any, error) {
 		return nil, errors.New("unknown cipher method: ", v.Cipher)
 	}
 	ss := &protocol.ServerEndpoint{
-		Address: BuildAddress(v.Address),
+		Address: BuildAddress(&v.Address),
 		Port:    uint32(v.Port),
 		User: &protocol.User{
 			Level: uint32(v.Level),

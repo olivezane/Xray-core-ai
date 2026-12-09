@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -73,6 +74,20 @@ func (s *Server) Close() {
 	s.instance = nil
 }
 
+// initializeServerConfigsWithEnv sets env ("KEY=value") before starting the
+// servers; core.New re-reads the environment-backed settings.
+// shortcut: the servers run in this process, so env is process-wide and stays set;
+// only pass values parallel scenarios can share, or run that scenario alone.
+func initializeServerConfigsWithEnv(env []string, configs ...*core.Config) ([]*Server, error) {
+	for _, kv := range env {
+		key, value, _ := strings.Cut(kv, "=")
+		if err := os.Setenv(key, value); err != nil {
+			return nil, err
+		}
+	}
+	return InitializeServerConfigs(configs...)
+}
+
 func InitializeServerConfigs(configs ...*core.Config) ([]*Server, error) {
 	servers := make([]*Server, 0, 10)
 
@@ -84,8 +99,6 @@ func InitializeServerConfigs(configs ...*core.Config) ([]*Server, error) {
 		}
 		servers = append(servers, server)
 	}
-
-	time.Sleep(time.Second * 2)
 
 	return servers, nil
 }
@@ -108,6 +121,12 @@ var (
 	testBinaryCleanFn func()
 	testBinaryPathGen sync.Once
 )
+
+var buildXrayOnce = sync.OnceValue(buildXray)
+
+func BuildXray() error {
+	return buildXrayOnce()
+}
 
 func genTestBinaryPath() {
 	testBinaryPathGen.Do(func() {

@@ -264,15 +264,18 @@ func FragUDPMessage(m *UDPMessage, maxSize int) []UDPMessage {
 	if maxPayloadSize <= 0 {
 		return nil
 	}
+	fragCount := (len(fullPayload) + maxPayloadSize - 1) / maxPayloadSize // round up
+	if fragCount > 255 {
+		return nil // FragCount is uint8 on the wire
+	}
 	off := 0
 	fragID := uint8(0)
-	fragCount := uint8((len(fullPayload) + maxPayloadSize - 1) / maxPayloadSize) // round up
 	frags := make([]UDPMessage, fragCount)
 	for off < len(fullPayload) {
 		payloadSize := min(len(fullPayload)-off, maxPayloadSize)
 		frag := *m
 		frag.FragID = fragID
-		frag.FragCount = fragCount
+		frag.FragCount = uint8(fragCount)
 		frag.Data = fullPayload[off : off+payloadSize]
 		frags[fragID] = frag
 		off += payloadSize

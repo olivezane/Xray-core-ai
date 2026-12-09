@@ -1,6 +1,7 @@
 package conf
 
 import (
+	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/serial"
 	coreconfig "github.com/xtls/xray-core/core/config"
@@ -64,10 +65,13 @@ type SocksClientConfig struct {
 }
 
 func (v *SocksClientConfig) Build() (any, error) {
+	if v.LegacyServers != nil {
+		return nil, errors.PrintRemovedFeatureError(`SOCKS outbound "settings.servers"`, `flat "settings" ("address", "port", ... directly in "settings")`)
+	}
 	config := new(socks.ClientConfig)
 
 	server := &protocol.ServerEndpoint{
-		Address: BuildAddress(v.Address),
+		Address: BuildAddress(&v.Address),
 		Port:    uint32(v.Port),
 	}
 	if len(v.Username) > 0 {

@@ -1,6 +1,7 @@
 package vmess
 
 import (
+	"context"
 	"strings"
 
 	"github.com/xtls/xray-core/common/errors"
@@ -17,6 +18,9 @@ type MemoryAccount struct {
 
 	AuthenticatedLengthExperiment bool
 	NoTerminationSignal           bool
+
+	Ctx    context.Context
+	Cancel context.CancelFunc
 }
 
 // Equals implements protocol.Account.

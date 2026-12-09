@@ -22,7 +22,7 @@ func (c *HysteriaClientConfig) Build() (any, error) {
 
 	config := &hysteria.ClientConfig{}
 	config.Server = &protocol.ServerEndpoint{
-		Address: BuildAddress(c.Address),
+		Address: BuildAddress(&c.Address),
 		Port:    uint32(c.Port),
 	}
 
