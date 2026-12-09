@@ -3,6 +3,10 @@ package tls_test
 import (
 	gotls "crypto/tls"
 	"crypto/x509"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -85,15 +89,79 @@ func BenchmarkCertificateIssuing(b *testing.B) {
 	}
 
 	tlsConfig := c.GetTLSConfig()
-	lenCerts := len(tlsConfig.Certificates)
 
-	b.ResetTimer()
-
+	// A new name each time, so that each GetCertificate issues one.
+	i := 0
 	for b.Loop() {
+		i++
 		_, _ = tlsConfig.GetCertificate(&gotls.ClientHelloInfo{
-			ServerName: "www.example.com",
+			ServerName: "www" + strconv.Itoa(i) + ".example.com",
 		})
-		delete(tlsConfig.NameToCertificate, "www.example.com")
-		tlsConfig.Certificates = tlsConfig.Certificates[:lenCerts]
+	}
+}
+
+// TestCertificateIssuingOnce checks that concurrent handshakes for one name get
+// one certificate between them, and that later ones reuse it.
+func TestCertificateIssuingOnce(t *testing.T) {
+	ct, _ := cert.MustGenerate(nil, cert.Authority(true), cert.KeyUsage(x509.KeyUsageCertSign))
+	certificate := ParseCertificate(ct)
+	certificate.Usage = Certificate_AUTHORITY_ISSUE
+	certificate.OneTimeLoading = true
+	tlsConfig := (&Config{Certificate: []*Certificate{certificate}}).GetTLSConfig()
+
+	const n = 16
+	got := make([]*gotls.Certificate, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			c, err := tlsConfig.GetCertificate(&gotls.ClientHelloInfo{ServerName: "www.example.com"})
+			if err != nil {
+				t.Error(err)
+			}
+			got[i] = c
+		})
+	}
+	wg.Wait()
+	for i := range got {
+		if got[i] != got[0] {
+			t.Fatalf("handshake %d got a certificate of its own", i)
+		}
+	}
+	other, err := tlsConfig.GetCertificate(&gotls.ClientHelloInfo{ServerName: "other.example.com"})
+	common.Must(err)
+	if other == got[0] {
+		t.Fatal("another name got the same certificate")
+	}
+}
+
+// TestKeyLogWriterUnopenable checks that a key log that cannot be opened is no
+// writer at all, rather than a nil *os.File that fails every handshake.
+func TestKeyLogWriterUnopenable(t *testing.T) {
+	for _, path := range []string{"", "none", filepath.Join(t.TempDir(), "missing", "keys.log")} {
+		if w := KeyLogWriter(path); w != nil {
+			t.Fatalf("KeyLogWriter(%q) = %#v, want nil", path, w)
+		}
+	}
+	if w := (&Config{MasterKeyLog: filepath.Join(t.TempDir(), "missing", "keys.log")}).GetTLSConfig().KeyLogWriter; w != nil {
+		t.Fatalf("KeyLogWriter = %#v, want nil", w)
+	}
+}
+
+// TestRootCAsReused checks that the root pool is built once per config and
+// again when a certificate of it is reloaded.
+func TestRootCAsReused(t *testing.T) {
+	ca, _ := cert.MustGenerate(nil, cert.Authority(true), cert.KeyUsage(x509.KeyUsageCertSign))
+	verify := ParseCertificate(ca)
+	verify.Usage = Certificate_AUTHORITY_VERIFY
+	verify.OneTimeLoading = true
+	c := &Config{Certificate: []*Certificate{verify}}
+
+	first := c.GetTLSConfig().RootCAs
+	if first == nil || c.GetTLSConfig().RootCAs != first {
+		t.Fatal("the root pool was built again for an unchanged config")
+	}
+	verify.Certificate = slices.Clone(verify.Certificate) // as a reload from its file does
+	if c.GetTLSConfig().RootCAs == first {
+		t.Fatal("the root pool was not rebuilt after a certificate changed")
 	}
 }

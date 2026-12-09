@@ -5,6 +5,7 @@ package tls
 
 import (
 	"strconv"
+	"sync/atomic"
 
 	internet "github.com/xtls/xray-core/transport/internet"
 )
@@ -68,6 +69,10 @@ type Config struct {
 	EchSocketSettings       *internet.SocketConfig `json:"echSocketSettings,omitempty"`
 	PinnedPeerCertSha256    [][]byte               `json:"pinnedPeerCertSha256,omitempty"`
 	UseSystemCa             bool                   `json:"useSystemCa,omitempty"`
+
+	// rootPool is the root pool GetTLSConfig last built, reused while the
+	// certificates it was built from stay the same. It is not a setting.
+	rootPool atomic.Pointer[rootPoolEntry]
 }
 
 // SettingsName is what a configuration written for the API calls these settings.

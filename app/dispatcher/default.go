@@ -144,39 +144,37 @@ func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *tran
 		Writer: downlinkWriter,
 	}
 
-	sessionInbound := session.InboundFromContext(ctx)
-	var user *protocol.MemoryUser
-	if sessionInbound != nil {
-		user = sessionInbound.User
+	uplink, downlink := userStats(ctx, d.policy, d.stats)
+	if uplink != nil {
+		inboundLink.Writer = &SizeStatWriter{Counter: uplink, Writer: inboundLink.Writer}
 	}
-
-	if user != nil && len(user.Email) > 0 {
-		p := d.policy.ForLevel(user.Level)
-		if p.Stats.UserUplink {
-			name := "user>>>" + user.Email + ">>>traffic>>>uplink"
-			if c, _ := d.stats.GetOrRegisterCounter(name); c != nil {
-				inboundLink.Writer = &SizeStatWriter{
-					Counter: c,
-					Writer:  inboundLink.Writer,
-				}
-			}
-		}
-		if p.Stats.UserDownlink {
-			name := "user>>>" + user.Email + ">>>traffic>>>downlink"
-			if c, _ := d.stats.GetOrRegisterCounter(name); c != nil {
-				outboundLink.Writer = &SizeStatWriter{
-					Counter: c,
-					Writer:  outboundLink.Writer,
-				}
-			}
-		}
-
-		if p.Stats.UserOnline {
-			trackOnlineIP(ctx, d.stats, user.Email, sessionInbound.Source.Address.String())
-		}
+	if downlink != nil {
+		outboundLink.Writer = &SizeStatWriter{Counter: downlink, Writer: outboundLink.Writer}
 	}
 
 	return inboundLink, outboundLink
+}
+
+// userStats returns the traffic counters of the request's user that its
+// policy asks for, and tracks where the user is online from when it asks for
+// that. A request without a user, or a user without an email, has none.
+func userStats(ctx context.Context, pm policy.Manager, sm stats.Manager) (uplink, downlink stats.Counter) {
+	in := session.InboundFromContext(ctx)
+	if in == nil || in.User == nil || in.User.Email == "" {
+		return nil, nil
+	}
+	user := in.User
+	p := pm.ForLevel(user.Level)
+	if p.Stats.UserUplink {
+		uplink, _ = sm.GetOrRegisterCounter("user>>>" + user.Email + ">>>traffic>>>uplink")
+	}
+	if p.Stats.UserDownlink {
+		downlink, _ = sm.GetOrRegisterCounter("user>>>" + user.Email + ">>>traffic>>>downlink")
+	}
+	if p.Stats.UserOnline {
+		trackOnlineIP(ctx, sm, user.Email, in.Source.Address.String())
+	}
+	return uplink, downlink
 }
 
 func WrapLink(ctx context.Context, policyManager policy.Manager, statsManager stats.Manager, link *transport.Link) *transport.Link {
@@ -185,32 +183,9 @@ func WrapLink(ctx context.Context, policyManager policy.Manager, statsManager st
 
 // wrapLink is WrapLink counting the uplink into flowUplink as well, when set.
 func wrapLink(ctx context.Context, policyManager policy.Manager, statsManager stats.Manager, link *transport.Link, flowUplink stats.Counter) *transport.Link {
-	sessionInbound := session.InboundFromContext(ctx)
-	var user *protocol.MemoryUser
-	if sessionInbound != nil {
-		user = sessionInbound.User
-	}
-
-	var uplinkCounter stats.Counter
-
-	if user != nil && len(user.Email) > 0 {
-		p := policyManager.ForLevel(user.Level)
-		if p.Stats.UserUplink {
-			name := "user>>>" + user.Email + ">>>traffic>>>uplink"
-			uplinkCounter, _ = statsManager.GetOrRegisterCounter(name)
-		}
-		if p.Stats.UserDownlink {
-			name := "user>>>" + user.Email + ">>>traffic>>>downlink"
-			if c, _ := statsManager.GetOrRegisterCounter(name); c != nil {
-				link.Writer = &SizeStatWriter{
-					Counter: c,
-					Writer:  link.Writer,
-				}
-			}
-		}
-		if p.Stats.UserOnline {
-			trackOnlineIP(ctx, statsManager, user.Email, sessionInbound.Source.Address.String())
-		}
+	uplinkCounter, downlink := userStats(ctx, policyManager, statsManager)
+	if downlink != nil {
+		link.Writer = &SizeStatWriter{Counter: downlink, Writer: link.Writer}
 	}
 
 	uplinkCounter = joinCounters(uplinkCounter, flowUplink)
@@ -269,20 +244,7 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
 	if !destination.IsValid() {
 		panic("Dispatcher: Invalid destination.")
 	}
-	outbounds := session.OutboundsFromContext(ctx)
-	if len(outbounds) == 0 {
-		outbounds = []*session.Outbound{{}}
-		ctx = session.ContextWithOutbounds(ctx, outbounds)
-	}
-	ob := outbounds[len(outbounds)-1]
-	ob.OriginalTarget = destination
-	ob.Target = destination
-	content := session.ContentFromContext(ctx)
-	if content == nil {
-		content = new(session.Content)
-		ctx = session.ContextWithContent(ctx, content)
-	}
-
+	ctx, ob, content := prepareSession(ctx, destination)
 	sniffingRequest := content.SniffingRequest
 	inbound, outbound := d.getLink(ctx)
 	f, ctx := d.flows.begin(ctx, destination)
@@ -291,44 +253,10 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
 		outbound.Writer = &SizeStatWriter{Counter: f.downloadCounter(), Writer: outbound.Writer}
 		f.interruptWith(outbound.Reader, inbound.Reader)
 	}
-	if !sniffingRequest.Enabled {
-		go func() {
-			defer f.end()
-			d.routedDispatch(ctx, f, outbound, destination)
-		}()
-	} else {
-		go func() {
-			defer f.end()
-			cReader := &cachedReader{
-				reader: outbound.Reader.(*pipe.Reader),
-			}
-			outbound.Reader = cReader
-			result, err := sniffer(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
-			if err == nil {
-				content.Protocol = result.Protocol()
-				f.sniffed(result.Domain(), result.Protocol())
-			}
-			if err == nil && d.shouldOverride(ctx, result, sniffingRequest, destination) {
-				domain := result.Domain()
-				errors.LogInfo(ctx, "sniffed domain: ", domain)
-				destination.Address = net.ParseAddress(domain)
-				protocol := result.Protocol()
-				if resComp, ok := result.(SnifferResultComposite); ok {
-					protocol = resComp.ProtocolForDomainResult()
-				}
-				isFakeIP := false
-				if fkr0, ok := d.fdns.(dns.FakeDNSEngineRev0); ok && fkr0.IsIPInIPPool(ob.Target.Address) {
-					isFakeIP = true
-				}
-				if sniffingRequest.RouteOnly && protocol != "fakedns" && protocol != "fakedns+others" && !isFakeIP {
-					ob.RouteTarget = destination
-				} else {
-					ob.Target = destination
-				}
-			}
-			d.routedDispatch(ctx, f, outbound, destination)
-		}()
-	}
+	go func() {
+		defer f.end()
+		d.sniffThenRoute(ctx, f, outbound, destination, ob, content, sniffingRequest)
+	}()
 	return inbound, nil
 }
 
@@ -337,19 +265,7 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 	if !destination.IsValid() {
 		return errors.New("Dispatcher: Invalid destination.")
 	}
-	outbounds := session.OutboundsFromContext(ctx)
-	if len(outbounds) == 0 {
-		outbounds = []*session.Outbound{{}}
-		ctx = session.ContextWithOutbounds(ctx, outbounds)
-	}
-	ob := outbounds[len(outbounds)-1]
-	ob.OriginalTarget = destination
-	ob.Target = destination
-	content := session.ContentFromContext(ctx)
-	if content == nil {
-		content = new(session.Content)
-		ctx = session.ContextWithContent(ctx, content)
-	}
+	ctx, ob, content := prepareSession(ctx, destination)
 	f, ctx := d.flows.begin(ctx, destination)
 	defer f.end()
 	var flowUplink stats.Counter
@@ -361,20 +277,42 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 		outbound.Writer = &SizeStatWriter{Counter: f.downloadCounter(), Writer: outbound.Writer}
 		f.interruptWith(outbound.Reader, outbound.Writer)
 	}
-	sniffingRequest := content.SniffingRequest
-	if !sniffingRequest.Enabled {
-		d.routedDispatch(ctx, f, outbound, destination)
-	} else {
-		cReader := &cachedReader{
-			reader: outbound.Reader.(buf.TimeoutReader),
-		}
-		outbound.Reader = cReader
-		result, err := sniffer(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
+	d.sniffThenRoute(ctx, f, outbound, destination, ob, content, content.SniffingRequest)
+	return nil
+}
+
+// prepareSession makes sure ctx carries an outbound and a content for the
+// request, and points the outbound at destination.
+func prepareSession(ctx context.Context, destination net.Destination) (context.Context, *session.Outbound, *session.Content) {
+	outbounds := session.OutboundsFromContext(ctx)
+	if len(outbounds) == 0 {
+		outbounds = []*session.Outbound{{}}
+		ctx = session.ContextWithOutbounds(ctx, outbounds)
+	}
+	ob := outbounds[len(outbounds)-1]
+	ob.OriginalTarget = destination
+	ob.Target = destination
+	content := session.ContentFromContext(ctx)
+	if content == nil {
+		content = new(session.Content)
+		ctx = session.ContextWithContent(ctx, content)
+	}
+	return ctx, ob, content
+}
+
+// sniffThenRoute sniffs the start of the request when the inbound asked for it,
+// lets what it found override the destination as the sniffing settings say,
+// then routes the request.
+func (d *DefaultDispatcher) sniffThenRoute(ctx context.Context, f *flow, link *transport.Link, destination net.Destination, ob *session.Outbound, content *session.Content, req session.SniffingRequest) {
+	if req.Enabled {
+		cReader := &cachedReader{reader: link.Reader.(buf.TimeoutReader)}
+		link.Reader = cReader
+		result, err := sniffer(ctx, cReader, req.MetadataOnly, destination.Network)
 		if err == nil {
 			content.Protocol = result.Protocol()
 			f.sniffed(result.Domain(), result.Protocol())
 		}
-		if err == nil && d.shouldOverride(ctx, result, sniffingRequest, destination) {
+		if err == nil && d.shouldOverride(ctx, result, req, destination) {
 			domain := result.Domain()
 			errors.LogInfo(ctx, "sniffed domain: ", domain)
 			destination.Address = net.ParseAddress(domain)
@@ -386,16 +324,14 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 			if fkr0, ok := d.fdns.(dns.FakeDNSEngineRev0); ok && fkr0.IsIPInIPPool(ob.Target.Address) {
 				isFakeIP = true
 			}
-			if sniffingRequest.RouteOnly && protocol != "fakedns" && protocol != "fakedns+others" && !isFakeIP {
+			if req.RouteOnly && protocol != "fakedns" && protocol != "fakedns+others" && !isFakeIP {
 				ob.RouteTarget = destination
 			} else {
 				ob.Target = destination
 			}
 		}
-		d.routedDispatch(ctx, f, outbound, destination)
 	}
-
-	return nil
+	d.routedDispatch(ctx, f, link, destination)
 }
 
 func sniffer(ctx context.Context, cReader *cachedReader, metadataOnly bool, network net.Network) (SniffResult, error) {

@@ -49,7 +49,14 @@ func (m *Manager) RegisterCounter(name string) (stats.Counter, error) {
 }
 
 // GetOrRegisterCounter implements stats.Manager.
+//
+// Every connection of a user with traffic stats asks for its counters, which
+// exist after the first one: look them up under the read lock, so that
+// connections being set up at once do not queue on one mutex.
 func (m *Manager) GetOrRegisterCounter(name string) (stats.Counter, error) {
+	if c := m.GetCounter(name); c != nil {
+		return c, nil
+	}
 	m.access.Lock()
 	defer m.access.Unlock()
 
@@ -111,8 +118,12 @@ func (m *Manager) RegisterOnlineMap(name string) (stats.OnlineMap, error) {
 	return om, nil
 }
 
-// GetOrRegisterOnlineMap implements stats.Manager.
+// GetOrRegisterOnlineMap implements stats.Manager. Like GetOrRegisterCounter,
+// it finds an existing map under the read lock.
 func (m *Manager) GetOrRegisterOnlineMap(name string) (stats.OnlineMap, error) {
+	if om := m.GetOnlineMap(name); om != nil {
+		return om, nil
+	}
 	m.access.Lock()
 	defer m.access.Unlock()
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"io"
 	"net/http"
 	"net/url"
 
@@ -37,9 +38,13 @@ func (c *ConnRF) Read(b []byte) (int, error) {
 			!httpguts.HeaderValuesContainsToken(resp.Header.Values("Connection"), "upgrade") {
 			return 0, errors.New("unrecognized reply")
 		}
+		// The bytes the reader took past the response belong to the stream.
+		// They are already buffered, so this never reads the connection.
 		if remainLength := reader.Buffered(); remainLength > 0 {
 			c.remainData = make([]byte, remainLength)
-			reader.Read(c.remainData)
+			if _, err := io.ReadFull(reader, c.remainData); err != nil {
+				return 0, err
+			}
 		}
 	}
 	if len(c.remainData) > 0 {
