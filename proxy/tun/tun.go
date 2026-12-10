@@ -9,10 +9,23 @@ type Tun interface {
 	Close() error
 	Name() (string, error)
 	Index() (int, error)
+	queue
+}
+
+// queue is a way of packets between the stack and the system: a tun, or one of the queues of a tun that has several
+type queue interface {
 	// ReadPacket waits for a packet, reads it into b and returns it
 	ReadPacket(b []byte) ([]byte, error)
 	// WritePacket writes a packet that is in two parts, the second of which may be empty
 	WritePacket(header, payload []byte) error
+}
+
+// multiqueue is a tun with more queues than its own, each with a reader of its own, so that the packets of many
+// flows are taken on several cores at once. The system hands the packets of a flow to the queue that the flow was
+// last written to, so the stack writes every flow to one of them, and its packets come on that one
+type multiqueue interface {
+	// Queues returns the queues of the tun besides itself. They are closed with it
+	Queues() []queue
 }
 
 // segmenter is a tun whose other side takes TCP segments that are larger than the MTU,
