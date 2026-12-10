@@ -53,13 +53,19 @@ type flow struct {
 // stack turns the packets that the system sends to the tun into connections and back.
 // It has only what the two need to talk through a tun, and a local link when the system passes on
 // what others send, see tcpConn. The tun may also be a tunnel to a system that is far away, and the stack
-// the one that opens the connections
+// the one that opens the connections.
+//
+// Every queue of the tun has a reader of its own, see reader, and every flow is written to one queue only, so that
+// the system hands its packets to that one too: flows are taken on as many cores as there are queues, and the
+// packets of one of them still come one after another. The connections that wait for something are ticked by one
+// clock, see clock
 type stack struct {
 	ctx context.Context
-	tun Tun
-	mtu int
-	// segmenter is the tun if it takes segments that are larger than its MTU
-	segmenter segmenter
+	// queues are the tun and the other queues that it has, see multiqueue
+	queues []queue
+	mtu    int
+	// segments is set if the queues are segmenters that take segments that are larger than their MTU
+	segments bool
 	// window is the window of every connection
 	window int32
 	// verify is set if the checksums of what comes are looked at
@@ -71,12 +77,10 @@ type stack struct {
 	udp    *udpConnectionHandler
 	// addresses are what connections are opened from
 	addresses []netip.Addr
-	// bufs is what read reads a packet into if the tun is a segmenter, one after the other, the headers in the first.
-	// One that keep took is nil. joined is for a packet that is in more than one and is needed in one piece
-	bufs   buf.MultiBuffer
-	joined []byte
+	clock     clock
 
-	mu    sync.Mutex
+	// mu is read locked for every packet, by the readers of all queues at once
+	mu    sync.RWMutex
 	conns map[flow]*tcpConn
 	// sockets are the ports that DialUDP has opened
 	sockets map[netip.AddrPort]*udpSocket
@@ -95,7 +99,7 @@ type stack struct {
 func NewStack(ctx context.Context, options StackOptions, handler ConnectionHandler) (Stack, error) {
 	s := &stack{
 		ctx:       ctx,
-		tun:       options.Tun,
+		queues:    []queue{options.Tun},
 		mtu:       int(options.MTU),
 		window:    tcpWindow,
 		addresses: options.Addresses,
@@ -104,8 +108,11 @@ func NewStack(ctx context.Context, options StackOptions, handler ConnectionHandl
 		conns:     make(map[flow]*tcpConn),
 		sockets:   make(map[netip.AddrPort]*udpSocket),
 	}
+	if t, ok := options.Tun.(multiqueue); ok {
+		s.queues = append(s.queues, t.Queues()...)
+	}
 	if t, ok := options.Tun.(segmenter); ok && t.Segments() {
-		s.segmenter = t
+		s.segments = true
 		s.window = tcpLargeWindow
 	}
 	if options.Remote {
@@ -123,7 +130,9 @@ func NewStack(ctx context.Context, options StackOptions, handler ConnectionHandl
 
 // Start is called by Handler to bring stack to life
 func (s *stack) Start() error {
-	go s.read()
+	for _, q := range s.queues {
+		go s.read(q)
+	}
 	return nil
 }
 
@@ -148,6 +157,8 @@ func (s *stack) Close() error {
 	for _, u := range sockets {
 		u.queue.close()
 	}
+	// what the connections that were reset had armed is of no use anymore
+	s.clock.stop()
 	// the UDP flows the other side opened are in neither conns nor sockets; end them too, or their
 	// dispatches and what they hold survive the instance
 	if s.udp != nil {
@@ -156,49 +167,58 @@ func (s *stack) Close() error {
 	return nil
 }
 
-// read takes the packets of the tun until it is closed
-func (s *stack) read() {
+// reader is what the reader of one queue has to itself: what a packet is read into
+type reader struct {
+	// bufs is what a packet is read into if the queue is a segmenter, one after the other, the headers in the first.
+	// One that keep took is nil. joined is for a packet that is in more than one and is needed in one piece
+	bufs   buf.MultiBuffer
+	joined []byte
+}
+
+// read takes the packets of a queue until it is closed
+func (s *stack) read(q queue) {
 	var err error
-	if s.segmenter != nil {
-		err = s.readSegments()
+	if s.segments {
+		err = s.readSegments(q.(segmenter))
 	} else {
 		// as large as a packet can be, whatever the MTU is
 		b := make([]byte, packetRoom+1<<16)
+		var r reader
 		for err == nil {
 			var p []byte
-			if p, err = s.tun.ReadPacket(b); err == nil {
-				s.Input(p)
+			if p, err = q.ReadPacket(b); err == nil {
+				s.input(&r, p, 0)
 			}
 		}
 	}
-	s.mu.Lock()
+	s.mu.RLock()
 	closed := s.closed
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if !closed {
 		errors.LogErrorInner(s.ctx, err, "[tun] failed to read a packet, no more are read")
 	}
 }
 
-// readSegments is read for a tun that does not split segments and gives them as large as a packet can be.
+// readSegments is read for a queue that does not split segments and gives them as large as a packet can be.
 // They are read into buffers for a connection to keep what is large as it is, see keep
-func (s *stack) readSegments() error {
-	s.bufs = make(buf.MultiBuffer, (1<<16)/buf.Size)
-	defer buf.ReleaseMulti(s.bufs)
-	parts := make([][]byte, len(s.bufs))
-	var r room
+func (s *stack) readSegments(q segmenter) error {
+	r := &reader{bufs: make(buf.MultiBuffer, (1<<16)/buf.Size)}
+	defer buf.ReleaseMulti(r.bufs)
+	parts := make([][]byte, len(r.bufs))
+	var room room
 	for {
-		for i, b := range s.bufs {
+		for i, b := range r.bufs {
 			if b == nil {
-				s.bufs[i] = buf.New()
-				_, _ = s.bufs[i].ReadFrom(&r)
-				parts[i] = r.b
+				r.bufs[i] = buf.New()
+				_, _ = r.bufs[i].ReadFrom(&room)
+				parts[i] = room.b
 			}
 		}
-		n, err := s.segmenter.ReadParts(parts)
+		n, err := q.ReadParts(parts)
 		if err != nil {
 			return err
 		}
-		s.input(parts[0][:min(n, buf.Size)], max(n-buf.Size, 0))
+		s.input(r, parts[0][:min(n, buf.Size)], max(n-buf.Size, 0))
 	}
 }
 
@@ -212,11 +232,12 @@ func (r *room) Read(b []byte) (int, error) {
 
 // Input implements Stack. Several tunnels may hand over their packets at once
 func (s *stack) Input(b []byte) {
-	s.input(b, 0)
+	// a packet in one piece is not put anywhere else: of a reader it needs nothing
+	s.input(&reader{}, b, 0)
 }
 
-// input takes a packet that is b and rest bytes after it, in the bufs that follow the one that b is in
-func (s *stack) input(b []byte, rest int) {
+// input takes a packet that is b and rest bytes after it, in the bufs of r that follow the one that b is in
+func (s *stack) input(r *reader, b []byte, rest int) {
 	p, ok := parsePacket(b, rest)
 	if !ok || p.src.Is4In6() || p.dst.Is4In6() || p.src.IsLoopback() || p.dst.IsLoopback() || p.dst.IsUnspecified() || p.src.IsMulticast() {
 		// nothing comes from many at once, and an address that stands for this machine itself is not one
@@ -231,7 +252,7 @@ func (s *stack) input(b []byte, rest int) {
 	verify := s.verify || p.fragment
 	if p.rest != 0 && (verify || p.proto != protoTCP) {
 		// only a segment of TCP that is not looked at can stay in pieces
-		p.payload, p.rest = s.whole(p.payload, p.rest), 0
+		p.payload, p.rest = r.whole(p.payload, p.rest), 0
 	}
 	if p.fragment {
 		p, ok = s.fragments.add(p)
@@ -241,7 +262,7 @@ func (s *stack) input(b []byte, rest int) {
 	}
 	switch p.proto {
 	case protoTCP:
-		s.handleTCP(p)
+		s.handleTCP(r, p)
 	case protoUDP:
 		s.handleUDP(p)
 	case protoICMPv4, protoICMPv6:
@@ -250,34 +271,46 @@ func (s *stack) input(b []byte, rest int) {
 }
 
 // whole returns in one piece what is b and rest bytes after it, in the bufs that follow the one that b is in
-func (s *stack) whole(b []byte, rest int) []byte {
+func (r *reader) whole(b []byte, rest int) []byte {
 	if rest == 0 {
 		return b
 	}
-	s.joined = append(s.joined[:0], b...)
+	r.joined = append(r.joined[:0], b...)
 	for i := 1; rest > 0; i++ {
 		n := min(rest, buf.Size)
-		s.joined = append(s.joined, s.bufs[i].BytesTo(int32(n))...)
+		r.joined = append(r.joined, r.bufs[i].BytesTo(int32(n))...)
 		rest -= n
 	}
-	return s.joined
+	return r.joined
 }
 
 // keep adds to mb what is b and rest bytes after it, in the bufs that follow the one that b is in: nothing is copied,
 // the buffers are taken for it and no longer read into
-func (s *stack) keep(mb buf.MultiBuffer, b []byte, rest int) buf.MultiBuffer {
+func (r *reader) keep(mb buf.MultiBuffer, b []byte, rest int) buf.MultiBuffer {
 	// b ends where what was read into the first one does, or before it
-	first := s.bufs[0]
+	first := r.bufs[0]
 	from := first.Cap() - int32(cap(b))
 	first.Resize(from, from+int32(len(b)))
-	mb, s.bufs[0] = append(mb, first), nil
+	mb, r.bufs[0] = append(mb, first), nil
 	for i := 1; rest > 0; i++ {
 		n := min(rest, buf.Size)
-		s.bufs[i].Resize(0, int32(n))
-		mb, s.bufs[i] = append(mb, s.bufs[i]), nil
+		r.bufs[i].Resize(0, int32(n))
+		mb, r.bufs[i] = append(mb, r.bufs[i]), nil
 		rest -= n
 	}
 	return mb
+}
+
+// queueOf returns the queue that what goes from local to remote is written to: the same one for every packet of
+// a flow, whichever way it goes. The system is on the side of remote
+func (s *stack) queueOf(local, remote netip.AddrPort) queue {
+	if len(s.queues) == 1 {
+		return s.queues[0]
+	}
+	a, b := local.Addr().As16(), remote.Addr().As16()
+	h := uint32(local.Port())<<16 ^ uint32(remote.Port()) ^ binary.BigEndian.Uint32(a[12:]) ^ binary.BigEndian.Uint32(b[12:])
+	// the high bits of the product depend on every bit of h
+	return s.queues[(h*0x9e3779b1)>>16%uint32(len(s.queues))]
 }
 
 // local returns the address that packets to remote are sent from
@@ -301,7 +334,7 @@ func ephemeral(free func(port uint16) bool) (uint16, bool) {
 	return 0, false
 }
 
-func (s *stack) handleTCP(p packet) {
+func (s *stack) handleTCP(r *reader, p packet) {
 	t := p.payload
 	if len(t) < tcpHeaderSize {
 		return
@@ -322,12 +355,13 @@ func (s *stack) handleTCP(p packet) {
 		options: t[tcpHeaderSize:size],
 		payload: t[size:],
 		rest:    p.rest,
+		reader:  r,
 	}
 
-	s.mu.Lock()
-	c := s.conns[f]
-	s.mu.Unlock()
-	if c != nil && c.input(seg) {
+	s.mu.RLock()
+	old := s.conns[f]
+	s.mu.RUnlock()
+	if old != nil && old.input(seg) {
 		return
 	}
 	if seg.flags&(tcpSyn|tcpAck|tcpRst) != tcpSyn || s.handle == nil {
@@ -340,11 +374,17 @@ func (s *stack) handleTCP(p packet) {
 	if s.opening.Load() >= tcpOpening {
 		return
 	}
-	c = newTCPConn(s, f)
+	c := newTCPConn(s, f)
 	c.synchronize(seg)
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
+		return
+	}
+	if other := s.conns[f]; other != nil && other != old {
+		// the reader of another queue opened it meanwhile, from a SYN that was sent again
+		s.mu.Unlock()
+		other.input(seg)
 		return
 	}
 	s.conns[f] = c
@@ -377,7 +417,7 @@ func (s *stack) refuse(f flow, seg segment) {
 	}
 	setIPLength(b[:n], n+tcpHeaderSize)
 	binary.BigEndian.PutUint16(t[16:], transportChecksum(b[:n], protoTCP, t, nil))
-	_ = s.tun.WritePacket(b[:n+tcpHeaderSize], nil)
+	_ = s.queueOf(f.dst, f.src).WritePacket(b[:n+tcpHeaderSize], nil)
 }
 
 // remove forgets a connection. c.mu is held
@@ -404,9 +444,9 @@ func (s *stack) handleUDP(p packet) {
 	var socket *udpSocket
 	if s.handle == nil {
 		// only for a port that was opened from here
-		s.mu.Lock()
+		s.mu.RLock()
 		socket = s.sockets[netip.AddrPortFrom(p.dst, binary.BigEndian.Uint16(u[2:]))]
-		s.mu.Unlock()
+		s.mu.RUnlock()
 		if socket == nil {
 			return
 		}
@@ -446,12 +486,12 @@ func (s *stack) sendUDP(payload []byte, src, dst netip.AddrPort) error {
 		check = 0xffff
 	}
 	binary.BigEndian.PutUint16(u[6:], check)
-	return s.write(b[:n+udpHeaderSize], payload)
+	return s.write(s.queueOf(src, dst), b[:n+udpHeaderSize], payload)
 }
 
-// write completes the IP header of a packet that is in two parts and writes it to the tun, in fragments if it is
+// write completes the IP header of a packet that is in two parts and writes it to q, in fragments if it is
 // larger than the MTU. A segment of a connection never is, and is not written by this
-func (s *stack) write(header, payload []byte) error {
+func (s *stack) write(q queue, header, payload []byte) error {
 	size, last := ipv6HeaderSize, 39
 	if header[0]>>4 == 4 {
 		size, last = ipv4HeaderSize, 19
@@ -463,10 +503,10 @@ func (s *stack) write(header, payload []byte) error {
 		binary.BigEndian.PutUint16(header[4:], uint16(id))
 	}
 	if len(header)+len(payload) > s.mtu {
-		return writeFragments(s.tun, s.mtu, id, header, payload)
+		return writeFragments(q, s.mtu, id, header, payload)
 	}
 	setIPLength(header[:size], len(header)+len(payload))
-	return s.tun.WritePacket(header, payload)
+	return q.WritePacket(header, payload)
 }
 
 // DialUDP implements Stack
@@ -591,7 +631,8 @@ func (s *stack) handleICMP(p packet) {
 	} else {
 		binary.BigEndian.PutUint16(m[2:], checksum(sum(m, 0)))
 	}
-	_ = s.write(b[:n], m)
+	// the identifier of an echo is what the ports are to a flow
+	_ = s.write(s.queueOf(netip.AddrPortFrom(p.dst, 0), netip.AddrPortFrom(p.src, binary.BigEndian.Uint16(m[4:]))), b[:n], m)
 }
 
 // undelivered takes the start of a packet that was sent from here and did not get to where it goes. If it did not fit
@@ -612,12 +653,12 @@ func (s *stack) undelivered(b []byte, mtu int) {
 	if proto != protoTCP || len(b) < 8 {
 		return
 	}
-	s.mu.Lock()
+	s.mu.RLock()
 	c := s.conns[flow{
 		src: netip.AddrPortFrom(remote, binary.BigEndian.Uint16(b[2:])),
 		dst: netip.AddrPortFrom(local, binary.BigEndian.Uint16(b)),
 	}]
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if c == nil {
 		return
 	}

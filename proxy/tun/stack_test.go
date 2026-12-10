@@ -106,10 +106,10 @@ func (l *link) WriteSegment(header []byte, payload [][]byte, mss int) error {
 	return nil
 }
 
-func newTestStack(t *testing.T, l *link, handle func(net.Conn, net.Destination)) *stack {
-	s := &stack{ctx: context.Background(), tun: l, mtu: testMTU, window: tcpWindow, handle: handle, conns: make(map[flow]*tcpConn), sockets: make(map[netip.AddrPort]*udpSocket)}
+func newTestStack(t testing.TB, l *link, handle func(net.Conn, net.Destination)) *stack {
+	s := &stack{ctx: context.Background(), queues: []queue{l}, mtu: testMTU, window: tcpWindow, handle: handle, conns: make(map[flow]*tcpConn), sockets: make(map[netip.AddrPort]*udpSocket)}
 	if l.segments {
-		s.segmenter, s.window, l.wrong = l, tcpLargeWindow, t.Error
+		s.segments, s.window, l.wrong = true, tcpLargeWindow, t.Error
 	}
 	if handle != nil {
 		s.udp = newUdpConnectionHandler(handle, s.writeUDP)
@@ -1237,7 +1237,7 @@ func TestUDPAndICMP(t *testing.T) {
 }
 
 // newDialStack is a stack that opens connections from its addresses and takes none
-func newDialStack(t *testing.T, l *link, addresses ...string) *stack {
+func newDialStack(t testing.TB, l *link, addresses ...string) *stack {
 	s := newTestStack(t, l, nil)
 	for _, a := range addresses {
 		s.addresses = append(s.addresses, netip.MustParseAddr(a))
@@ -2024,7 +2024,7 @@ func TestFragmentsWithoutRoom(t *testing.T) {
 	} {
 		l := newLink()
 		l.out = func([]byte) { t.Error("a packet with an MTU of ", test.mtu) }
-		s := &stack{tun: l, mtu: test.mtu}
+		s := &stack{queues: []queue{l}, mtu: test.mtu}
 		if err := s.sendUDP(make([]byte, 100), netip.MustParseAddrPort(test.src), netip.MustParseAddrPort(test.dst)); err == nil {
 			t.Fatal("no error with an MTU of ", test.mtu)
 		}
@@ -2178,18 +2178,18 @@ func (h handler) HandleConnection(conn net.Conn, dest net.Destination) { h(conn,
 func TestNewStack(t *testing.T) {
 	l := newLink()
 	made, _ := NewStack(context.Background(), StackOptions{Tun: l, MTU: testMTU}, nil)
-	if s := made.(*stack); s.mtu != testMTU || s.window != tcpWindow || s.verify || s.stamps || s.segmenter != nil || s.handle != nil || s.udp != nil {
+	if s := made.(*stack); s.mtu != testMTU || s.window != tcpWindow || s.verify || s.stamps || s.segments || s.handle != nil || s.udp != nil {
 		t.Fatal("wrong stack for a tun of this machine that only opens connections: ", s)
 	}
 	l.segments = true
 	made, _ = NewStack(context.Background(), StackOptions{Tun: l, MTU: testMTU}, handler(echo))
-	if s := made.(*stack); s.window != tcpLargeWindow || s.verify || s.stamps || s.segmenter == nil || s.handle == nil || s.udp == nil {
+	if s := made.(*stack); s.window != tcpLargeWindow || s.verify || s.stamps || !s.segments || s.handle == nil || s.udp == nil {
 		t.Fatal("wrong stack for a tun that takes large segments: ", s)
 	}
 	l.segments = false
 	addresses := []netip.Addr{netip.MustParseAddr("10.0.0.2")}
 	made, _ = NewStack(context.Background(), StackOptions{Tun: l, MTU: testMTU, Addresses: addresses, Remote: true}, nil)
-	if s := made.(*stack); s.window != tcpLargeWindow || !s.verify || !s.stamps || s.segmenter != nil || len(s.addresses) != 1 {
+	if s := made.(*stack); s.window != tcpLargeWindow || !s.verify || !s.stamps || s.segments || len(s.addresses) != 1 {
 		t.Fatal("wrong stack for a tunnel to another system: ", s)
 	}
 }
@@ -2337,5 +2337,79 @@ func TestChecksum(t *testing.T) {
 		if got := checksum(sum(b[:size], uint64(size))); got != ^uint16(expected) {
 			t.Fatal("checksum of ", size, " bytes: ", got, ", expected ", ^uint16(expected))
 		}
+	}
+}
+
+// The queues of a tun are read at once, and a flow is written to one of them only. The packets that come may be on
+// any of them, as they are while the system has not yet seen where the flow is written, and those of one connection
+// may be taken at the same time.
+func TestQueues(t *testing.T) {
+	// as a tun does when its queue is full
+	deliver := func(l *link, b []byte) {
+		select {
+		case l.in <- b:
+		default:
+		}
+	}
+	near := newLink()
+	var far []*link
+	var queues []queue
+	for range 4 {
+		l := newLink()
+		far, queues = append(far, l), append(queues, l)
+	}
+	near.out = func(b []byte) { deliver(far[mrand.IntN(len(far))], b) }
+	// the queue that the segments to each port of the client were written to
+	written := map[uint16]*link{}
+	var mu sync.Mutex
+	for _, l := range far {
+		l.out = func(b []byte) {
+			port := binary.BigEndian.Uint16(b[ipv4HeaderSize+2:])
+			mu.Lock()
+			if other := written[port]; other != nil && other != l {
+				t.Error("the segments to port ", port, " were written to more than one queue")
+			}
+			written[port] = l
+			mu.Unlock()
+			deliver(near, b)
+		}
+	}
+	server := newTestStack(t, far[0], echo)
+	server.queues = queues
+	for _, l := range far[1:] {
+		go server.read(l)
+		t.Cleanup(func() { l.Close() })
+	}
+	client := newDialStack(t, near, "10.0.0.1")
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			conn, err := client.DialTCP(context.Background(), netip.AddrPortFrom(netip.MustParseAddr("10.0.0.2"), uint16(80+i)))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer conn.Close()
+			sent := make([]byte, 1<<20)
+			rand.Read(sent)
+			go conn.Write(sent)
+			received := make([]byte, len(sent))
+			if _, err := io.ReadFull(conn, received); err != nil || !bytes.Equal(received, sent) {
+				t.Error("received something else than what was sent, error: ", err)
+			}
+		}()
+	}
+	wg.Wait()
+	forgotten(t, client)
+	forgotten(t, server)
+	// and not all of them to the same
+	used := map[*link]bool{}
+	for _, l := range written {
+		used[l] = true
+	}
+	if len(used) < 2 {
+		t.Error("the connections were written to ", len(used), " queue of ", len(far))
 	}
 }

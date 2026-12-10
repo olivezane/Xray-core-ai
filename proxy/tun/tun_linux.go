@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"sync"
 
@@ -21,6 +22,8 @@ import (
 // then create a network interface, whose packets are read and written through its file descriptor
 type LinuxTun struct {
 	*fdTun
+	// queues are the other queues of a tun that has several, see multiqueue
+	queues  []*fdTun
 	tunLink netlink.Link
 	options *Config
 	ownsTun bool
@@ -211,17 +214,15 @@ func NewTun(options *Config) (Tun, error) {
 		}, nil
 	}
 
-	// with a virtio_net_hdr on every packet the system leaves its TCP segments as large as they are,
-	// with their checksums not completed, and takes such segments. Without it where that is refused
-	vnet = vnetSize
-	tunFd, err = open(options.Name, unix.IFF_VNET_HDR)
-	if err == nil && unix.IoctlSetInt(tunFd, unix.TUNSETOFFLOAD, unix.TUN_F_CSUM|unix.TUN_F_TSO4|unix.TUN_F_TSO6) != nil {
-		_ = unix.Close(tunFd)
-		err = unix.EINVAL
+	// a queue for every core that runs Go, each with a reader of its own, where the system has tuns with several
+	queues, features := runtime.GOMAXPROCS(0), unix.IFF_MULTI_QUEUE
+	if queues == 1 {
+		features = 0
 	}
-	if err != nil {
-		vnet = 0
-		tunFd, err = open(options.Name, 0)
+	tunFd, vnet, err = openQueue(options.Name, features)
+	if err != nil && features != 0 {
+		features = 0
+		tunFd, vnet, err = openQueue(options.Name, 0)
 	}
 	if err != nil {
 		return nil, err
@@ -239,8 +240,47 @@ func NewTun(options *Config) (Tun, error) {
 		options: options,
 		ownsTun: true,
 	}
+	if features != 0 {
+		// with what the first has: a queue that is opened sets them for all of them
+		if vnet != 0 {
+			features |= unix.IFF_VNET_HDR
+		}
+		for range queues - 1 {
+			fd, err := open(options.Name, features)
+			if err != nil {
+				errors.LogInfoInner(context.Background(), err, "[tun] opened ", len(linuxTun.queues)+1, " of ", queues, " queues")
+				break
+			}
+			linuxTun.queues = append(linuxTun.queues, newFdTun(fd, vnet))
+		}
+	}
 
 	return linuxTun, nil
+}
+
+// openQueue opens the tun, or another queue of it, with the size of the virtio_net_hdr of its packets.
+// With a virtio_net_hdr on every packet the system leaves its TCP segments as large as they are,
+// with their checksums not completed, and takes such segments. Without it where that is refused
+func openQueue(name string, features int) (int, int, error) {
+	fd, err := open(name, features|unix.IFF_VNET_HDR)
+	if err == nil && unix.IoctlSetInt(fd, unix.TUNSETOFFLOAD, unix.TUN_F_CSUM|unix.TUN_F_TSO4|unix.TUN_F_TSO6) != nil {
+		_ = unix.Close(fd)
+		err = unix.EINVAL
+	}
+	if err == nil {
+		return fd, vnetSize, nil
+	}
+	fd, err = open(name, features)
+	return fd, 0, err
+}
+
+// Queues implements multiqueue
+func (t *LinuxTun) Queues() []queue {
+	queues := make([]queue, len(t.queues))
+	for i, q := range t.queues {
+		queues[i] = q
+	}
+	return queues
 }
 
 // openFromEnv takes the tun that was given to the process, with the size of the virtio_net_hdr of its packets
@@ -388,6 +428,9 @@ func (t *LinuxTun) Close() error {
 		_ = netlink.LinkSetDown(t.tunLink)
 	}
 	_ = t.closeFile()
+	for _, q := range t.queues {
+		_ = q.closeFile()
+	}
 
 	return nil
 }

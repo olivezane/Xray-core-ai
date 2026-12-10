@@ -90,9 +90,10 @@ type segment struct {
 	flags    byte
 	window   uint16
 	options  []byte
-	// payload is without its last rest bytes when those are in other buffers of the stack, see stack.whole
+	// payload is without its last rest bytes when those are in other buffers of reader, see reader.whole
 	payload []byte
 	rest    int
+	reader  *reader
 }
 
 // nextOption returns the first option of o and what follows it, kind is zero when there is none
@@ -122,6 +123,10 @@ type tcpConn struct {
 	stack    *stack
 	flow     flow
 	src, dst net.Destination
+	// out is the queue that the segments are written to, the one of the flow, and segmenter the same if the queues
+	// take segments that are larger than the MTU
+	out       queue
+	segmenter segmenter
 	// ip is the IP header of what is sent, without the length
 	ip [ipv6HeaderSize]byte
 	// ipSize is the size of that header
@@ -204,7 +209,7 @@ type tcpConn struct {
 	// srtt is how long an acknowledgment takes, rttvar how much that varies (RFC 6298)
 	srtt, rttvar time.Duration
 
-	timer *time.Timer
+	// armed is set while the clock of the stack is to tick it
 	armed bool
 	// stalled counts ticks without an acknowledgment of what waits for one
 	stalled, retransmitTicks, retransmits int
@@ -226,6 +231,10 @@ func newTCPConn(s *stack, f flow) *tcpConn {
 	}
 	c.readable.L = &c.mu
 	c.writable.L = &c.mu
+	c.out = s.queueOf(f.dst, f.src)
+	if s.segments {
+		c.segmenter = c.out.(segmenter)
+	}
 	c.ipSize = putIPHeader(c.ip[:], protoTCP, f.dst.Addr(), f.src.Addr())
 	c.mss = s.mtu - c.ipSize - tcpHeaderSize
 	c.sndUna = rand.Uint32()
@@ -356,7 +365,7 @@ func (c *tcpConn) header(b []byte, seq uint32, flags byte, options []byte, size 
 func (c *tcpConn) write(h, payload []byte) {
 	t := h[c.ipSize:]
 	binary.BigEndian.PutUint16(t[16:], transportChecksum(h[:c.ipSize], protoTCP, t, payload))
-	_ = c.stack.tun.WritePacket(h, payload)
+	_ = c.out.WritePacket(h, payload)
 }
 
 // send writes a segment to the tun. c.mu is held
@@ -756,9 +765,9 @@ func (c *tcpConn) space() uint32 {
 func (c *tcpConn) receive(s segment) {
 	// what is large, the next and all taken stays in the buffers that it was read into
 	size := len(s.payload) + s.rest
-	keep := c.stack.bufs != nil && size >= tcpKept && s.seq == c.rcvNxt && size <= int(c.window-c.rcvLen)
+	keep := s.reader.bufs != nil && size >= tcpKept && s.seq == c.rcvNxt && size <= int(c.window-c.rcvLen)
 	if !keep {
-		s.payload = c.stack.whole(s.payload, s.rest)
+		s.payload = s.reader.whole(s.payload, s.rest)
 	}
 	seq, payload, fin := s.seq, s.payload, s.flags&tcpFin != 0
 	if len(payload) == 0 && !fin {
@@ -801,7 +810,7 @@ func (c *tcpConn) receive(s segment) {
 	}
 
 	if keep {
-		c.rcvQueue = c.stack.keep(c.rcvQueue, payload, s.rest)
+		c.rcvQueue = s.reader.keep(c.rcvQueue, payload, s.rest)
 	} else {
 		size = len(payload)
 		c.rcvQueue = buf.MergeBytes(c.rcvQueue, payload)
@@ -961,11 +970,7 @@ func (c *tcpConn) arm(d time.Duration) {
 		return
 	}
 	c.armed = true
-	if c.timer == nil {
-		c.timer = time.AfterFunc(d, c.tick)
-	} else {
-		c.timer.Reset(d)
-	}
+	c.stack.clock.arm(c, d)
 }
 
 // tick does what was put off and what has to be done again
@@ -1042,10 +1047,8 @@ func (c *tcpConn) abort(err error) {
 	if c.err != nil {
 		return
 	}
+	// what is armed finds it gone
 	c.err = err
-	if c.timer != nil {
-		c.timer.Stop()
-	}
 	if c.opened != nil {
 		close(c.opened)
 		c.opened = nil
@@ -1138,7 +1141,7 @@ func (c *tcpConn) WriteMultiBuffer(mb buf.MultiBuffer) error {
 	// a segment is one part of a Buffer, or as much as there is to send if the tun splits it by itself
 	var room [tcpParts][]byte
 	parts := room[:0:1]
-	if c.stack.segmenter != nil {
+	if c.segmenter != nil {
 		parts = room[:0]
 	}
 	for end := c.sndNxt + size; c.sndNxt != end; {
@@ -1157,7 +1160,7 @@ func (c *tcpConn) WriteMultiBuffer(mb buf.MultiBuffer) error {
 		}
 		// the mss may have become smaller while the last segment was written
 		most := min(c.mss, int(c.space()))
-		if c.stack.segmenter != nil {
+		if c.segmenter != nil {
 			most = min(tcpSegment, int(c.space()))
 		}
 		if most > c.mss {
@@ -1183,7 +1186,7 @@ func (c *tcpConn) WriteMultiBuffer(mb buf.MultiBuffer) error {
 		// segments that come in the meantime are taken while this one is written, and acknowledged after it
 		c.sending = true
 		c.mu.Unlock()
-		if s := c.stack.segmenter; s != nil {
+		if s := c.segmenter; s != nil {
 			t := h[c.ipSize:]
 			binary.BigEndian.PutUint16(t[16:], ^checksum(pseudoSum(h[:c.ipSize], protoTCP, len(t)+n)))
 			_ = s.WriteSegment(h, p, c.mss)

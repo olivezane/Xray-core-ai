@@ -235,7 +235,7 @@ func checksum(s uint64) uint16 {
 // writeFragments writes a packet that is larger than mtu to tun in fragments that are not. header is its IP header
 // with what follows that up to payload, which is no more than the header of a UDP packet. id is the number
 // of the packet if it is an IPv6 one
-func writeFragments(tun Tun, mtu int, id uint32, header, payload []byte) error {
+func writeFragments(tun queue, mtu int, id uint32, header, payload []byte) error {
 	var b [ipv6HeaderSize + fragmentHeaderSize + udpHeaderSize]byte
 	size := ipv4HeaderSize
 	if header[0]>>4 == 6 {
