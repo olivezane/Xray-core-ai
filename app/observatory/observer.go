@@ -255,21 +255,22 @@ func (o *Observer) findStatusLocationLockHolderOnly(outbound string) int {
 }
 
 func New(ctx context.Context, config *Config) (*Observer, error) {
-	var outboundManager outbound.Manager
-	var dispatcher routing.Dispatcher
-	err := core.RequireFeatures(ctx, func(om outbound.Manager, rd routing.Dispatcher) {
-		outboundManager = om
-		dispatcher = rd
-	})
-	if err != nil {
-		return nil, errors.New("Cannot get depended features").Base(err)
-	}
 	return &Observer{
-		config:     config,
-		ctx:        ctx,
-		ohm:        outboundManager,
-		dispatcher: dispatcher,
+		config: config,
+		ctx:    ctx,
 	}, nil
+}
+
+// Wire implements core.Wirer: the observer probes the outbounds of the instance
+// through its dispatcher.
+func (o *Observer) Wire(v *core.Instance) (err error) {
+	if o.ohm, err = core.RequireFeature[outbound.Manager](v); err != nil {
+		return err
+	}
+	if o.dispatcher, err = core.RequireFeature[routing.Dispatcher](v); err != nil {
+		return err
+	}
+	return nil
 }
 
 // ConfigObjects is what this package creates from a configuration, for

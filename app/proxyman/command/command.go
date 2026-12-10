@@ -302,10 +302,11 @@ func (s *service) Register(server *grpc.Server) {
 	hs := &handlerServer{
 		s: s.v,
 	}
-	common.Must(s.v.RequireFeatures(func(im inbound.Manager, om outbound.Manager) {
-		hs.ihm = im
-		hs.ohm = om
-	}, false))
+	var err error
+	hs.ihm, err = core.RequireFeature[inbound.Manager](s.v)
+	common.Must(err)
+	hs.ohm, err = core.RequireFeature[outbound.Manager](s.v)
+	common.Must(err)
 	RegisterHandlerServiceServer(server, hs)
 
 	// For compatibility purposes

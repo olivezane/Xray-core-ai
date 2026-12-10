@@ -21,6 +21,11 @@ type Instance struct {
 	downloader *downloader
 	tasker     *cron.Cron
 
+	// ctx and outbound are what the downloader is created from when the
+	// instance is wired: it fetches the assets through the dispatcher.
+	ctx      context.Context
+	outbound string
+
 	mu      sync.Mutex
 	running bool
 }
@@ -49,17 +54,9 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
 	}
 
 	g := &Instance{
-		assets: config.Assets,
-	}
-
-	if len(g.assets) > 0 {
-		var dispatcher routing.Dispatcher
-		if err := core.RequireFeatures(ctx, func(d routing.Dispatcher) {
-			dispatcher = d
-		}); err != nil {
-			return nil, errors.New("failed to get dispatcher for geodata downloader").Base(err)
-		}
-		g.downloader = newDownloader(ctx, dispatcher, config.Outbound)
+		assets:   config.Assets,
+		ctx:      ctx,
+		outbound: config.Outbound,
 	}
 
 	g.tasker = cron.New(
@@ -70,6 +67,20 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
 	errors.LogInfo(ctx, "scheduled geodata reload with cron: ", config.Cron)
 
 	return g, nil
+}
+
+// Wire implements core.Wirer: assets to download are fetched through the
+// dispatcher of the instance.
+func (g *Instance) Wire(v *core.Instance) error {
+	if len(g.assets) == 0 {
+		return nil
+	}
+	dispatcher, err := core.RequireFeature[routing.Dispatcher](v)
+	if err != nil {
+		return errors.New("failed to get dispatcher for geodata downloader").Base(err)
+	}
+	g.downloader = newDownloader(g.ctx, dispatcher, g.outbound)
+	return nil
 }
 
 func (g *Instance) execute() {

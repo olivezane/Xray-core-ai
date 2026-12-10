@@ -16,8 +16,8 @@ type LoggerServer struct {
 
 // RestartLogger implements LoggerService.
 func (s *LoggerServer) RestartLogger(ctx context.Context, request *RestartLoggerRequest) (*RestartLoggerResponse, error) {
-	logger := s.V.GetFeature((*log.Instance)(nil))
-	if logger == nil {
+	logger, ok := core.Feature[*log.Instance](s.V)
+	if !ok {
 		return nil, errors.New("unable to get logger instance")
 	}
 	if err := logger.Close(); err != nil {

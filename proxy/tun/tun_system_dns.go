@@ -50,7 +50,8 @@ var verifyDNSRouting = func(ctx context.Context, inboundTag, source, address str
 	// to one; and a name server pointed at "localhost" is one even when
 	// independent upstreams are configured alongside it, because name servers
 	// are selected per domain.
-	switch dnsFeature := instance.GetFeature(feature_dns.ClientType()).(type) {
+	dnsClient, _ := core.Feature[feature_dns.Client](instance)
+	switch dnsFeature := dnsClient.(type) {
 	case *localdns.Client:
 		return errors.New("DNS feature is the system resolver, takeover would loop")
 	case *appdns.DNS:
@@ -59,7 +60,7 @@ var verifyDNSRouting = func(ctx context.Context, inboundTag, source, address str
 		}
 	}
 
-	router, ok := instance.GetFeature(routing.RouterType()).(routing.Router)
+	router, ok := core.Feature[routing.Router](instance)
 	if !ok {
 		return errors.New("router feature unavailable")
 	}
@@ -80,7 +81,7 @@ var verifyDNSRouting = func(ctx context.Context, inboundTag, source, address str
 		return errors.New("no route for ", address, ":53").Base(err)
 	}
 
-	manager, ok := instance.GetFeature(outbound.ManagerType()).(outbound.Manager)
+	manager, ok := core.Feature[outbound.Manager](instance)
 	if !ok {
 		return errors.New("outbound manager unavailable")
 	}

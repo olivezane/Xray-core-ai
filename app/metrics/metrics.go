@@ -27,11 +27,7 @@ type DebugHandler struct {
 // for management endpoints that share their port with other protocols.
 func NewDebugHandler(ctx context.Context) (http.Handler, error) {
 	p := &DebugHandler{ctx: ctx}
-	if err := core.RequireFeatures(ctx, func(sm feature_stats.Manager) {
-		p.statsManager = sm
-	}); err != nil {
-		return nil, err
-	}
+	p.statsManager, _ = core.Feature[feature_stats.Manager](core.MustFromContext(ctx))
 	return p.httpHandler(), nil
 }
 
@@ -107,11 +103,10 @@ func CounterTree(sm feature_stats.Manager) map[string]map[string]map[string]int6
 }
 
 func (p *DebugHandler) observatoryStatus() any {
-	feature := core.MustFromContext(p.ctx).GetFeature(extension.ObservatoryType())
-	if feature == nil {
+	observatoryFeature, ok := core.Feature[extension.Observatory](core.MustFromContext(p.ctx))
+	if !ok {
 		return nil
 	}
-	observatoryFeature := feature.(extension.Observatory)
 	resp := map[string]*observatory.OutboundStatus{}
 	if o, err := observatoryFeature.GetObservation(context.Background()); err != nil {
 		return err

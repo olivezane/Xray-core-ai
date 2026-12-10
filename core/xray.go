@@ -10,6 +10,7 @@ import (
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/common/serial"
+	"github.com/xtls/xray-core/common/tracker"
 	"github.com/xtls/xray-core/features"
 	"github.com/xtls/xray-core/features/dns"
 	"github.com/xtls/xray-core/features/dns/localdns"
@@ -31,11 +32,6 @@ func ServerType() any {
 	return (*Instance)(nil)
 }
 
-type resolution struct {
-	deps     []reflect.Type
-	callback any
-}
-
 func getFeature(allFeatures []features.Feature, t reflect.Type) features.Feature {
 	for _, f := range allFeatures {
 		if reflect.TypeOf(f.Type()) == t {
@@ -45,49 +41,102 @@ func getFeature(allFeatures []features.Feature, t reflect.Type) features.Feature
 	return nil
 }
 
-func (r *resolution) callbackResolution(allFeatures []features.Feature) error {
-	callback := reflect.ValueOf(r.callback)
-	var input []reflect.Value
-	callbackType := callback.Type()
-	for pt := range callbackType.Ins() {
-		for _, f := range allFeatures {
-			if reflect.TypeOf(f).AssignableTo(pt) {
-				input = append(input, reflect.ValueOf(f))
-				break
-			}
-		}
-	}
+// Wirer is a feature that uses other features of its instance.
+//
+// Building an instance is three steps, one after the other, in New: every app of
+// the configuration is created, then every feature that implements Wirer is
+// wired, then the inbounds and outbounds are added. A feature's creator only
+// reads its own configuration; Wire is where it looks up the features it works
+// with, by calling Feature or RequireFeature. Because every feature exists by the
+// time any of them is wired, it does not matter which of them the configuration
+// lists first, and two features that use each other (the router and the
+// dispatcher) need no help to find each other.
+//
+// A feature that needs nothing from the others does not implement Wirer.
+type Wirer interface {
+	Wire(v *Instance) error
+}
 
-	if len(input) != callbackType.NumIn() {
-		panic("Can't get all input parameters")
+// Feature returns the feature of v that is a T, and false when v has none. T is
+// what the feature says it is in Type: an interface for a feature whose Type is
+// a pointer to one, e.g. core.Feature[routing.Router](v), or the pointer type of
+// a feature whose Type is itself, e.g. core.Feature[*commander.Commander](v).
+func Feature[T any](v *Instance) (T, bool) {
+	if f, ok := v.GetFeature((*T)(nil)).(T); ok {
+		return f, true
 	}
-
-	var err error
-	ret := callback.Call(input)
-	errInterface := reflect.TypeFor[error]()
-	for _, r := range slices.Backward(ret) {
-		if r.Type() == errInterface {
-			v := r.Interface()
-			if v != nil {
-				err = v.(error)
-			}
-			break
-		}
+	if reflect.TypeFor[T]().Kind() == reflect.Pointer {
+		f, ok := v.GetFeature(*new(T)).(T)
+		return f, ok
 	}
+	var zero T
+	return zero, false
+}
 
-	return err
+// MustFeature is Feature for a feature every instance has: the dispatcher and
+// the inbound and outbound managers of a configuration, or a default core.New
+// adds when the configuration names none (DNS, policy, router, stats). An
+// instance without one is broken, so this panics, naming the feature.
+func MustFeature[T any](v *Instance) T {
+	f, err := RequireFeature[T](v)
+	if err != nil {
+		panic(err)
+	}
+	return f
+}
+
+// Connections returns the table every connection of v is registered in, the
+// one its inbound manager keeps, so that the instance can report and close all
+// of them. It is nil when there is no instance, e.g. for a handler built bare in
+// a unit test, or when the inbound manager keeps no table.
+func Connections(v *Instance) *tracker.Registry {
+	if v == nil {
+		return nil
+	}
+	manager, ok := Feature[inbound.Manager](v)
+	if !ok {
+		return nil
+	}
+	table, ok := manager.(interface{ Connections() *tracker.Registry })
+	if !ok {
+		return nil
+	}
+	return table.Connections()
+}
+
+// RequireFeature is Feature for a feature the caller cannot work without: an
+// instance that has none is an error naming the feature.
+func RequireFeature[T any](v *Instance) (T, error) {
+	f, ok := Feature[T](v)
+	if !ok {
+		return f, errors.New("this instance has no ", reflect.TypeFor[T]().String())
+	}
+	return f, nil
 }
 
 // Instance combines all Xray features.
 type Instance struct {
-	statusLock                 sync.Mutex
-	features                   []features.Feature
-	pendingResolutions         []resolution
-	pendingOptionalResolutions []resolution
-	running                    bool
-	resolveLock                sync.Mutex
+	statusLock sync.Mutex
+	running    bool
+
+	// featuresLock guards features. It is not statusLock: Start and Close hold
+	// that one while features start and stop, and a feature may look up others
+	// then.
+	featuresLock sync.RWMutex
+	features     []features.Feature
+
+	// dialerDeps is what a dial of this instance resolves and chains through;
+	// every context of the instance carries a pointer to it.
+	dialerDeps internet.DialerDeps
 
 	ctx context.Context
+}
+
+// featureList returns the features of the instance, in the order they were added.
+func (s *Instance) featureList() []features.Feature {
+	s.featuresLock.RLock()
+	defer s.featuresLock.RUnlock()
+	return slices.Clone(s.features)
 }
 
 // Instance state
@@ -147,20 +196,6 @@ func addOutboundHandlers(server *Instance, configs []*OutboundHandlerConfig) err
 	}
 
 	return nil
-}
-
-// RequireFeatures is a helper function to require features from Instance in context.
-// See Instance.RequireFeatures for more information.
-func RequireFeatures(ctx context.Context, callback any) error {
-	v := MustFromContext(ctx)
-	return v.RequireFeatures(callback, false)
-}
-
-// OptionalFeatures is a helper function to acquire features from Instance in context.
-// See Instance.RequireFeatures for more information.
-func OptionalFeatures(ctx context.Context, callback any) error {
-	v := MustFromContext(ctx)
-	return v.RequireFeatures(callback, true)
 }
 
 // New returns a new Xray instance based on given configuration.
@@ -223,20 +258,14 @@ func initInstanceWithConfig(config *Config, server *Instance) (bool, error) {
 		}
 	}
 
-	internet.InitSystemDialer(
-		server.GetFeature(dns.ClientType()).(dns.Client),
-		func() outbound.Manager {
-			obm, _ := server.GetFeature(outbound.ManagerType()).(outbound.Manager)
-			return obm
-		}(),
-	)
-
-	server.resolveLock.Lock()
-	if server.pendingResolutions != nil {
-		server.resolveLock.Unlock()
-		return true, errors.New("not all dependencies are resolved.")
+	if err := server.wire(); err != nil {
+		return true, err
 	}
-	server.resolveLock.Unlock()
+
+	// Every context the instance gives out points at these, so filling them in
+	// now, before any handler exists, is what every dial of the instance sees.
+	server.dialerDeps.DNS, _ = Feature[dns.Client](server)
+	server.dialerDeps.Outbounds, _ = Feature[outbound.Manager](server)
 
 	if err := addInboundHandlers(server, config.Inbound); err != nil {
 		return true, err
@@ -267,7 +296,7 @@ func (s *Instance) Close() error {
 	s.running = false
 
 	var errs []any
-	for _, f := range slices.Backward(s.features) {
+	for _, f := range slices.Backward(s.featureList()) {
 		if err := f.Close(); err != nil {
 			errs = append(errs, err)
 		}
@@ -279,106 +308,49 @@ func (s *Instance) Close() error {
 	return nil
 }
 
-// RequireFeatures registers a callback, which will be called when all dependent features are registered.
-// The callback must be a func(). All its parameters must be features.Feature.
-func (s *Instance) RequireFeatures(callback any, optional bool) error {
-	callbackType := reflect.TypeOf(callback)
-	if callbackType.Kind() != reflect.Func {
-		panic("not a function")
-	}
-
-	var featureTypes []reflect.Type
-	for in := range callbackType.Ins() {
-		featureTypes = append(featureTypes, reflect.PointerTo(in))
-	}
-
-	r := resolution{
-		deps:     featureTypes,
-		callback: callback,
-	}
-
-	s.resolveLock.Lock()
-	foundAll := true
-	for _, d := range r.deps {
-		f := getFeature(s.features, d)
-		if f == nil {
-			foundAll = false
-			break
+// wire wires every feature of the instance, in the order they were added. It
+// runs once every feature exists, so each one can find the ones it works with.
+func (s *Instance) wire() error {
+	for _, f := range s.featureList() {
+		if w, ok := f.(Wirer); ok {
+			if err := w.Wire(s); err != nil {
+				return err
+			}
 		}
 	}
-	if foundAll {
-		s.resolveLock.Unlock()
-		return r.callbackResolution(s.features)
-	} else {
-		if optional {
-			s.pendingOptionalResolutions = append(s.pendingOptionalResolutions, r)
-		} else {
-			s.pendingResolutions = append(s.pendingResolutions, r)
-		}
-		s.resolveLock.Unlock()
-		return nil
-	}
+	return nil
 }
 
-// AddFeature registers a feature into current Instance.
+// AddFeature adds a feature to the instance. While the instance is being built
+// the feature is only added: New wires every feature once all of them exist. A
+// feature added to a running instance is wired and started at once. Either way
+// it is a feature of the instance from then on: GetFeature finds it and Close
+// closes it.
 func (s *Instance) AddFeature(feature features.Feature) error {
 	if s.IsRunning() {
+		if w, ok := feature.(Wirer); ok {
+			if err := w.Wire(s); err != nil {
+				return err
+			}
+		}
 		if err := feature.Start(); err != nil {
-			errors.LogInfoInner(s.ctx, err, "failed to start feature")
+			// Release whatever Start opened before it failed: the feature is
+			// not added, so Close of the instance would never reach it.
+			_ = feature.Close()
+			return errors.New("failed to start feature").Base(err)
 		}
-		return nil
 	}
 
-	s.resolveLock.Lock()
+	s.featuresLock.Lock()
 	s.features = append(s.features, feature)
-
-	var availableResolution []resolution
-	var pending []resolution
-	for _, r := range s.pendingResolutions {
-		foundAll := true
-		for _, d := range r.deps {
-			f := getFeature(s.features, d)
-			if f == nil {
-				foundAll = false
-				break
-			}
-		}
-		if foundAll {
-			availableResolution = append(availableResolution, r)
-		} else {
-			pending = append(pending, r)
-		}
-	}
-	s.pendingResolutions = pending
-
-	var pendingOptional []resolution
-	for _, r := range s.pendingOptionalResolutions {
-		foundAll := true
-		for _, d := range r.deps {
-			f := getFeature(s.features, d)
-			if f == nil {
-				foundAll = false
-				break
-			}
-		}
-		if foundAll {
-			availableResolution = append(availableResolution, r)
-		} else {
-			pendingOptional = append(pendingOptional, r)
-		}
-	}
-	s.pendingOptionalResolutions = pendingOptional
-	s.resolveLock.Unlock()
-
-	var err error
-	for _, r := range availableResolution {
-		err = r.callbackResolution(s.features) // only return the last error for now
-	}
-	return err
+	s.featuresLock.Unlock()
+	return nil
 }
 
 // GetFeature returns a feature of the given type, or nil if such feature is not registered.
 func (s *Instance) GetFeature(featureType any) features.Feature {
+	s.featuresLock.RLock()
+	defer s.featuresLock.RUnlock()
 	return getFeature(s.features, reflect.TypeOf(featureType))
 }
 
@@ -391,7 +363,7 @@ func (s *Instance) Start() error {
 	defer s.statusLock.Unlock()
 
 	s.running = true
-	for _, f := range s.features {
+	for _, f := range s.featureList() {
 		if err := f.Start(); err != nil {
 			return err
 		}

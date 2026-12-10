@@ -4,6 +4,7 @@ package buf_test
 
 import (
 	"crypto/rand"
+	"io"
 	"net"
 	"testing"
 
@@ -13,6 +14,13 @@ import (
 	"github.com/xtls/xray-core/testing/servers/tcp"
 	"golang.org/x/sync/errgroup"
 )
+
+// TestReadVReaderInterface lives here rather than with the other reader
+// interfaces because OpenBSD has no ReadVReader type.
+func TestReadVReaderInterface(t *testing.T) {
+	_ = io.Reader(new(ReadVReader))
+	_ = Reader(new(ReadVReader))
+}
 
 func TestReadvReader(t *testing.T) {
 	tcpServer := &tcp.Server{

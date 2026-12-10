@@ -296,6 +296,7 @@ func (w *ServerWorker) bindXUDP(ctx context.Context, meta *FrameMetadata, reader
 		w.invalidateUnknownLocked(s.ID)
 		w.sessions[s.ID] = s
 		XUDPManager.Map[meta.GlobalID] = x
+		scheduleXUDPSweepLocked()
 		x.binding, x.Expire = s, time.Time{}
 		w.scheduleLocked(s)
 		w.Unlock()

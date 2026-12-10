@@ -114,17 +114,13 @@ func (t *Handler) Init(ctx context.Context, pm policy.Manager, dispatcher routin
 	// the connections of every other inbound, so that one snapshot and one close
 	// reach them too. Without an instance (a bare handler in a unit test) the
 	// handler keeps a table of its own.
-	t.sessions = tracker.NewRegistry()
-	if instance := core.FromContext(ctx); instance != nil {
-		if manager, ok := instance.GetFeature(finbound.ManagerType()).(interface {
-			Connections() *tracker.Registry
-		}); ok {
-			t.sessions = manager.Connections()
-		}
+	t.sessions = core.Connections(core.FromContext(ctx))
+	if t.sessions == nil {
+		t.sessions = tracker.NewRegistry()
 	}
 
 	if len(t.tag) > 0 && pm.ForSystem().Stats.InboundUplink {
-		statsManager := core.MustFromContext(ctx).GetFeature(stats.ManagerType()).(stats.Manager)
+		statsManager := core.MustFeature[stats.Manager](core.MustFromContext(ctx))
 		name := "inbound>>>" + t.tag + ">>>traffic>>>uplink"
 		c, _ := statsManager.GetOrRegisterCounter(name)
 		if c != nil {
@@ -132,7 +128,7 @@ func (t *Handler) Init(ctx context.Context, pm policy.Manager, dispatcher routin
 		}
 	}
 	if len(t.tag) > 0 && pm.ForSystem().Stats.InboundDownlink {
-		statsManager := core.MustFromContext(ctx).GetFeature(stats.ManagerType()).(stats.Manager)
+		statsManager := core.MustFeature[stats.Manager](core.MustFromContext(ctx))
 		name := "inbound>>>" + t.tag + ">>>traffic>>>downlink"
 		c, _ := statsManager.GetOrRegisterCounter(name)
 		if c != nil {
@@ -353,11 +349,20 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config any) (any, error) {
+			v := core.MustFromContext(ctx)
+			pm, err := core.RequireFeature[policy.Manager](v)
+			if err != nil {
+				return nil, err
+			}
+			dispatcher, err := core.RequireFeature[routing.Dispatcher](v)
+			if err != nil {
+				return nil, err
+			}
 			t := &Handler{config: config.(*Config)}
-			err := core.RequireFeatures(ctx, func(pm policy.Manager, dispatcher routing.Dispatcher) error {
-				return t.Init(ctx, pm, dispatcher)
-			})
-			return t, err
+			if err := t.Init(ctx, pm, dispatcher); err != nil {
+				return nil, err
+			}
+			return t, nil
 		},
 	},
 }

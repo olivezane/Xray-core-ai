@@ -8,6 +8,7 @@ package headers
 
 import (
 	"context"
+	"sync"
 
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/transport/internet"
@@ -24,13 +25,20 @@ var All = []internet.Header{
 	{Config: (*noop.ConnectionConfig)(nil), New: noop.NewNoOpConnectionHeader},
 }
 
-func init() {
-	common.Must(internet.SetHeaders(All))
-	// A header's settings cross the API by name like a transport's, so the names
-	// of this build are installed beside the headers.
-	settings := make([]any, 0, len(All))
-	for _, header := range All {
-		settings = append(settings, header.Config)
-	}
-	common.Must(internet.SetStreamSettings(settings))
+var installOnce sync.Once
+
+// Install makes All the stream headers of this build. main/distro/all calls it
+// from Wire, and a test that builds a header calls it itself; calling it again
+// changes nothing.
+func Install() {
+	installOnce.Do(func() {
+		common.Must(internet.SetHeaders(All))
+		// A header's settings cross the API by name like a transport's, so the
+		// names of this build are installed beside the headers.
+		settings := make([]any, 0, len(All))
+		for _, header := range All {
+			settings = append(settings, header.Config)
+		}
+		common.Must(internet.SetStreamSettings(settings))
+	})
 }

@@ -263,11 +263,15 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config any) (any, error) {
+			pm, err := core.RequireFeature[policy.Manager](core.MustFromContext(ctx))
+			if err != nil {
+				return nil, err
+			}
 			d := new(DokodemoDoor)
-			err := core.RequireFeatures(ctx, func(pm policy.Manager) error {
-				return d.Init(config.(*Config), pm, session.SockoptFromContext(ctx))
-			})
-			return d, err
+			if err := d.Init(config.(*Config), pm, session.SockoptFromContext(ctx)); err != nil {
+				return nil, err
+			}
+			return d, nil
 		},
 	},
 }

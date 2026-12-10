@@ -28,8 +28,6 @@ import (
 	// transports and headers wired the same way the binary has them, plus what
 	// the binary installs through main/distro/all's Wire.
 	"github.com/xtls/xray-core/main/distro/all"
-	_ "github.com/xtls/xray-core/transport/internet/headers"
-	_ "github.com/xtls/xray-core/transport/internet/transports"
 )
 
 // init stands in for main, which calls all.Wire in the binary.

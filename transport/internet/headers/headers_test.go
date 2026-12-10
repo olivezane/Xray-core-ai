@@ -2,6 +2,7 @@ package headers
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -91,4 +92,10 @@ func TestBrokenListIsReported(t *testing.T) {
 	if _, err := internet.CreatePacketHeader((*noop.Config)(nil)); err != nil {
 		t.Errorf("a rejected header list was installed anyway: %v", err)
 	}
+}
+
+// TestMain installs the list under test, the way main/distro/all does.
+func TestMain(m *testing.M) {
+	Install()
+	os.Exit(m.Run())
 }

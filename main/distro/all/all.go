@@ -70,13 +70,11 @@ import (
 	proxyvmessoutbound "github.com/xtls/xray-core/proxy/vmess/outbound"
 	proxywireguard "github.com/xtls/xray-core/proxy/wireguard"
 
-	// Transports. The list itself is transport/internet/transports.
-	_ "github.com/xtls/xray-core/transport/internet/reality"
-	_ "github.com/xtls/xray-core/transport/internet/tls"
-	_ "github.com/xtls/xray-core/transport/internet/transports"
-
-	// Transport headers. The list itself is transport/internet/headers.
-	_ "github.com/xtls/xray-core/transport/internet/headers"
+	// Transports and their headers. The lists themselves are
+	// transport/internet/transports and transport/internet/headers; Wire installs
+	// them.
+	"github.com/xtls/xray-core/transport/internet/headers"
+	"github.com/xtls/xray-core/transport/internet/transports"
 
 	// Fix dependency cycle caused by core import in internet package. Wire
 	// installs it, because it cannot install itself without an init().
@@ -192,14 +190,17 @@ func configFormats() []*core.ConfigFormat {
 }
 
 // Wire installs the parts of this build that a package cannot install for
-// itself: the configuration table above, the configuration formats, the config
-// builder of core, the environment-backed settings and the tagged dialer, which
+// itself: the configuration table above, the stream transports and headers, the
+// configuration formats, the config builder of core, the environment-backed
+// settings and the tagged dialer, which
 // needs core while core cannot import it. Everything else in this file is a plain
 // import, so this function is the whole runtime wiring of a build, and calling it
 // twice is the same as calling it once.
 func Wire() {
 	wireOnce.Do(func() {
 		common.Must(common.SetConfigObjects(configObjects()))
+		transports.Install()
+		headers.Install()
 		common.Must(core.SetConfigFormats(configFormats()))
 		serial.Install()
 		conf.SetConfigureFilePostProcessingStages([]conf.ConfigureFilePostProcessingStage{&conf.FakeDNSPostProcessingStage{}})

@@ -51,7 +51,7 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
 
 	v := core.MustFromContext(ctx)
 	server := &Server{
-		policyManager: v.GetFeature(policy.ManagerType()).(policy.Manager),
+		policyManager: core.MustFeature[policy.Manager](v),
 		validator:     validator,
 	}
 

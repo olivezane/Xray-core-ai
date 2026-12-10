@@ -56,7 +56,7 @@ type Client struct {
 
 func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
 	v := core.MustFromContext(ctx)
-	p := v.GetFeature(policy.ManagerType()).(policy.Manager)
+	p := core.MustFeature[policy.Manager](v)
 
 	streamSettings := session.StreamSettingsFromContext(ctx).(*internet.MemoryStreamConfig)
 	transportConfig, ok := streamSettings.ProtocolSettings.(*masque.Config)

@@ -69,11 +69,15 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config any) (any, error) {
+			dispatcher, err := core.RequireFeature[routing.Dispatcher](core.MustFromContext(ctx))
+			if err != nil {
+				return nil, err
+			}
 			l := new(Loopback)
-			err := core.RequireFeatures(ctx, func(dispatcherInstance routing.Dispatcher) error {
-				return l.init(config.(*Config), dispatcherInstance)
-			})
-			return l, err
+			if err := l.init(config.(*Config), dispatcher); err != nil {
+				return nil, err
+			}
+			return l, nil
 		},
 	},
 }

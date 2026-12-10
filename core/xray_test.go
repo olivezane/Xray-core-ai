@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/xtls/xray-core/app/dispatcher"
@@ -14,6 +15,7 @@ import (
 	. "github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/dns"
 	"github.com/xtls/xray-core/features/dns/localdns"
+	"github.com/xtls/xray-core/features/routing"
 	all "github.com/xtls/xray-core/main/distro/all"
 	"github.com/xtls/xray-core/proxy/dokodemo"
 	"github.com/xtls/xray-core/proxy/vmess"
@@ -21,18 +23,26 @@ import (
 	"github.com/xtls/xray-core/testing/servers/tcp"
 )
 
-func TestXrayDependency(t *testing.T) {
+func TestFeatureFindsByInterface(t *testing.T) {
 	instance := new(Instance)
+	client := localdns.New()
+	if err := instance.AddFeature(client); err != nil {
+		t.Fatal(err)
+	}
 
-	wait := make(chan bool, 1)
-	instance.RequireFeatures(func(d dns.Client) {
-		if d == nil {
-			t.Error("expected dns client fulfilled, but actually nil")
-		}
-		wait <- true
-	}, false)
-	instance.AddFeature(localdns.New())
-	<-wait
+	got, ok := Feature[dns.Client](instance)
+	if !ok || got != dns.Client(client) {
+		t.Fatalf("Feature[dns.Client] = %v, %v; want the local DNS client", got, ok)
+	}
+	if _, err := RequireFeature[dns.Client](instance); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Feature[routing.Router](instance); ok {
+		t.Fatal("Feature[routing.Router] found a router the instance does not have")
+	}
+	if _, err := RequireFeature[routing.Router](instance); err == nil || !strings.Contains(err.Error(), "routing.Router") {
+		t.Fatalf("RequireFeature[routing.Router] error = %v, want one naming routing.Router", err)
+	}
 }
 
 func TestXrayClose(t *testing.T) {

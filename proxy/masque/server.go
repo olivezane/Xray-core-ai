@@ -169,7 +169,7 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
 	}
 	s := &Server{
 		validator:  users,
-		dispatcher: v.GetFeature(routing.DispatcherType()).(routing.Dispatcher),
+		dispatcher: core.MustFeature[routing.Dispatcher](v),
 		ctx:        core.ToBackgroundDetachedContext(ctx),
 		mtu:        mtu,
 		pools:      pools,

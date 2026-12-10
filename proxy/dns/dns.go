@@ -497,13 +497,18 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config any) (any, error) {
+			v := core.MustFromContext(ctx)
+			dnsClient, err := core.RequireFeature[dns.Client](v)
+			if err != nil {
+				return nil, err
+			}
+			policyManager, err := core.RequireFeature[policy.Manager](v)
+			if err != nil {
+				return nil, err
+			}
 			h := new(Handler)
-			if err := core.RequireFeatures(ctx, func(dnsClient dns.Client, policyManager policy.Manager) error {
-				_ = core.OptionalFeatures(ctx, func(fdns dns.FakeDNSEngine) { // fake DNS is optional
-					h.fdns = fdns
-				})
-				return h.Init(config.(*Config), dnsClient, policyManager)
-			}); err != nil {
+			h.fdns, _ = core.Feature[dns.FakeDNSEngine](v) // fake DNS is optional
+			if err := h.Init(config.(*Config), dnsClient, policyManager); err != nil {
 				return nil, err
 			}
 			return h, nil

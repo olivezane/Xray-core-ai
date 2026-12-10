@@ -492,7 +492,7 @@ func sourceBlockRule(ip []byte) *router.RoutingRule {
 func newRouteTestContext(t *testing.T, withDNSApp bool, nameServers []*appdns.NameServer, rules []*router.RoutingRule) context.Context {
 	t.Helper()
 
-	apps := []*serial.TypedMessage{
+	apps := []any{
 		serial.ToTypedMessage(&dispatcher.Config{}),
 		serial.ToTypedMessage(&proxyman.InboundConfig{}),
 		serial.ToTypedMessage(&proxyman.OutboundConfig{}),

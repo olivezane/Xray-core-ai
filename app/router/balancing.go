@@ -6,9 +6,7 @@ import (
 	sync "sync"
 
 	"github.com/xtls/xray-core/app/observatory"
-	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"
-	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/extension"
 	"github.com/xtls/xray-core/features/outbound"
 )
@@ -19,6 +17,14 @@ type BalancingStrategy interface {
 
 type BalancingPrincipleTarget interface {
 	GetPrincipleTarget([]string) []string
+}
+
+// observatoryUser is a strategy that picks from the health reports of an
+// observatory. A balancer whose strategy needs one cannot work without it, so
+// the router refuses to build that balancer instead of letting it fall back on
+// every pick.
+type observatoryUser interface {
+	needsObservatory() bool
 }
 
 type RoundRobinStrategy struct {
@@ -33,11 +39,14 @@ type RoundRobinStrategy struct {
 func (s *RoundRobinStrategy) InjectContext(ctx context.Context) {
 	s.ctx = ctx
 	if len(s.FallbackTag) > 0 {
-		common.Must(core.RequireFeatures(s.ctx, func(observatory extension.Observatory) error {
-			s.observatory = observatory
-			return nil
-		}))
+		s.observatory = observatoryOf(ctx)
 	}
+}
+
+// needsObservatory implements observatoryUser: with a fallback tag, round robin
+// skips outbounds the observatory reports dead.
+func (s *RoundRobinStrategy) needsObservatory() bool {
+	return len(s.FallbackTag) > 0
 }
 
 func (s *RoundRobinStrategy) GetPrincipleTarget(strings []string) []string {
@@ -133,6 +142,13 @@ func (b *Balancer) PickOutbound() (string, error) {
 		return "", errors.New("balancing strategy returns empty tag")
 	}
 	return tag, nil
+}
+
+// needsObservatory reports whether the strategy of b picks from observatory
+// reports.
+func (b *Balancer) needsObservatory() bool {
+	user, ok := b.strategy.(observatoryUser)
+	return ok && user.needsObservatory()
 }
 
 func (b *Balancer) InjectContext(ctx context.Context) {

@@ -24,7 +24,7 @@ import (
 	"github.com/xtls/xray-core/testing/configs"
 	"github.com/xtls/xray-core/testing/servers/tcp"
 	"github.com/xtls/xray-core/testing/servers/udp"
-	_ "github.com/xtls/xray-core/transport/internet/transports"
+	"github.com/xtls/xray-core/transport/internet/transports"
 )
 
 type staticHandler struct{}
@@ -501,6 +501,7 @@ func TestDNSRules(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
+	transports.Install()
 	configs.MustInstall(dnsapp.ConfigObjects, dns_proxy.ConfigObjects, dokodemo.ConfigObjects)
 	os.Exit(m.Run())
 }

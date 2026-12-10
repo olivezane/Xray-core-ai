@@ -11,6 +11,7 @@ import (
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/dns"
+	"github.com/xtls/xray-core/features/extension"
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/features/routing"
 	routing_dns "github.com/xtls/xray-core/features/routing/dns"
@@ -24,7 +25,10 @@ type Router struct {
 	balancers      atomic.Pointer[map[string]*Balancer]
 	dns            dns.Client
 
-	ctx        context.Context
+	ctx context.Context
+	// config is what the router was created from, kept until Wire builds the
+	// rules from it.
+	config     *Config
 	ohm        outbound.Manager
 	dispatcher routing.Dispatcher
 	mu         sync.Mutex
@@ -137,6 +141,9 @@ func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
 		}
 		balancer.InjectContext(r.ctx)
 		balancer.strategyName = strategyName(rule.Strategy)
+		if balancer.needsObservatory() && observatoryOf(r.ctx) == nil {
+			return errors.New("balancer ", rule.Tag, " uses strategy ", balancer.strategyName, ", which needs an observatory: add \"observatory\" or \"burstObservatory\" to the \"api\" block")
+		}
 		newBalancers[rule.Tag] = balancer
 	}
 
@@ -320,13 +327,43 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config any) (any, error) {
-			r := new(Router)
-			if err := core.RequireFeatures(ctx, func(d dns.Client, ohm outbound.Manager, dispatcher routing.Dispatcher) error {
-				return r.Init(ctx, config.(*Config), d, ohm, dispatcher)
-			}); err != nil {
-				return nil, err
-			}
-			return r, nil
+			return &Router{ctx: ctx, config: config.(*Config)}, nil
 		},
 	},
+}
+
+// Wire implements core.Wirer: the router resolves domains with the DNS of the
+// instance, and its balancers pick among the outbounds and probe them through the
+// dispatcher. The rules are built here, once those exist.
+func (r *Router) Wire(v *core.Instance) error {
+	d, err := core.RequireFeature[dns.Client](v)
+	if err != nil {
+		return err
+	}
+	ohm, err := core.RequireFeature[outbound.Manager](v)
+	if err != nil {
+		return err
+	}
+	dispatcher, err := core.RequireFeature[routing.Dispatcher](v)
+	if err != nil {
+		return err
+	}
+	if err := r.Init(r.ctx, r.config, d, ohm, dispatcher); err != nil {
+		return err
+	}
+	// The rules are built; the configuration they came from is not needed again.
+	r.config = nil
+	return nil
+}
+
+// observatoryOf returns the observatory of the instance ctx belongs to, or nil
+// when there is no instance or it observes nothing: a balancer then picks without
+// health reports.
+func observatoryOf(ctx context.Context) extension.Observatory {
+	v := core.FromContext(ctx)
+	if v == nil {
+		return nil
+	}
+	o, _ := core.Feature[extension.Observatory](v)
+	return o
 }

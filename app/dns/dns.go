@@ -15,7 +15,9 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/utils"
+	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/dns"
+	"github.com/xtls/xray-core/features/routing"
 )
 
 // DNS is a DNS rely server.
@@ -195,6 +197,23 @@ func New(ctx context.Context, config *Config) (*DNS, error) {
 // Type implements common.HasType.
 func (*DNS) Type() any {
 	return dns.ClientType()
+}
+
+// Wire implements core.Wirer: a remote name server sends its queries through the
+// dispatcher of the instance, and a "fakedns" one answers from its fake DNS pool,
+// so the name servers are created here, once those exist.
+func (s *DNS) Wire(v *core.Instance) error {
+	dispatcher, err := core.RequireFeature[routing.Dispatcher](v)
+	if err != nil {
+		return err
+	}
+	fakeDNS, _ := core.Feature[dns.FakeDNSEngine](v)
+	for _, client := range s.clients {
+		if err := client.connect(dispatcher, fakeDNS); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Start implements common.Runnable.

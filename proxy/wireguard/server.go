@@ -54,8 +54,8 @@ type Server struct {
 
 func NewServer(ctx context.Context, conf *DeviceConfig) (*Server, error) {
 	v := core.MustFromContext(ctx)
-	p := v.GetFeature(policy.ManagerType()).(policy.Manager)
-	d := v.GetFeature(routing.DispatcherType()).(routing.Dispatcher)
+	p := core.MustFeature[policy.Manager](v)
+	d := core.MustFeature[routing.Dispatcher](v)
 
 	inbound := session.InboundFromContext(ctx)
 	content := session.ContentFromContext(ctx)
@@ -64,7 +64,7 @@ func NewServer(ctx context.Context, conf *DeviceConfig) (*Server, error) {
 	var uplinkCounter stats.Counter
 	var downlinkCounter stats.Counter
 	if len(tag) > 0 && p.ForSystem().Stats.InboundUplink {
-		statsManager := v.GetFeature(stats.ManagerType()).(stats.Manager)
+		statsManager := core.MustFeature[stats.Manager](v)
 		name := "inbound>>>" + tag + ">>>traffic>>>uplink"
 		c, _ := statsManager.GetOrRegisterCounter(name)
 		if c != nil {
@@ -72,7 +72,7 @@ func NewServer(ctx context.Context, conf *DeviceConfig) (*Server, error) {
 		}
 	}
 	if len(tag) > 0 && p.ForSystem().Stats.InboundDownlink {
-		statsManager := v.GetFeature(stats.ManagerType()).(stats.Manager)
+		statsManager := core.MustFeature[stats.Manager](v)
 		name := "inbound>>>" + tag + ">>>traffic>>>downlink"
 		c, _ := statsManager.GetOrRegisterCounter(name)
 		if c != nil {

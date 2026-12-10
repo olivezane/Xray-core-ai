@@ -10,12 +10,12 @@ import (
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/net/cnc"
+	"github.com/xtls/xray-core/common/pipe"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/features/dns"
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/transport"
 	"github.com/xtls/xray-core/transport/internet/stat"
-	"github.com/xtls/xray-core/transport/pipe"
 )
 
 // Dialer is the interface for dialing outbound connections.
@@ -62,15 +62,41 @@ func DestIpAddress() net.IP {
 	return effectiveSystemDialer.DestIpAddress()
 }
 
-var (
-	dnsClient dns.Client
-	obm       outbound.Manager
-)
+// DialerDeps is what a dial takes from the instance it belongs to: the DNS
+// client a domainStrategy resolves with and the outbound manager a dialerProxy
+// goes through.
+//
+// They used to be process globals that every new instance overwrote, so with
+// two instances in one process (tests, or a reload whose new instance failed to
+// build) one instance resolved and chained through the other's. Each instance
+// now puts its own into every context it hands out, and a dial reads them from
+// its context.
+type DialerDeps struct {
+	DNS       dns.Client
+	Outbounds outbound.Manager
+}
 
-func LookupForIP(domain string, strategy DomainStrategy, localAddr net.Address) ([]net.IP, error) {
-	if dnsClient == nil {
+type dialerDepsKey struct{}
+
+// ContextWithDialerDeps returns ctx carrying deps. core puts each instance's
+// deps into the contexts it creates; nothing else needs to call it.
+func ContextWithDialerDeps(ctx context.Context, deps *DialerDeps) context.Context {
+	return context.WithValue(ctx, dialerDepsKey{}, deps)
+}
+
+// DialerDepsFromContext returns the deps ctx carries, or nil.
+func DialerDepsFromContext(ctx context.Context) *DialerDeps {
+	deps, _ := ctx.Value(dialerDepsKey{}).(*DialerDeps)
+	return deps
+}
+
+// LookupForIP resolves domain with the DNS client of the instance ctx belongs to.
+func LookupForIP(ctx context.Context, domain string, strategy DomainStrategy, localAddr net.Address) ([]net.IP, error) {
+	deps := DialerDepsFromContext(ctx)
+	if deps == nil || deps.DNS == nil {
 		return nil, errors.New("DNS client not initialized")
 	}
+	dnsClient := deps.DNS
 
 	ips, _, err := dnsClient.LookupIP(domain, dns.IPOption{
 		IPv4Enable: (localAddr == nil && strategy.PreferIP4()) || (localAddr != nil && localAddr.Family().IsIPv4() && (strategy.PreferIP4() || strategy.FallbackIP4())),
@@ -236,7 +262,7 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 		if outboundName == "freedom" && dest.Network == net.Network_UDP && origTargetAddr != nil && src == nil {
 			finalStrategy = finalStrategy.GetDynamicStrategy(origTargetAddr.Family())
 		}
-		ips, err := LookupForIP(dest.Address.Domain(), finalStrategy, src)
+		ips, err := LookupForIP(ctx, dest.Address.Domain(), finalStrategy, src)
 		if err != nil {
 			if sockopt.DomainStrategy.ForceIP() {
 				errors.LogErrorInner(ctx, err, "failed to resolve ip for: ", dest.Address.Domain())
@@ -252,10 +278,11 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 	}
 
 	if len(sockopt.DialerProxy) > 0 {
-		if obm == nil {
+		deps := DialerDepsFromContext(ctx)
+		if deps == nil || deps.Outbounds == nil {
 			return nil, errors.New("there is no outbound manager for dialerProxy")
 		}
-		h := obm.GetHandler(sockopt.DialerProxy)
+		h := deps.Outbounds.GetHandler(sockopt.DialerProxy)
 		if h == nil {
 			return nil, errors.New("there is no outbound handler for dialerProxy")
 		}
@@ -265,7 +292,4 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 	return effectiveSystemDialer.Dial(ctx, src, dest, sockopt)
 }
 
-func InitSystemDialer(dc dns.Client, om outbound.Manager) {
-	dnsClient = dc
-	obm = om
-}
+

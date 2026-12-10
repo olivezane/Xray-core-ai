@@ -1,6 +1,7 @@
 package transports
 
 import (
+	"os"
 	"testing"
 
 	"github.com/xtls/xray-core/transport/internet"
@@ -88,4 +89,10 @@ func TestDefaultsSurviveTheMove(t *testing.T) {
 	if hysteriaConfig.(*hysteria.Config).UdpIdleTimeout != 60 {
 		t.Errorf("hysteria defaults changed: %#v", hysteriaConfig)
 	}
+}
+
+// TestMain installs the list under test, the way main/distro/all does.
+func TestMain(m *testing.M) {
+	Install()
+	os.Exit(m.Run())
 }

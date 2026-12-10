@@ -60,7 +60,7 @@ func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
 	v := core.MustFromContext(ctx)
 	return &Client{
 		server:        server,
-		policyManager: v.GetFeature(policy.ManagerType()).(policy.Manager),
+		policyManager: core.MustFeature[policy.Manager](v),
 		header:        config.Header,
 	}, nil
 }

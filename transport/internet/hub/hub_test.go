@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	gotcp "net"
+	"os"
 	"testing"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/stat"
 	"github.com/xtls/xray-core/transport/internet/tcp"
-	_ "github.com/xtls/xray-core/transport/internet/transports"
+	"github.com/xtls/xray-core/transport/internet/transports"
 )
 
 func streamSettings(t *testing.T) *internet.MemoryStreamConfig {
@@ -126,4 +127,11 @@ func TestPacketListenerAddress(t *testing.T) {
 	// Removing a session that does not exist must not panic.
 	l.RemoveConn(net.TCPDestination(net.LocalHostIP, 1), nil)
 	_ = time.Now
+}
+
+// TestMain installs the stream transports the tests of this package listen
+// and dial through, the way main/distro/all does for the binary.
+func TestMain(m *testing.M) {
+	transports.Install()
+	os.Exit(m.Run())
 }

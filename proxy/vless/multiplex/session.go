@@ -14,7 +14,6 @@ import (
 	"github.com/xtls/xray-core/common/tracker"
 	"github.com/xtls/xray-core/common/xudp"
 	"github.com/xtls/xray-core/core"
-	finbound "github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/transport"
 )
 
@@ -68,17 +67,10 @@ func NewSession(ctx context.Context, link *transport.Link) *Session {
 // connection, not just the connection itself. It returns nil when there is no
 // instance table to write to, e.g. in a unit test.
 func trackStream(ctx context.Context, s *Session, target net.Destination) func() {
-	instance := core.FromContext(ctx)
-	if instance == nil {
+	registry := core.Connections(core.FromContext(ctx))
+	if registry == nil {
 		return nil
 	}
-	manager, ok := instance.GetFeature(finbound.ManagerType()).(interface {
-		Connections() *tracker.Registry
-	})
-	if !ok {
-		return nil
-	}
-	registry := manager.Connections()
 	entry := &tracker.Entry{
 		Owner:       s,
 		Direction:   tracker.Outbound,
@@ -245,13 +237,30 @@ func (s *Session) closeLocked(x *inboundFlow, failed, local bool) {
 var XUDPManager = struct {
 	sync.Mutex
 	Map map[[8]byte]*inboundFlow
+	// sweep is the scheduled sweep, nil when none is. Sweeps run only while
+	// there are flows that may expire, so a process that never carries XUDP
+	// starts no timer, and one whose flows are all gone stops its own.
+	sweep *time.Timer
 }{Map: make(map[[8]byte]*inboundFlow)}
 
-func init() { time.AfterFunc(time.Minute, scheduleXUDPSweep) }
+// scheduleXUDPSweepLocked drops expired flows a minute from now, unless a sweep
+// is already scheduled. XUDPManager must be locked.
+func scheduleXUDPSweepLocked() {
+	if XUDPManager.sweep != nil {
+		return
+	}
+	XUDPManager.sweep = time.AfterFunc(time.Minute, runXUDPSweep)
+}
 
-func scheduleXUDPSweep() {
+// runXUDPSweep sweeps, then schedules the next sweep while flows remain.
+func runXUDPSweep() {
 	sweepXUDP(time.Now())
-	time.AfterFunc(time.Minute, scheduleXUDPSweep)
+	XUDPManager.Lock()
+	XUDPManager.sweep = nil
+	if len(XUDPManager.Map) > 0 {
+		scheduleXUDPSweepLocked()
+	}
+	XUDPManager.Unlock()
 }
 
 func sweepXUDP(now time.Time) {

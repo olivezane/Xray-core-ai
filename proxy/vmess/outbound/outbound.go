@@ -54,7 +54,7 @@ func New(ctx context.Context, config *Config) (*Handler, error) {
 	v := core.MustFromContext(ctx)
 	handler := &Handler{
 		server:        server,
-		policyManager: v.GetFeature(policy.ManagerType()).(policy.Manager),
+		policyManager: core.MustFeature[policy.Manager](v),
 	}
 	if muxConfig != nil {
 		dialer, ok := session.FullHandlerFromContext(ctx).(internet.Dialer)

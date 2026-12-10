@@ -97,12 +97,12 @@ func New(ctx context.Context, opts Options) (*API, error) {
 	a.ctx, a.cancel = context.WithCancel(ctx)
 
 	v := a.instance
-	a.ihm, _ = v.GetFeature(inbound.ManagerType()).(inbound.Manager)
-	a.ohm, _ = v.GetFeature(outbound.ManagerType()).(outbound.Manager)
-	a.router, _ = v.GetFeature(routing.RouterType()).(routing.Router)
-	a.dispatcher, _ = v.GetFeature(routing.DispatcherType()).(routing.Dispatcher)
-	a.stats, _ = v.GetFeature(stats.ManagerType()).(stats.Manager)
-	a.dns, _ = v.GetFeature(dns.ClientType()).(dns.Client)
+	a.ihm, _ = core.Feature[inbound.Manager](v)
+	a.ohm, _ = core.Feature[outbound.Manager](v)
+	a.router, _ = core.Feature[routing.Router](v)
+	a.dispatcher, _ = core.Feature[routing.Dispatcher](v)
+	a.stats, _ = core.Feature[stats.Manager](v)
+	a.dns, _ = core.Feature[dns.Client](v)
 	if a.ihm == nil || a.ohm == nil || a.dispatcher == nil {
 		return nil, errors.New("the HTTP API needs the inbound and outbound managers and a dispatcher")
 	}
@@ -123,7 +123,7 @@ func (a *API) Close() error {
 }
 
 func (a *API) observatory() extension.Observatory {
-	o, _ := a.instance.GetFeature(extension.ObservatoryType()).(extension.Observatory)
+	o, _ := core.Feature[extension.Observatory](a.instance)
 	return o
 }
 

@@ -23,9 +23,9 @@ func getStatCounter(v *core.Instance, tag string) (stats.Counter, stats.Counter)
 	var uplinkCounter stats.Counter
 	var downlinkCounter stats.Counter
 
-	policy := v.GetFeature(policy.ManagerType()).(policy.Manager)
+	policy := core.MustFeature[policy.Manager](v)
 	if len(tag) > 0 && policy.ForSystem().Stats.InboundUplink {
-		statsManager := v.GetFeature(stats.ManagerType()).(stats.Manager)
+		statsManager := core.MustFeature[stats.Manager](v)
 		name := "inbound>>>" + tag + ">>>traffic>>>uplink"
 		c, _ := statsManager.GetOrRegisterCounter(name)
 		if c != nil {
@@ -33,7 +33,7 @@ func getStatCounter(v *core.Instance, tag string) (stats.Counter, stats.Counter)
 		}
 	}
 	if len(tag) > 0 && policy.ForSystem().Stats.InboundDownlink {
-		statsManager := v.GetFeature(stats.ManagerType()).(stats.Manager)
+		statsManager := core.MustFeature[stats.Manager](v)
 		name := "inbound>>>" + tag + ">>>traffic>>>downlink"
 		c, _ := statsManager.GetOrRegisterCounter(name)
 		if c != nil {
@@ -85,8 +85,8 @@ func NewAlwaysOnInboundHandler(ctx context.Context, tag string, receiverConfig *
 		return nil, errors.New("not an inbound proxy.")
 	}
 
-	dispatcher := new(struct{ routing.Dispatcher })
-	if err := core.RequireFeatures(ctx, func(d routing.Dispatcher) { dispatcher.Dispatcher = d }); err != nil {
+	dispatcher, err := core.RequireFeature[routing.Dispatcher](core.MustFromContext(ctx))
+	if err != nil {
 		return nil, err
 	}
 	h := &AlwaysOnInboundHandler{
@@ -98,13 +98,9 @@ func NewAlwaysOnInboundHandler(ctx context.Context, tag string, receiverConfig *
 	// The handler writes into the connection table of the instance, so that the
 	// instance can report and close every connection it carries. Without an
 	// instance (a bare handler in a unit test) it keeps a table of its own.
-	registry := tracker.NewRegistry()
-	if instance := core.FromContext(ctx); instance != nil {
-		if manager, ok := instance.GetFeature(finbound.ManagerType()).(interface {
-			Connections() *tracker.Registry
-		}); ok {
-			registry = manager.Connections()
-		}
+	registry := core.Connections(core.FromContext(ctx))
+	if registry == nil {
+		registry = tracker.NewRegistry()
 	}
 	h.sessions = sharedBy(registry, h)
 

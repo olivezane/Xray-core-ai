@@ -14,6 +14,7 @@ import (
 	wireDNS "github.com/miekg/dns"
 	"github.com/xtls/xray-core/app/dispatcher"
 	appdns "github.com/xtls/xray-core/app/dns"
+	"github.com/xtls/xray-core/app/observatory"
 	"github.com/xtls/xray-core/app/proxyman"
 	_ "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common"
@@ -26,7 +27,7 @@ import (
 	routing_session "github.com/xtls/xray-core/features/routing/session"
 	"github.com/xtls/xray-core/proxy/freedom"
 	"github.com/xtls/xray-core/testing/configs"
-	_ "github.com/xtls/xray-core/transport/internet/transports"
+	"github.com/xtls/xray-core/transport/internet/transports"
 )
 
 type luaRouteDNSClient struct {
@@ -411,7 +412,7 @@ end`)
 		t.Fatal(err)
 	}
 	defer instance.Close()
-	r := instance.GetFeature(routing.RouterType()).(*Router)
+	r := core.MustFeature[routing.Router](instance).(*Router)
 	route, err := r.PickRoute(newLuaRouteTestContext())
 	if err != nil || route.GetOutboundTag() != "direct" || route.GetRuleTag() != "outer-route" {
 		t.Fatalf("nested DNS routing = %v, %v", route, err)
@@ -422,6 +423,7 @@ end`)
 }
 
 func TestMain(m *testing.M) {
-	configs.MustInstall(ConfigObjects, freedom.ConfigObjects, appdns.ConfigObjects)
+	transports.Install()
+	configs.MustInstall(ConfigObjects, freedom.ConfigObjects, appdns.ConfigObjects, observatory.ConfigObjects)
 	os.Exit(m.Run())
 }

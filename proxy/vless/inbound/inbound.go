@@ -23,7 +23,6 @@ import (
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features"
 	"github.com/xtls/xray-core/features/dns"
 	"github.com/xtls/xray-core/features/extension"
 	"github.com/xtls/xray-core/features/outbound"
@@ -50,7 +49,7 @@ type Handler struct {
 	validator              vless.Validator
 	decryption             *encryption.ServerInstance
 	outboundHandlerManager outbound.Manager
-	observer               features.Feature
+	observer               extension.Observatory
 	ctx                    context.Context
 	fallbacks              map[string]map[string]map[string]*Fallback // or nil
 	// regexps               map[string]*regexp.Regexp       // or nil
@@ -59,12 +58,13 @@ type Handler struct {
 // New creates a new VLess inbound handler.
 func New(ctx context.Context, config *Config, dc dns.Client, validator vless.Validator) (*Handler, error) {
 	v := core.MustFromContext(ctx)
+	observer, _ := core.Feature[extension.Observatory](v) // a reverse proxy uses one if there is one
 	handler := &Handler{
-		policyManager:          v.GetFeature(policy.ManagerType()).(policy.Manager),
-		stats:                  v.GetFeature(stats.ManagerType()).(stats.Manager),
+		policyManager:          core.MustFeature[policy.Manager](v),
+		stats:                  core.MustFeature[stats.Manager](v),
 		validator:              validator,
-		outboundHandlerManager: v.GetFeature(outbound.ManagerType()).(outbound.Manager),
-		observer:               v.GetFeature(extension.ObservatoryType()),
+		outboundHandlerManager: core.MustFeature[outbound.Manager](v),
+		observer:               observer,
 		ctx:                    ctx,
 	}
 
@@ -624,11 +624,8 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config any) (any, error) {
-			var dc dns.Client
-			if err := core.RequireFeatures(ctx, func(d dns.Client) error {
-				dc = d
-				return nil
-			}); err != nil {
+			dc, err := core.RequireFeature[dns.Client](core.MustFromContext(ctx))
+			if err != nil {
 				return nil, err
 			}
 

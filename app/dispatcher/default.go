@@ -11,6 +11,7 @@ import (
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/pipe"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
@@ -21,7 +22,6 @@ import (
 	routing_session "github.com/xtls/xray-core/features/routing/session"
 	"github.com/xtls/xray-core/features/stats"
 	"github.com/xtls/xray-core/transport"
-	"github.com/xtls/xray-core/transport/pipe"
 )
 
 var errSniffingTimeout = errors.New("timeout on sniffing")
@@ -105,6 +105,26 @@ type DefaultDispatcher struct {
 	fdns   dns.FakeDNSEngine
 
 	flows flowTable
+}
+
+// Wire implements core.Wirer: the dispatcher hands every link to the outbound the
+// router picks, under the policy and stats of the instance, and reads fake DNS
+// answers back when the instance has a fake DNS pool.
+func (d *DefaultDispatcher) Wire(v *core.Instance) (err error) {
+	if d.ohm, err = core.RequireFeature[outbound.Manager](v); err != nil {
+		return err
+	}
+	if d.router, err = core.RequireFeature[routing.Router](v); err != nil {
+		return err
+	}
+	if d.policy, err = core.RequireFeature[policy.Manager](v); err != nil {
+		return err
+	}
+	if d.stats, err = core.RequireFeature[stats.Manager](v); err != nil {
+		return err
+	}
+	d.fdns, _ = core.Feature[dns.FakeDNSEngine](v)
+	return nil
 }
 
 // Init initializes DefaultDispatcher.
@@ -476,16 +496,7 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, config any) (any, error) {
-			d := new(DefaultDispatcher)
-			if err := core.RequireFeatures(ctx, func(om outbound.Manager, router routing.Router, pm policy.Manager, sm stats.Manager, dc dns.Client) error {
-				_ = core.OptionalFeatures(ctx, func(fdns dns.FakeDNSEngine) { // fake DNS is optional
-					d.fdns = fdns
-				})
-				return d.Init(config.(*Config), om, router, pm, sm)
-			}); err != nil {
-				return nil, err
-			}
-			return d, nil
+			return new(DefaultDispatcher), nil
 		},
 	},
 }

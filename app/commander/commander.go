@@ -49,10 +49,6 @@ func NewCommander(ctx context.Context, config *Config) (*Commander, error) {
 		},
 	}
 
-	common.Must(core.RequireFeatures(ctx, func(om outbound.Manager) {
-		c.ohm = om
-	}))
-
 	for _, rawConfig := range config.Service {
 		// A service is configured by a plain Go value now; one that is still a
 		// message is read the way protobuf reads it.
@@ -81,6 +77,24 @@ func NewCommander(ctx context.Context, config *Config) (*Commander, error) {
 // Type implements common.HasType.
 func (c *Commander) Type() any {
 	return (*Commander)(nil)
+}
+
+// Wire implements core.Wirer: with a tag, the commander serves through an
+// outbound it adds to the outbound manager of the instance. A service that uses
+// other features is wired here too, so one whose feature is missing fails the
+// start of the instance instead of every call it serves.
+func (c *Commander) Wire(v *core.Instance) (err error) {
+	if c.ohm, err = core.RequireFeature[outbound.Manager](v); err != nil {
+		return err
+	}
+	for _, service := range c.services {
+		if w, ok := service.(core.Wirer); ok {
+			if err := w.Wire(v); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Start implements common.Runnable.

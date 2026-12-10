@@ -88,22 +88,23 @@ func (o *Observer) Close() error {
 }
 
 func New(ctx context.Context, config *Config) (*Observer, error) {
-	var outboundManager outbound.Manager
-	var dispatcher routing.Dispatcher
-	err := core.RequireFeatures(ctx, func(om outbound.Manager, rd routing.Dispatcher) {
-		outboundManager = om
-		dispatcher = rd
-	})
-	if err != nil {
-		return nil, errors.New("Cannot get depended features").Base(err)
-	}
-	hp := NewHealthPing(ctx, dispatcher, config.PingConfig)
 	return &Observer{
 		config: config,
 		ctx:    ctx,
-		ohm:    outboundManager,
-		hp:     hp,
+		hp:     NewHealthPing(ctx, nil, config.PingConfig),
 	}, nil
+}
+
+// Wire implements core.Wirer: the observer pings the outbounds of the instance
+// through its dispatcher.
+func (o *Observer) Wire(v *core.Instance) (err error) {
+	if o.ohm, err = core.RequireFeature[outbound.Manager](v); err != nil {
+		return err
+	}
+	if o.hp.dispatcher, err = core.RequireFeature[routing.Dispatcher](v); err != nil {
+		return err
+	}
+	return nil
 }
 
 // ConfigObjects is what this package creates from a configuration, for

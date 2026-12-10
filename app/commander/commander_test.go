@@ -13,6 +13,7 @@ import (
 	"github.com/xtls/xray-core/app/commander"
 	"github.com/xtls/xray-core/app/dispatcher"
 	logcommand "github.com/xtls/xray-core/app/log/command"
+	observatoryservice "github.com/xtls/xray-core/app/observatory/command"
 	"github.com/xtls/xray-core/app/proxyman"
 	_ "github.com/xtls/xray-core/app/proxyman/inbound"
 	_ "github.com/xtls/xray-core/app/proxyman/outbound"
@@ -134,6 +135,26 @@ func pickListenAddress(t *testing.T) string {
 }
 
 func TestMain(m *testing.M) {
-	configs.MustInstall(commander.ConfigObjectsCommander, commander.ConfigObjectsCommanderService, statsservice.ConfigObjects, logcommand.ConfigObjects)
+	configs.MustInstall(commander.ConfigObjectsCommander, commander.ConfigObjectsCommanderService, statsservice.ConfigObjects, logcommand.ConfigObjects, observatoryservice.ConfigObjects)
 	os.Exit(m.Run())
+}
+
+// TestObservatoryServiceNeedsObservatory pins that the observatory API service
+// fails the start of the instance when there is no observatory to report on,
+// instead of starting and failing every call.
+func TestObservatoryServiceNeedsObservatory(t *testing.T) {
+	_, err := core.New(&core.Config{
+		App: []any{
+			serial.ToTypedMessage(&dispatcher.Config{}),
+			serial.ToTypedMessage(&proxyman.InboundConfig{}),
+			serial.ToTypedMessage(&proxyman.OutboundConfig{}),
+			serial.ToTypedMessage(&commander.Config{
+				Listen:  pickListenAddress(t),
+				Service: []*serial.TypedMessage{serial.ToTypedMessage(&observatoryservice.Config{})},
+			}),
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "needs an observatory") {
+		t.Fatalf("error = %v, want one saying the service needs an observatory", err)
+	}
 }

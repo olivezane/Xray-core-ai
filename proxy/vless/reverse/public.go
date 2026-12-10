@@ -14,7 +14,6 @@ import (
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
-	"github.com/xtls/xray-core/features"
 	"github.com/xtls/xray-core/features/extension"
 	"github.com/xtls/xray-core/proxy/vless/multiplex"
 	"github.com/xtls/xray-core/transport"
@@ -22,14 +21,14 @@ import (
 )
 
 type PublicEndpoint struct {
-	observer features.Feature
+	observer extension.Observatory
 	tag      string
 	closed   bool
 	access   sync.Mutex
 	workers  []*PublicWorker
 }
 
-func NewPublicEndpoint(tag string, observer features.Feature) *PublicEndpoint {
+func NewPublicEndpoint(tag string, observer extension.Observatory) *PublicEndpoint {
 	return &PublicEndpoint{tag: tag, observer: observer}
 }
 

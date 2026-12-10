@@ -10,6 +10,8 @@
 package transports
 
 import (
+	"sync"
+
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/grpc"
@@ -51,7 +53,14 @@ var Security = []any{
 	(*xdrive.Config)(nil),
 }
 
-func init() {
-	common.Must(internet.SetTransports(All))
-	common.Must(internet.SetStreamSettings(Security))
+var installOnce sync.Once
+
+// Install makes All the stream transports of this build and Security its
+// security layers. main/distro/all calls it from Wire, and a test that listens or
+// dials through a transport calls it itself; calling it again changes nothing.
+func Install() {
+	installOnce.Do(func() {
+		common.Must(internet.SetTransports(All))
+		common.Must(internet.SetStreamSettings(Security))
+	})
 }

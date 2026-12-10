@@ -19,7 +19,6 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/tracker"
 	"github.com/xtls/xray-core/core"
-	finbound "github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/features/policy"
 	"github.com/xtls/xray-core/features/stats"
@@ -33,9 +32,9 @@ func getStatCounter(v *core.Instance, tag string) (stats.Counter, stats.Counter)
 	var uplinkCounter stats.Counter
 	var downlinkCounter stats.Counter
 
-	policy := v.GetFeature(policy.ManagerType()).(policy.Manager)
+	policy := core.MustFeature[policy.Manager](v)
 	if len(tag) > 0 && policy.ForSystem().Stats.OutboundUplink {
-		statsManager := v.GetFeature(stats.ManagerType()).(stats.Manager)
+		statsManager := core.MustFeature[stats.Manager](v)
 		name := "outbound>>>" + tag + ">>>traffic>>>uplink"
 		c, _ := statsManager.GetOrRegisterCounter(name)
 		if c != nil {
@@ -43,7 +42,7 @@ func getStatCounter(v *core.Instance, tag string) (stats.Counter, stats.Counter)
 		}
 	}
 	if len(tag) > 0 && policy.ForSystem().Stats.OutboundDownlink {
-		statsManager := v.GetFeature(stats.ManagerType()).(stats.Manager)
+		statsManager := core.MustFeature[stats.Manager](v)
 		name := "outbound>>>" + tag + ">>>traffic>>>downlink"
 		c, _ := statsManager.GetOrRegisterCounter(name)
 		if c != nil {
@@ -81,11 +80,7 @@ func NewHandler(ctx context.Context, config *core.OutboundHandlerConfig) (outbou
 
 	// The instance's connection table, where this handler registers every
 	// connection it dials.
-	if manager, ok := v.GetFeature(finbound.ManagerType()).(interface {
-		Connections() *tracker.Registry
-	}); ok {
-		h.conns = manager.Connections()
-	}
+	h.conns = core.Connections(v)
 
 	if config.SenderSettings != nil {
 		switch s := common.UnwrapSettings(config.SenderSettings).(type) {
@@ -140,7 +135,7 @@ func (h *Handler) Dispatch(ctx context.Context, link *transport.Link) {
 			if ob.Target.Network == net.Network_UDP && ob.OriginalTarget.Address != nil {
 				strategy = strategy.GetDynamicStrategy(ob.OriginalTarget.Address.Family())
 			}
-			ips, err := internet.LookupForIP(ob.Target.Address.Domain(), strategy, nil)
+			ips, err := internet.LookupForIP(ctx, ob.Target.Address.Domain(), strategy, nil)
 			if err != nil {
 				errors.LogInfoInner(ctx, err, "failed to resolve ip for target ", ob.Target.Address.Domain())
 				if h.senderSettings.TargetStrategy.ForceIP() {

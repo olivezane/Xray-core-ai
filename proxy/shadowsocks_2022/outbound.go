@@ -60,7 +60,7 @@ func NewClient(ctx context.Context, config *ClientConfig) (*Outbound, error) {
 		pskList:       pskList,
 		finalPSK:      finalPSK,
 		udpCodec:      udpCodec,
-		policyManager: v.GetFeature(policy.ManagerType()).(policy.Manager),
+		policyManager: core.MustFeature[policy.Manager](v),
 	}, nil
 }
 

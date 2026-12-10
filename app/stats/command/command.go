@@ -208,11 +208,14 @@ func (s *statsServer) GetSysStats(ctx context.Context, request *SysStatsRequest)
 func (s *statsServer) mustEmbedUnimplementedStatsServiceServer() {}
 
 type service struct {
-	statsManager feature_stats.Manager
+	v *core.Instance
 }
 
+// Register looks the stats manager up when the API starts, once every feature
+// of the instance exists. The manager is optional for this service.
 func (s *service) Register(server *grpc.Server) {
-	ss := NewStatsServer(s.statsManager)
+	statsManager, _ := core.Feature[feature_stats.Manager](s.v)
+	ss := NewStatsServer(statsManager)
 	RegisterStatsServiceServer(server, ss)
 
 	// For compatibility purposes
@@ -228,13 +231,7 @@ var ConfigObjects = []common.ConfigObject{
 	{
 		Config: (*Config)(nil),
 		New: func(ctx context.Context, cfg any) (any, error) {
-			s := new(service)
-
-			_ = core.RequireFeatures(ctx, func(sm feature_stats.Manager) { // the manager is optional for this service
-				s.statsManager = sm
-			})
-
-			return s, nil
+			return &service{v: core.MustFromContext(ctx)}, nil
 		},
 	},
 }

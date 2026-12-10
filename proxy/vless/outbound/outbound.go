@@ -80,7 +80,7 @@ func New(ctx context.Context, config *Config) (*Handler, error) {
 	v := core.MustFromContext(ctx)
 	handler := &Handler{
 		server:        server,
-		policyManager: v.GetFeature(policy.ManagerType()).(policy.Manager),
+		policyManager: core.MustFeature[policy.Manager](v),
 	}
 
 	handler.ctx, handler.stop = context.WithCancel(ctx)
@@ -117,7 +117,7 @@ func New(ctx context.Context, config *Config) (*Handler, error) {
 			})
 		}
 		handler.closeReverse = reverse.StartIntranet(rvsCtx,
-			v.GetFeature(routing.DispatcherType()).(routing.Dispatcher).DispatchLink,
+			core.MustFeature[routing.Dispatcher](v).DispatchLink,
 			func(ctx context.Context) (context.Context, *transport.Link, error) {
 				return handler.process(ctx, nil, dialer, protocol.RequestCommandRvs)
 			})

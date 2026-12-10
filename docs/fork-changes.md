@@ -184,6 +184,25 @@ DoQ 按声明的长度读取应答，解析失败不再把半截数据当结果�
 
 ## 8. 构建与发布
 
+- **把 Xray 当库嵌入的代码要跟着改**（配置与线路格式不受影响）：
+  - `core.RequireFeatures` / `core.OptionalFeatures`（按回调参数类型反射注入、依赖没到就挂起等待）
+    已删除。改用 `core.Feature[T](v)` / `core.RequireFeature[T](v)` 直接取，例如
+    `core.RequireFeature[routing.Dispatcher](core.MustFromContext(ctx))`。
+    `core.New` 现在是三步直线：先按配置建出全部 app，再对实现了 `core.Wirer` 的 feature
+    逐个调用 `Wire(v)` 取依赖，最后加入站/出站。依赖缺失会在启动时直接报错并给出类型名，
+    不再静默留下 nil（以前 observatory 在 dispatcher 之前创建就会拿到 nil）。
+  - `v.GetFeature(policy.ManagerType()).(policy.Manager)` 这类写法统一换成
+    `core.MustFeature[policy.Manager](v)`（必有的 feature，缺失时 panic 并给出类型名）或
+    `core.Feature[T](v)`（可选的，多返回一个 bool）。实例的连接表用 `core.Connections(v)` 取。
+    `reverse.NewPublicEndpoint` 的第二个参数从 `features.Feature` 改为 `extension.Observatory`。
+  - `internet.InitSystemDialer` 已删除。拨号时按 `domainStrategy` 解析域名、走 `dialerProxy`，
+    用的是连接所属实例的 DNS 和出站管理器（随 ctx 传递），不再是进程级全局变量。以前同一进程里
+    有多个实例时（测试，或热重载时新实例创建失败）会用到别的实例的。`internet.LookupForIP` 和
+    `freedom.NewPacketWriter` 因此多了一个 `ctx` 参数。
+  - `transport/pipe` 移到 `common/pipe`。
+  - XUDP 的过期清理不再在包加载时起定时器，改为有 XUDP 流时才启动、流清空后自行停止。
+  - 传输层与 header 列表不再靠 `init()` 安装：`main/distro/all.Wire()` 会调用
+    `transports.Install()` / `headers.Install()`；不走 `Wire()` 的测试或嵌入代码需要自己调用。
 - CI 上传的构建产物名带 7 位短 commit（`Xray-linux-64-1f4c389`），目录里能直接区分
   是哪次提交构建的。
 - `go.mod` 比上游多一个运行时依赖 `maragu.dev/gomponents`（内置面板的 HTML 渲染，纯 Go、

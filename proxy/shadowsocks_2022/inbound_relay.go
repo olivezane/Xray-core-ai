@@ -73,7 +73,7 @@ func NewRelayServer(ctx context.Context, config *RelayServerConfig) (*RelayInbou
 		relayBlock:    relayBlock,
 		destinations:  make(map[[AESBlockSize]byte]*relayDest),
 		udpSessions:   NewUDPSessionManager(500 * time.Second),
-		policyManager: v.GetFeature(policy.ManagerType()).(policy.Manager),
+		policyManager: core.MustFeature[policy.Manager](v),
 	}
 
 	for idx, d := range config.Destinations {

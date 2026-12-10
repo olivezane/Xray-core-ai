@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 	. "github.com/xtls/xray-core/infra/conf"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/finalmask/filter"
-	_ "github.com/xtls/xray-core/transport/internet/transports"
+	"github.com/xtls/xray-core/transport/internet/transports"
 )
 
 func TestFinalMaskFilter(t *testing.T) {
@@ -76,4 +77,11 @@ func TestFinalMaskFilter(t *testing.T) {
 			t.Errorf("expected invalid %s, got %v", field, err)
 		}
 	}
+}
+
+// TestMain installs the stream transports the tests of this package listen
+// and dial through, the way main/distro/all does for the binary.
+func TestMain(m *testing.M) {
+	transports.Install()
+	os.Exit(m.Run())
 }

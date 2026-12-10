@@ -186,7 +186,8 @@ func executeLookup(cmd *base.Command, args []string) {
 	}
 	if rc := routerConfig(c); rc != nil && rc.Script != "" {
 		// Router.Start only compiles the routing script, no listener is opened.
-		r, _ := inst.GetFeature(routing.RouterType()).(*router.Router)
+		feature, _ := core.Feature[routing.Router](inst)
+		r, _ := feature.(*router.Router)
 		if r == nil {
 			inst.Close()
 			fmt.Println("Failed to initialize routing script: no router")
@@ -339,7 +340,7 @@ func (r *lookupResult) fillRule(c *core.Config, route routing.Route) {
 }
 
 func (r *lookupResult) fillOutbound(inst *core.Instance, c *core.Config, route routing.Route) {
-	ohm, _ := inst.GetFeature(outbound.ManagerType()).(outbound.Manager)
+	ohm, _ := core.Feature[outbound.Manager](inst)
 	if b := r.Balancer; b != nil {
 		if hs, ok := ohm.(outbound.HandlerSelector); ok {
 			if tags := hs.Select(b.Members); len(tags) > 0 {
@@ -469,7 +470,8 @@ func (r *lookupResult) note(note string) {
 }
 
 func (r *lookupResult) fillDNS(inst *core.Instance, c *core.Config, domain string) {
-	client, ok := inst.GetFeature(dns.ClientType()).(*appdns.DNS)
+	feature, _ := core.Feature[dns.Client](inst)
+	client, ok := feature.(*appdns.DNS)
 	if !ok {
 		r.DNS = &lookupDNS{Servers: []string{"system resolver (no dns config)"}}
 		return
@@ -654,7 +656,7 @@ func ofOutbound(tag string) string {
 }
 
 func pickRoute(inst *core.Instance, ctx *routercommand.RoutingContext) (routing.Route, error) {
-	r, ok := inst.GetFeature(routing.RouterType()).(routing.Router)
+	r, ok := core.Feature[routing.Router](inst)
 	if !ok {
 		return nil, nil
 	}

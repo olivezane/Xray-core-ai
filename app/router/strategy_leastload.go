@@ -8,10 +8,8 @@ import (
 	"time"
 
 	"github.com/xtls/xray-core/app/observatory"
-	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/dice"
 	"github.com/xtls/xray-core/common/errors"
-	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/extension"
 )
 
@@ -24,6 +22,10 @@ type LeastLoadStrategy struct {
 
 	ctx context.Context
 }
+
+// needsObservatory implements observatoryUser: least load picks by the health
+// pings the observatory measures.
+func (*LeastLoadStrategy) needsObservatory() bool { return true }
 
 func (l *LeastLoadStrategy) GetPrincipleTarget(strings []string) []string {
 	var ret []string
@@ -61,10 +63,7 @@ type node struct {
 
 func (s *LeastLoadStrategy) InjectContext(ctx context.Context) {
 	s.ctx = ctx
-	common.Must(core.RequireFeatures(s.ctx, func(observatory extension.Observatory) error {
-		s.observer = observatory
-		return nil
-	}))
+	s.observer = observatoryOf(ctx)
 }
 
 func (s *LeastLoadStrategy) PickOutbound(candidates []string) string {
