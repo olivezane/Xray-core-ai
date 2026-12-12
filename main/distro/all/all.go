@@ -62,6 +62,7 @@ import (
 	proxyshadowsocks "github.com/xtls/xray-core/proxy/shadowsocks"
 	proxyshadowsocks2022 "github.com/xtls/xray-core/proxy/shadowsocks_2022"
 	proxysocks "github.com/xtls/xray-core/proxy/socks"
+	proxytailscale "github.com/xtls/xray-core/proxy/tailscale"
 	proxytrojan "github.com/xtls/xray-core/proxy/trojan"
 	proxytun "github.com/xtls/xray-core/proxy/tun"
 	proxyvlessinbound "github.com/xtls/xray-core/proxy/vless/inbound"
@@ -143,6 +144,7 @@ func configObjects() []common.ConfigObject {
 		proxyshadowsocks2022.ConfigObjectsShadowsocks2022Outbound,
 		proxysocks.ConfigObjectsSocksClient,
 		proxysocks.ConfigObjectsSocksServer,
+		proxytailscale.ConfigObjects,
 		proxytrojan.ConfigObjectsTrojanClient,
 		proxytrojan.ConfigObjectsTrojanServer,
 		proxytun.ConfigObjects,

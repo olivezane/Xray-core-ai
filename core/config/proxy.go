@@ -24,6 +24,20 @@ type Response struct {
 	CustomResponseData string `json:"customResponseData"`
 }
 
+// Tailscale is the settings of a "tailscale" outbound.
+type Tailscale struct {
+	Hostname               string     `json:"hostname"`
+	AuthKey                string     `json:"authKey"`
+	ControlURL             string     `json:"controlUrl"`
+	StateDir               string     `json:"stateDir"`
+	Ephemeral              bool       `json:"ephemeral"`
+	ExitNode               string     `json:"exitNode"`
+	ExitNodeAllowLANAccess bool       `json:"exitNodeAllowLanAccess"`
+	AcceptRoutes           bool       `json:"acceptRoutes"`
+	AdvertiseTags          StringList `json:"advertiseTags"`
+	Port                   uint16     `json:"port"`
+}
+
 // Loopback is the settings of a "loopback" inbound.
 type Loopback struct {
 	InboundTag string    `json:"inboundTag"`

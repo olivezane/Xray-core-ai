@@ -58,6 +58,7 @@ var (
 		"masque":      func() any { return new(MasqueClientConfig) },
 		"dns":         func() any { return new(DNSOutboundConfig) },
 		"wireguard":   func() any { return &WireGuardConfig{IsClient: true} },
+		"tailscale":   func() any { return new(TailscaleConfig) },
 	}, "protocol", "settings")
 )
 

@@ -1,8 +1,8 @@
 # 与上游 XTLS/Xray-core 的差异
 
 本仓库是 XTLS/Xray-core 的下游分支。协议、线路格式、分享链接与上游完全一致，
-可以和上游节点互通；差别只有四处：**部分配置块被合并/搬家**、**protobuf 不再是配置格式**、
-**新增 `xray lookup` 命令**、**若干行为修复**。升级前只需改配置。
+可以和上游节点互通；差别只有五处：**部分配置块被合并/搬家**、**protobuf 不再是配置格式**、
+**新增 `xray lookup` 命令**、**新增 `tailscale` 出站**、**若干行为修复**。升级前只需改配置。
 
 ## 1. 破坏性配置变更（必须迁移）
 
@@ -104,7 +104,55 @@ sourcePort / localPort / vlessRoute；routing.script 或 dns.script 存在时结
 规则求值、balancer 选择、freedom 隐式 firewall。`-json` 模式把日志赶到 stderr，
 stdout 只有 JSON。
 
-## 4. TUN（仅 Android 行为变化）
+## 4. 新增出站：`tailscale`
+
+在 Xray 进程里跑一个 Tailscale 节点（tsnet），把路由到这个出站的连接经 tailnet 送出去。
+节点用自己的用户态协议栈和状态目录，**不建 TUN、不改系统路由**，所以能和本机装的
+Tailscale 客户端、以及 Xray 自己的 TUN 入站同时使用；它在 tailnet 里是一台独立的设备。
+
+```json
+{
+  "outbounds": [
+    {
+      "protocol": "tailscale",
+      "tag": "tailnet",
+      "settings": {
+        "hostname": "xray",                      // 在 tailnet 里显示的设备名，默认 xray
+        "authKey": "tskey-auth-...",             // 首次注册用；注册后身份存在 stateDir，可删掉
+        "controlUrl": "https://headscale.example.com", // 自建控制服务器，留空为官方
+        "stateDir": "/var/lib/xray/tailscale",   // 留空为 <用户配置目录>/xray/tailscale/<hostname>
+        "ephemeral": false,                      // 临时节点，下线后自动从 tailnet 移除
+        "exitNode": "",                          // 出口节点的 IP 或 MagicDNS 名
+        "exitNodeAllowLanAccess": false,         // 用出口节点时局域网是否直连
+        "acceptRoutes": false,                   // 接受其它节点宣告的子网路由
+        "advertiseTags": ["tag:xray"],           // 申请的 ACL tag
+        "port": 0                                // WireGuard UDP 端口，0 为自动
+      }
+    }
+  ],
+  "routing": {
+    "rules": [
+      { "ip": ["100.64.0.0/10", "fd7a:115c:a1e0::/48"], "outboundTag": "tailnet" },
+      { "domain": ["domain:ts.net"], "outboundTag": "tailnet" }
+    ]
+  }
+}
+```
+
+- 没有 `authKey` 又没注册过时，日志会以 warning 级别每隔几秒打印一个登录 URL，
+  浏览器打开授权即可；登录前到达的连接最多等 30 秒。
+- 支持 TCP 和 UDP；目标可以是 tailnet IP、子网路由里的地址，或 MagicDNS 名
+  （`peer`、`peer.xxx.ts.net`，由节点自己解析）。
+- 不在 tailnet 路由里的目标：设了 `exitNode` 走出口节点；**没设则由本机直接连出去**，
+  不经过 Xray 的 `sockopt`。所以路由规则只把 tailnet 的地址和域名指到这个出站。
+- 每个 `tailscale` 出站需要独立的 `stateDir`；多个出站共用会互相覆盖身份。
+- `exitNode`、`acceptRoutes`、`exitNodeAllowLanAccess` 每次启动都会按配置重设，
+  从配置里删掉就是关闭，不会沿用上次保存的状态。
+- 节点的日志不会上传到 log.tailscale.com（整个进程内关闭）。
+- 出站的 `Start` 现在会被调用：出站代理实现 `common.Runnable` 时，Xray 启动时就运行它，
+  和入站一致。`tailscale` 靠这个在启动时就入网，而不是等第一条连接。
+
+## 5. TUN（仅 Android 行为变化）
 
 - 没设 `xray.tun.fd` 时**自己创建设备**（`/dev/tun`，退回 `/dev/net/tun`），
   并设置 MTU、地址、link up、路由、ip rule；关闭时反向清理。
@@ -115,7 +163,7 @@ stdout 只有 JSON。
   解析不到时每秒重查一次；TUN 关闭后不再拦截进程内其它出站拨号。
 - Windows / Darwin / FreeBSD / Linux 的 TUN 实现无变化。
 
-## 5. DNS
+## 6. DNS
 
 **新增 DNS over TLS**：
 
@@ -143,7 +191,7 @@ opcode，否则丢弃；DoH 不跟随重定向（RFC 8484）；DoH 按 `Age` 头
 DoQ 按声明的长度读取应答，解析失败不再把半截数据当结果。日志里 DNS 决策的
 域名/IP 规则改成可直接粘回配置的格式（`domain:xxx`、`geoip:cn`、`!ip:...`）。
 
-## 6. 嗅探
+## 7. 嗅探
 
 - 新增 **DNS**、**STUN** 识别。它们只用于路由匹配，不能写进 `destOverride`
   （`destOverride` 仍只接受 `http` / `tls` / `quic` / `fakedns`）。
@@ -156,7 +204,7 @@ DoQ 按声明的长度读取应答，解析失败不再把半截数据当结果�
   `/r?u=http://other.com/` 不再能劫持目标；`\r\n\r\n` 结束头部时不再把手
   读进请求体。
 
-## 7. 传输与性能
+## 8. 传输与性能
 
 - VLESS / VMess 入站**先把响应头 flush 出去**，再等下行数据。客户端"等头再发 body"时
   不会互等。
@@ -182,7 +230,7 @@ DoQ 按声明的长度读取应答，解析失败不再把半截数据当结果�
 - REALITY 入站启动后会把目标探测结果打进日志：探测中/失败/收集不到 post-handshake
   记录都会明确 warning，不再像上游那样静默退回普通 Go TLS 行为。
 
-## 8. 构建与发布
+## 9. 构建与发布
 
 - **把 Xray 当库嵌入的代码要跟着改**（配置与线路格式不受影响）：
   - `core.RequireFeatures` / `core.OptionalFeatures`（按回调参数类型反射注入、依赖没到就挂起等待）
@@ -207,10 +255,13 @@ DoQ 按声明的长度读取应答，解析失败不再把半截数据当结果�
   是哪次提交构建的。
 - `go.mod` 比上游多一个运行时依赖 `maragu.dev/gomponents`（内置面板的 HTML 渲染，纯 Go、
   无传递依赖）；新增的 `go.uber.org/goleak` 只在测试里用。
+- `tailscale` 出站引入了 `tailscale.com`，连带把 `gvisor.dev/gvisor`、
+  `golang.zx2c4.com/wireguard`、`golang.org/x/exp` 升到它要求的版本，`go` 指令升到 1.27.4。
+  `-s -w` 构建的二进制大约多 16 MB。
 - 现场排查可以设 `XRAY_PROFILE=1`（或规范化后的 `xray.profile`）启动，会在
   `127.0.0.1:6060` 上开 `/debug/pprof/`；不设只走普通启动路径，行为与上游一致。
 
-## 9. 升级步骤
+## 10. 升级步骤
 
 1. 按第 1 节把 `stats` / `metrics` / `observatory` / `fakeDns` 迁进 `api` 与 `dns`；
    有 `.pb` 配置的按第 2 节先导成 JSON。
