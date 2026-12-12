@@ -1,8 +1,7 @@
 package config
 
 import (
-	"encoding/json"
-
+	"github.com/MoeForge/moego/json"
 	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/infra/conf/cfgcommon/duration"
 )

@@ -4,9 +4,9 @@
 package internet
 
 import (
-	"encoding/json"
 	"strconv"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
 )

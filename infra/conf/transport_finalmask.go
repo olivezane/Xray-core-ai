@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -16,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/MoeForge/moego/json"
 	googleuuid "github.com/google/uuid"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"

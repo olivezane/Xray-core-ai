@@ -1,6 +1,6 @@
 package config
 
-import "encoding/json"
+import "github.com/MoeForge/moego/json"
 
 // SocksAccount is one user of a socks inbound.
 type SocksAccount struct {

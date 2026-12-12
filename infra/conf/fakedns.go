@@ -2,11 +2,11 @@ package conf
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"net/netip"
 	"strings"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/xtls/xray-core/app/dns/fakedns"
 	"github.com/xtls/xray-core/common/errors"
 	coreconfig "github.com/xtls/xray-core/core/config"

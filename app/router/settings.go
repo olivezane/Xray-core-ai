@@ -4,8 +4,7 @@
 package router
 
 import (
-	"encoding/json"
-
+	"github.com/MoeForge/moego/json"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/common/net"

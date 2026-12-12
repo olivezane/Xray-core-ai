@@ -2,8 +2,8 @@ package conf
 
 import (
 	"bytes"
-	"encoding/json"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/protocol"

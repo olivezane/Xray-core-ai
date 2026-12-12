@@ -2,13 +2,13 @@ package conf
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"

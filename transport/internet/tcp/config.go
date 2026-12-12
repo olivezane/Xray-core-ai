@@ -1,8 +1,7 @@
 package tcp
 
 import (
-	"encoding/json"
-
+	"github.com/MoeForge/moego/json"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/transport/internet"
 )

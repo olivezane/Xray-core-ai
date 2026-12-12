@@ -3,7 +3,7 @@
 
 package custom
 
-import "encoding/json"
+import "github.com/MoeForge/moego/json"
 
 // Expr is an operation over its arguments.
 type Expr struct {

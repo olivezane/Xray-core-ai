@@ -2,10 +2,10 @@ package common
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"reflect"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/serial"
 )

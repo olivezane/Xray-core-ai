@@ -2,9 +2,9 @@ package serial
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/ghodss/yaml"
 	"github.com/pelletier/go-toml"
 	"github.com/xtls/xray-core/common/errors"

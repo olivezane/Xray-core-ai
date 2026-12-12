@@ -1,9 +1,10 @@
 package duration
 
 import (
-	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/MoeForge/moego/json"
 )
 
 type Duration int64

@@ -3,6 +3,7 @@ module github.com/xtls/xray-core
 go 1.27
 
 require (
+	github.com/MoeForge/moego v0.1.0-alpha.5
 	github.com/apernet/quic-go v0.65.1-0.20261109005002-2895f039137a
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/ghodss/yaml v1.0.1-0.20220118164431-d8423dcdf344
