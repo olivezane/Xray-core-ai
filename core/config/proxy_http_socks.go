@@ -120,9 +120,11 @@ type VLessReverse struct {
 
 // Multiplex is the multiplex setting of a VLESS or VMess outbound.
 type Multiplex struct {
-	Concurrency     int16  `json:"concurrency"`
-	XudpConcurrency int16  `json:"xudpConcurrency"`
-	XudpProxyUDP443 string `json:"xudpProxyUDP443"`
+	MaxInnerConns     int16  `json:"maxInnerConns"`
+	XudpMaxInnerConns int16  `json:"xudpMaxInnerConns"`
+	XudpProxyUDP443   string `json:"xudpProxyUDP443"`
+	MaxReuseTimes     int32  `json:"maxReuseTimes"`
+	XudpMaxReuseTimes int32  `json:"xudpMaxReuseTimes"`
 }
 
 // VLessOutbound is the settings of a VLESS outbound.

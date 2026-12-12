@@ -18,7 +18,6 @@ import (
 	coreconfig "github.com/xtls/xray-core/core/config"
 	"github.com/xtls/xray-core/proxy/vless"
 	"github.com/xtls/xray-core/proxy/vless/inbound"
-	"github.com/xtls/xray-core/proxy/vless/multiplex"
 	"github.com/xtls/xray-core/proxy/vless/outbound"
 )
 
@@ -202,9 +201,13 @@ func BuildMultiplex(c *coreconfig.Multiplex) (*vless.Multiplex, error) {
 	if udp443 == "" {
 		udp443 = "reject"
 	}
-	return multiplex.NormalizeConfig(&vless.Multiplex{
-		Concurrency: int32(c.Concurrency), XudpConcurrency: int32(c.XudpConcurrency), XudpProxyUDP443: udp443,
-	})
+	return (&vless.Multiplex{
+		MaxInnerConns:     int32(c.MaxInnerConns),
+		XudpMaxInnerConns: int32(c.XudpMaxInnerConns),
+		XudpProxyUDP443:   udp443,
+		MaxReuseTimes:     c.MaxReuseTimes,
+		XudpMaxReuseTimes: c.XudpMaxReuseTimes,
+	}).NormalizeConfig()
 }
 
 // VLessOutboundConfig is the settings of a VLESS outbound.

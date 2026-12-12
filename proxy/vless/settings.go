@@ -31,9 +31,11 @@ type Account struct {
 
 // Multiplex is the multiplexing part of an outbound.
 type Multiplex struct {
-	Concurrency     int32  `json:"concurrency,omitempty"`
-	XudpConcurrency int32  `json:"xudpConcurrency,omitempty"`
-	XudpProxyUDP443 string `json:"xudpProxyUDP443,omitempty"`
+	MaxInnerConns     int32  `json:"maxInnerConns,omitempty"`
+	XudpMaxInnerConns int32  `json:"xudpMaxInnerConns,omitempty"`
+	XudpProxyUDP443   string `json:"xudpProxyUDP443,omitempty"`
+	MaxReuseTimes     int32  `json:"maxReuseTimes,omitempty"`
+	XudpMaxReuseTimes int32  `json:"xudpMaxReuseTimes,omitempty"`
 }
 
 // SettingsName is what a configuration written for the API calls these settings.
