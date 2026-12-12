@@ -780,20 +780,49 @@ func SuppressOuterCloseNotify(conn net.Conn) {
 	}
 }
 
-// UnwrapRawConn support unwrap encryption, stats, mask wrappers, tls, utls, reality, proxyproto, uds-wrapper conn and get raw tcp/uds conn from it
+// unwrapObservers peels the wrappers that only watch a connection without
+// touching its bytes, the instance's connection tracker among them, so that the
+// layer checks below see the connection they are looking for. A connection the
+// outbound handler dialed carries one, and without this the checks stop at it:
+// XTLS Vision would then take the tracker for the raw connection and write its
+// direct-copy traffic into the TLS conn underneath, which desynchronizes the
+// peer's record stream (remote error: tls: bad record MAC).
+//
+// Only a wrapper that declares itself stat.Transparent is peeled. A plain
+// stat.Unwrapper may still change the bytes it carries, and reading or writing
+// underneath it would bypass that.
+//
+// The statistics wrapper is not one of these: its counters are part of what
+// UnwrapRawConn returns, so it is peeled there instead.
+func unwrapObservers(conn net.Conn) net.Conn {
+	for {
+		wrapper, ok := conn.(stat.Transparent)
+		if !ok {
+			return conn
+		}
+		inner := wrapper.UnwrapTransparent()
+		if inner == nil {
+			return conn
+		}
+		conn = inner
+	}
+}
+
+// UnwrapRawConn support unwrap encryption, stats, tracking, mask wrappers, tls, utls, reality, proxyproto, uds-wrapper conn and get raw tcp/uds conn from it
 func UnwrapRawConn(conn net.Conn) (net.Conn, stats.Counter, stats.Counter) {
 	var readCounter, writerCounter stats.Counter
 	if conn != nil {
 		isEncryption := false
+		conn = unwrapObservers(conn)
 		if commonConn, ok := conn.(*encryption.CommonConn); ok {
-			conn = commonConn.Conn
+			conn = unwrapObservers(commonConn.Conn)
 			isEncryption = true
 		}
 		if xorConn, ok := conn.(*encryption.XorConn); ok {
 			return xorConn, nil, nil // full-random xorConn should not be penetrated
 		}
 		if statConn, ok := conn.(*stat.CounterConnection); ok {
-			conn = statConn.Connection
+			conn = unwrapObservers(statConn.Connection)
 			readCounter = statConn.ReadCounter
 			writerCounter = statConn.WriteCounter
 		}

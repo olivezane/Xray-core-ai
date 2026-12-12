@@ -279,6 +279,12 @@ func (c *trackedConn) Unwrap() net.Conn {
 	return c.Connection
 }
 
+// UnwrapTransparent implements stat.Transparent: the tracker only removes the
+// connection from its table on Close, and every byte passes through unchanged.
+func (c *trackedConn) UnwrapTransparent() net.Conn {
+	return c.Connection
+}
+
 func (c *trackedConn) Close() error {
 	c.registry.Unregister(c.entry)
 	return c.Connection.Close()
