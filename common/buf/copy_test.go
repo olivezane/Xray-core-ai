@@ -60,11 +60,17 @@ func (TestReader) Read(b []byte) (int, error) {
 }
 
 func BenchmarkCopy(b *testing.B) {
-	reader := buf.NewReader(io.LimitReader(TestReader{}, 10240))
+	// The limit goes back before every copy. Set once outside the loop, the
+	// reader is spent after the first iteration and every one after it times
+	// nothing but Copy returning on EOF.
+	source := &io.LimitedReader{R: TestReader{}}
+	reader := buf.NewReader(source)
 	writer := buf.Discard
 
+	b.SetBytes(10240)
 	b.ResetTimer()
 	for b.Loop() {
+		source.N = 10240
 		_ = buf.Copy(reader, writer)
 	}
 }

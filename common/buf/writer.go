@@ -35,34 +35,33 @@ func (w *BufferToBytesWriter) WriteMultiBuffer(mb MultiBuffer) error {
 		w.cache = make([][]byte, 0, len(mb))
 	}
 
-	bs := w.cache
+	// The cleanup below runs on every exit instead of from a deferred closure:
+	// a closure here captures the slice and the byte count, which costs an
+	// allocation on every write of more than one buffer.
+	bs := w.cache[:0]
 	for _, b := range mb {
 		bs = append(bs, b.Bytes())
 	}
 
-	defer func() {
-		for idx := range bs {
-			bs[idx] = nil
-		}
-	}()
-
 	nb := net.Buffers(bs)
 	wc := int64(0)
-	defer func() {
-		if w.counter != nil {
-			w.counter.Add(wc)
-		}
-	}()
+	var err error
 	for size > 0 {
-		n, err := nb.WriteTo(w.Writer)
+		var n int64
+		n, err = nb.WriteTo(w.Writer)
 		wc += n
 		if err != nil {
-			return err
+			break
 		}
 		size -= int32(n)
 	}
 
-	return nil
+	// Drop the references, so the cache never keeps a released buffer alive.
+	clear(bs)
+	if w.counter != nil {
+		w.counter.Add(wc)
+	}
+	return err
 }
 
 // ReadFrom implements io.ReaderFrom.

@@ -222,3 +222,58 @@ func BenchmarkWriteByte8(b *testing.B) {
 		buffer.Clear()
 	}
 }
+
+// liveBuffers takes n buffers from New and fails the test if any two of them,
+// or any of them and those already in seen, share a Buffer or a byte array.
+func liveBuffers(t *testing.T, n int, seen map[*Buffer]bool, arrays map[*byte]bool) []*Buffer {
+	t.Helper()
+	out := make([]*Buffer, 0, n)
+	for range n {
+		b := New()
+		if seen[b] {
+			t.Fatal("New handed out a Buffer that is still in use")
+		}
+		arr := &b.Extend(Size)[0]
+		b.Clear()
+		if arrays[arr] {
+			t.Fatal("New handed out a byte array that is still in use")
+		}
+		seen[b], arrays[arr] = true, true
+		out = append(out, b)
+	}
+	return out
+}
+
+// TestBufferReleaseTwice checks that a second Release of a Buffer stays a no-op
+// after New has handed its memory out again. A stale Release that put the new
+// owner's buffer back in the pool would let two connections share one buffer,
+// and each would read the other's traffic.
+func TestBufferReleaseTwice(t *testing.T) {
+	seen, arrays := map[*Buffer]bool{}, map[*byte]bool{}
+
+	stale := New()
+	stale.Release()
+	live := liveBuffers(t, 64, seen, arrays)
+	stale.Release() // the `defer b.Release()` next to an early release
+	live = append(live, liveBuffers(t, 64, seen, arrays)...)
+
+	for _, b := range live {
+		b.Release()
+	}
+}
+
+// TestBufferUseAfterRelease checks that writing through a released Buffer does
+// not reach a buffer someone else took from New since.
+func TestBufferUseAfterRelease(t *testing.T) {
+	stale := New()
+	stale.Release()
+	live := liveBuffers(t, 64, map[*Buffer]bool{}, map[*byte]bool{})
+
+	_, _ = stale.Write([]byte("stale"))
+	for _, b := range live {
+		if b.Len() != 0 {
+			t.Fatalf("a write through a released Buffer landed in a live one: %q", b.Bytes())
+		}
+		b.Release()
+	}
+}

@@ -27,6 +27,18 @@ const (
 // Buffer is a recyclable allocation of a byte array. Buffer.Release() recycles
 // the buffer into an internal buffer pool, in order to recreate a buffer more
 // quickly.
+//
+// Release recycles the byte array and nothing else: the Buffer itself is never
+// handed out again, and Release leaves it empty with no array behind it. That
+// is what makes Release after Release a no-op, so `defer b.Release()` next to
+// an early release is safe, and what keeps a write through a released Buffer
+// from reaching anyone else's data. Recycling the struct as well would break
+// both: a stale pointer cannot be told from the new owner's, so its Release
+// would put a live buffer back in the pool and two connections would end up
+// sharing it.
+//
+// Slices taken from a Buffer before its release are another matter: they still
+// point into the recycled array, so they must not outlive the Release.
 type Buffer struct {
 	v         []byte
 	start     int32
@@ -89,6 +101,7 @@ func (b *Buffer) Release() {
 	p := b.v
 	b.v = nil
 	b.Clear()
+	b.UDP = nil
 
 	switch b.ownership {
 	case managed:
@@ -98,7 +111,6 @@ func (b *Buffer) Release() {
 	case bytespools:
 		bytespool.Free(p)
 	}
-	b.UDP = nil
 }
 
 // Clear clears the content of the buffer, results an empty buffer with
