@@ -6,7 +6,8 @@ type LinearIndexMatcher struct {
 	full   *FullMatcherGroup
 	domain *DomainMatcherGroup
 	substr *SubstrMatcherGroup
-	regex  *SimpleMatcherGroup
+	regex  *RegexMatcherGroup
+	other  *SimpleMatcherGroup
 }
 
 func NewLinearIndexMatcher() *LinearIndexMatcher {
@@ -34,18 +35,26 @@ func (g *LinearIndexMatcher) Add(matcher Matcher) uint32 {
 			g.substr = new(SubstrMatcherGroup)
 		}
 		g.substr.AddSubstrMatcher(matcher, index)
-	default:
+	case *RegexMatcher:
 		if g.regex == nil {
-			g.regex = new(SimpleMatcherGroup)
+			g.regex = new(RegexMatcherGroup)
 		}
-		g.regex.AddMatcher(matcher, index)
+		g.regex.AddRegexMatcher(matcher, index)
+	default:
+		if g.other == nil {
+			g.other = new(SimpleMatcherGroup)
+		}
+		g.other.AddMatcher(matcher, index)
 	}
 
 	return index
 }
 
 // Build implements IndexMatcher.Build.
-func (*LinearIndexMatcher) Build() error {
+func (g *LinearIndexMatcher) Build() error {
+	if g.regex != nil {
+		g.regex.Build()
+	}
 	return nil
 }
 
@@ -73,6 +82,11 @@ func (g *LinearIndexMatcher) Match(input string) []uint32 {
 			result = append(result, matches)
 		}
 	}
+	if g.other != nil {
+		if matches := g.other.Match(input); len(matches) > 0 {
+			result = append(result, matches)
+		}
+	}
 	return CompositeMatches(result)
 }
 
@@ -87,7 +101,10 @@ func (g *LinearIndexMatcher) MatchAny(input string) bool {
 	if g.substr != nil && g.substr.MatchAny(input) {
 		return true
 	}
-	return g.regex != nil && g.regex.MatchAny(input)
+	if g.regex != nil && g.regex.MatchAny(input) {
+		return true
+	}
+	return g.other != nil && g.other.MatchAny(input)
 }
 
 // Size implements IndexMatcher.Size.

@@ -154,6 +154,11 @@ func (f *CompactMphDomainMatcherFactory) BuildMatcher(rules []*DomainRule) (Doma
 			panic("unknown domain rule type")
 		}
 	}
+	if compact.custom != nil {
+		if err := compact.custom.Build(); err != nil {
+			return nil, err
+		}
+	}
 	return compact, nil
 }
 

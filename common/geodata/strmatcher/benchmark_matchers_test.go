@@ -1,7 +1,9 @@
 package strmatcher_test
 
 import (
+	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -73,8 +75,8 @@ func BenchmarkSubstrMatcher(b *testing.B) {
 	})
 }
 
-func BenchmarkRegexMatcher(b *testing.B) {
-	patterns := []string{ // taken from geosite
+var (
+	regexBenchPatterns = []string{ // taken from geosite
 		`(^|\.)91porn\.(best|com|cool|fun|group|party|plus|site|tw|work)$`,
 		`(^|\.)91porn[0-9]{3}\.me$`,
 		`(^|\.)apiproxy-device-prod-nlb-.+\.amazonaws\.com$`,
@@ -96,21 +98,24 @@ func BenchmarkRegexMatcher(b *testing.B) {
 		`^speed\.(coe|open)\.ad\.[a-z]{2,6}\.prod\.hosts\.ooklaserver\.net$`,
 		`javdb\d+\.com$`,
 	}
-	domains := []string{
+	regexBenchDomains = []string{
 		"www.google.com", "rr3---sn-4g5edndy.googlevideo.com", "r1---sn-2x3abcde.googlevideo.com", "i.ytimg.com",
 		"graph.facebook.com", "api.twitter.com", "www.baidu.com", "github.com", "objects.githubusercontent.com",
 		"login.microsoftonline.com", "e1234.dscb.akamaiedge.net", "d1a2b3c4d5e6f7.cloudfront.net",
 		"s3.us-east-1.amazonaws.com", "123456789012.dkr.ecr.us-east-1.amazonaws.com", "www.wikipedia.org",
 		"discord.com", "telegram.org", "store.steampowered.com", "www.91porn.com", "ns-1234.awsdns-12.org",
 	}
+)
+
+func BenchmarkRegexMatcher(b *testing.B) {
 	bench := func(b *testing.B, ctor func(pattern string) func(string) bool) {
 		var matchers []func(string) bool
-		for _, p := range patterns {
+		for _, p := range regexBenchPatterns {
 			matchers = append(matchers, ctor(p))
 		}
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			for _, d := range domains {
+			for _, d := range regexBenchDomains {
 				for _, match := range matchers {
 					_ = match(d)
 				}
@@ -129,6 +134,55 @@ func BenchmarkRegexMatcher(b *testing.B) {
 			return m.Match
 		})
 	})
+}
+
+// BenchmarkRegexMatcherGroup compares the group that matches every pattern in
+// one pass against the one that runs them in turn, at two pattern counts: what
+// one pass saves grows with the number of patterns.
+func BenchmarkRegexMatcherGroup(b *testing.B) {
+	many := slices.Clone(regexBenchPatterns)
+	for i := range 180 { // in the shape of a geosite regex entry, all distinct
+		many = append(many, fmt.Sprintf(`(^|\.)cdn%d-[a-z]{3}[0-9]{2}\.(com|net|org)$`, i))
+	}
+	bench := func(b *testing.B, patterns []string, ctor func() MatcherGroup, match func(MatcherGroup, string)) {
+		group := ctor()
+		for id, p := range patterns {
+			m, err := Regex.New(p)
+			common.Must(err)
+			common.Must(AddMatcherToGroup(group, m, uint32(id)))
+		}
+		for _, d := range regexBenchDomains { // build the automaton before timing
+			match(group, d)
+		}
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			for _, d := range regexBenchDomains {
+				match(group, d)
+			}
+		}
+	}
+	simple := func() MatcherGroup { return new(SimpleMatcherGroup) }
+	set := func() MatcherGroup { return new(RegexMatcherGroup) }
+	matchAll := func(g MatcherGroup, d string) { _ = g.Match(d) }
+	matchAny := func(g MatcherGroup, d string) { _ = g.MatchAny(d) }
+	for _, c := range []struct {
+		name     string
+		patterns []string
+	}{
+		{"020-patterns", regexBenchPatterns},
+		{"200-patterns", many},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			b.Run("Match", func(b *testing.B) {
+				b.Run("SimpleMatcherGroup", func(b *testing.B) { bench(b, c.patterns, simple, matchAll) })
+				b.Run("RegexMatcherGroup-", func(b *testing.B) { bench(b, c.patterns, set, matchAll) })
+			})
+			b.Run("MatchAny", func(b *testing.B) {
+				b.Run("SimpleMatcherGroup", func(b *testing.B) { bench(b, c.patterns, simple, matchAny) })
+				b.Run("RegexMatcherGroup-", func(b *testing.B) { bench(b, c.patterns, set, matchAny) })
+			})
+		})
+	}
 }
 
 // Utility functions for benchmark

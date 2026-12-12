@@ -5,7 +5,8 @@ type LinearAnyMatcher struct {
 	full   *FullMatcherSet
 	domain *DomainMatcherSet
 	substr *SubstrMatcherSet
-	regex  *SimpleMatcherSet
+	regex  *RegexMatcherSet
+	other  *SimpleMatcherSet
 }
 
 func NewLinearAnyMatcher() *LinearAnyMatcher {
@@ -30,11 +31,16 @@ func (s *LinearAnyMatcher) Add(matcher Matcher) {
 			s.substr = new(SubstrMatcherSet)
 		}
 		s.substr.AddSubstrMatcher(matcher)
-	default:
+	case *RegexMatcher:
 		if s.regex == nil {
-			s.regex = new(SimpleMatcherSet)
+			s.regex = new(RegexMatcherSet)
 		}
-		s.regex.AddMatcher(matcher)
+		s.regex.AddRegexMatcher(matcher)
+	default:
+		if s.other == nil {
+			s.other = new(SimpleMatcherSet)
+		}
+		s.other.AddMatcher(matcher)
 	}
 }
 
@@ -49,5 +55,8 @@ func (s *LinearAnyMatcher) MatchAny(input string) bool {
 	if s.substr != nil && s.substr.MatchAny(input) {
 		return true
 	}
-	return s.regex != nil && s.regex.MatchAny(input)
+	if s.regex != nil && s.regex.MatchAny(input) {
+		return true
+	}
+	return s.other != nil && s.other.MatchAny(input)
 }

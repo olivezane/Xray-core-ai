@@ -3,13 +3,13 @@ package strmatcher
 import (
 	"errors"
 	"math/bits"
-	"regexp"
 	"regexp/syntax"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/MoeForge/moego/regexp"
 	"golang.org/x/net/idna"
 )
 
