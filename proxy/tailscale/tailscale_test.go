@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"testing"
 	"time"
 
@@ -16,11 +17,15 @@ import (
 	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/logger"
 
+	appdns "github.com/xtls/xray-core/app/dns"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/pipe"
 	"github.com/xtls/xray-core/common/session"
+	"github.com/xtls/xray-core/features/dns"
+	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/features/policy"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport"
 )
 
@@ -201,7 +206,51 @@ func TestOutboundOverTailnet(t *testing.T) {
 			return
 		}
 	})
+
+	t.Run("DNS server of the DNS feature", func(t *testing.T) {
+		// The whole way a "tailscale://tailnet" name server takes: the DNS
+		// feature finds the outbound by its tag and asks the resolver of its node.
+		om := outboundTable{handlers: map[string]outbound.Handler{"tailnet": outboundOf{p: h}}}
+		ns, err := appdns.NewTailscaleNameServer(&url.URL{Scheme: "tailscale", Host: "tailnet"}, om)
+		if err != nil {
+			t.Fatal(err)
+		}
+		both := dns.IPOption{IPv4Enable: true, IPv6Enable: true}
+		ips, ttl, err := ns.QueryIP(ctx, "peer."+magicDNSDomain, both)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, ip := range ips {
+			if addr, ok := netip.AddrFromSlice(ip); ok && addr.Unmap() == peerIP {
+				found = true
+			}
+		}
+		if !found || ttl == 0 {
+			t.Fatalf("peer resolved to %v (ttl %d), want %v among them", ips, ttl, peerIP)
+		}
+
+		// A name the tailnet does not have is an error, so that the DNS
+		// feature falls back to its next server.
+		if _, _, err := ns.QueryIP(ctx, "nope."+magicDNSDomain, both); err == nil {
+			t.Fatal("a name outside the tailnet resolved")
+		}
+	})
 }
+
+type outboundOf struct {
+	outbound.Handler
+	p proxy.Outbound
+}
+
+func (o outboundOf) GetOutbound() proxy.Outbound { return o.p }
+
+type outboundTable struct {
+	outbound.Manager
+	handlers map[string]outbound.Handler
+}
+
+func (m outboundTable) GetHandler(tag string) outbound.Handler { return m.handlers[tag] }
 
 func TestCloseBeforeStart(t *testing.T) {
 	h, err := newHandler(policy.DefaultManager{}, &Config{StateDir: t.TempDir()})

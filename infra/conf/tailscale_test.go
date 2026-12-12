@@ -1,6 +1,8 @@
 package conf_test
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	. "github.com/xtls/xray-core/infra/conf"
@@ -49,5 +51,39 @@ func TestTailscaleConfig(t *testing.T) {
 
 	if _, err := loadJSON(creator)(`{"exitNodeAllowLanAccess": true}`); err == nil {
 		t.Fatal("exitNodeAllowLanAccess without an exitNode was accepted")
+	}
+}
+
+func TestTailscaleNameServerNeedsTailscaleOutbound(t *testing.T) {
+	const outbounds = `"outbounds": [
+		{"protocol": "freedom", "tag": "direct"},
+		{"protocol": "tailscale", "tag": "tailnet"}
+	]`
+	for _, test := range []struct {
+		name    string
+		address string
+		wantErr string
+	}{
+		{"tailscale outbound", "tailscale://tailnet", ""},
+		{"no such tag", "tailscale://tailnte", "no tailscale outbound is tagged tailnte"},
+		{"other protocol", "tailscale://direct", "is a freedom outbound"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config := new(Config)
+			input := `{"dns": {"servers": [{"address": "` + test.address + `", "domains": ["domain:ts.net"]}]}, ` + outbounds + `}`
+			if err := json.Unmarshal([]byte(input), config); err != nil {
+				t.Fatal(err)
+			}
+			_, err := config.Build()
+			if test.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Fatalf("Build() error = %v, want one mentioning %q", err, test.wantErr)
+			}
+		})
 	}
 }

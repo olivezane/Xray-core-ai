@@ -12,6 +12,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/utils"
 	"github.com/xtls/xray-core/features/dns"
+	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/features/routing"
 )
 
@@ -73,8 +74,9 @@ func isLocalNameServerURL(u *url.URL) bool {
 
 // newServer creates the name server spec describes. dispatcher carries the
 // queries of a remote server; fakeDNS answers a "fakedns" one and is nil when the
-// instance has no fake DNS pool.
-func newServer(spec *serverSpec, dispatcher routing.Dispatcher, fakeDNS dns.FakeDNSEngine) (Server, error) {
+// instance has no fake DNS pool; outbounds holds the outbound a "tailscale" one
+// asks.
+func newServer(spec *serverSpec, dispatcher routing.Dispatcher, fakeDNS dns.FakeDNSEngine, outbounds outbound.Manager) (Server, error) {
 	dest, u := spec.dest, spec.u
 	disableCache, serveStale, serveExpiredTTL, clientIP := spec.disableCache, spec.serveStale, spec.serveExpiredTTL, spec.clientIP
 	if u != nil {
@@ -108,6 +110,8 @@ func newServer(spec *serverSpec, dispatcher routing.Dispatcher, fakeDNS dns.Fake
 				return nil, errors.New("the fakedns name server needs a fake DNS pool: add \"fakeDns\" to the \"dns\" block")
 			}
 			return NewFakeDNSServer(fakeDNS), nil
+		case strings.EqualFold(u.Scheme, "tailscale"): // the resolver of a tailscale outbound
+			return NewTailscaleNameServer(u, outbounds)
 		}
 	}
 	if dest.Network == net.Network_Unknown {
@@ -196,11 +200,11 @@ func NewClient(
 
 // connect creates the name server of the client from what NewClient kept. A
 // client that already has one, the built-in localhost client, is left alone.
-func (c *Client) connect(dispatcher routing.Dispatcher, fakeDNS dns.FakeDNSEngine) error {
+func (c *Client) connect(dispatcher routing.Dispatcher, fakeDNS dns.FakeDNSEngine, outbounds outbound.Manager) error {
 	if c.server != nil {
 		return nil
 	}
-	server, err := newServer(c.spec, dispatcher, fakeDNS)
+	server, err := newServer(c.spec, dispatcher, fakeDNS, outbounds)
 	if err != nil {
 		return errors.New("failed to create nameserver").Base(err)
 	}

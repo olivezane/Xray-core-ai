@@ -241,6 +241,26 @@ func (h *Handler) waitReady(ctx context.Context) error {
 	}
 }
 
+// QueryDNS asks the resolver of the node for name, as 100.100.100.100 answers
+// on a device running Tailscale: MagicDNS names, the split DNS routes of the
+// tailnet and its global nameservers. qtype is a record type such as "A" or
+// "AAAA"; the answer is the raw DNS response. It implements the TailnetResolver
+// the "tailscale://<tag>" name server of the DNS feature asks.
+func (h *Handler) QueryDNS(ctx context.Context, name string, qtype string) ([]byte, error) {
+	if err := h.waitReady(ctx); err != nil {
+		return nil, err
+	}
+	lc, err := h.server.LocalClient()
+	if err != nil {
+		return nil, err
+	}
+	payload, _, err := lc.QueryDNS(ctx, name, qtype)
+	if err != nil {
+		return nil, errors.New("tailscale: failed to resolve ", name).Base(err)
+	}
+	return payload, nil
+}
+
 // dial opens a connection over the tailnet. A MagicDNS name is resolved by the
 // node itself.
 func (h *Handler) dial(ctx context.Context, timeout time.Duration, dest net.Destination) (net.Conn, error) {

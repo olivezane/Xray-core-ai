@@ -2,7 +2,7 @@
 
 本仓库是 XTLS/Xray-core 的下游分支。协议、线路格式、分享链接与上游完全一致，
 可以和上游节点互通；差别只有五处：**部分配置块被合并/搬家**、**protobuf 不再是配置格式**、
-**新增 `xray lookup` 命令**、**新增 `tailscale` 出站**、**若干行为修复**。升级前只需改配置。
+**新增 `xray lookup` 命令**、**新增 `tailscale` 出站与 DNS**、**若干行为修复**。升级前只需改配置。
 
 ## 1. 破坏性配置变更（必须迁移）
 
@@ -151,6 +151,32 @@ Tailscale 客户端、以及 Xray 自己的 TUN 入站同时使用；它在 tail
 - 节点的日志不会上传到 log.tailscale.com（整个进程内关闭）。
 - 出站的 `Start` 现在会被调用：出站代理实现 `common.Runnable` 时，Xray 启动时就运行它，
   和入站一致。`tailscale` 靠这个在启动时就入网，而不是等第一条连接。
+
+**Tailscale DNS**：DNS 服务器地址写 `tailscale://<出站 tag>`，就由那个 `tailscale` 出站的节点来解析，
+结果和装了 Tailscale 的设备上 100.100.100.100 给的一样：MagicDNS 名字、后台配置的 Split DNS
+和 tailnet 下发的全局 DNS 都能查。
+
+```json
+{
+  "dns": {
+    "servers": [
+      { "address": "tailscale://tailnet", "domains": ["domain:ts.net"], "skipFallback": true },
+      "1.1.1.1"
+    ]
+  }
+}
+```
+
+- **什么时候需要**：TUN 模式下系统 DNS 被 Xray 接管、又没用 fakedns 时，应用查 `nas.xxx.ts.net`
+  会落到 Xray 的 DNS 模块；不配这一条，公网 DNS 会回答"不存在"，连接根本发不起来。
+  路由用了 `IPIfNonMatch` 等需要 Xray 自己解析域名的策略时也一样。
+  用 socks/http 入站，或 TUN + fakedns 时连接带着域名到达出站，由节点自己解析，不配也能用。
+- `domains` 写 tailnet 的域名（`domain:ts.net`，自建 Headscale 写它的 base domain；
+  Split DNS 的域名也加进来）。查不到的名字返回错误，按 Xray 的规则回退到下一个服务器；
+  加 `skipFallback` 则这些域名只问 tailnet。
+- 只解析 A / AAAA。结果不进 Xray 的 DNS 缓存，节点自己跟着 tailnet 的变化更新。
+- tag 写错、或指向的不是 `tailscale` 出站，`xray run -test` 就会报错。
+- 节点还没入网时，查询会等到它入网，最长到 DNS 服务器的超时（默认 4 秒）。
 
 ## 5. TUN（仅 Android 行为变化）
 

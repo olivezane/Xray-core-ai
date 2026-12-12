@@ -17,6 +17,7 @@ import (
 	"github.com/xtls/xray-core/common/utils"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/dns"
+	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/features/routing"
 )
 
@@ -208,8 +209,9 @@ func (s *DNS) Wire(v *core.Instance) error {
 		return err
 	}
 	fakeDNS, _ := core.Feature[dns.FakeDNSEngine](v)
+	outbounds, _ := core.Feature[outbound.Manager](v)
 	for _, client := range s.clients {
-		if err := client.connect(dispatcher, fakeDNS); err != nil {
+		if err := client.connect(dispatcher, fakeDNS, outbounds); err != nil {
 			return err
 		}
 	}
