@@ -593,6 +593,74 @@ func TestDNSSniffing(t *testing.T) {
 	}
 }
 
+func TestSSHSniffing(t *testing.T) {
+	// The identification string of RFC 4253 §4.2, then the start of KEXINIT.
+	payload := []byte("SSH-2.0-OpenSSH_9.6\r\n\x00\x00\x05\xdc\x07\x14")
+
+	tcpServer := tcp.Server{MsgProcessor: xor}
+	dest, err := tcpServer.Start()
+	common.Must(err)
+	defer tcpServer.Close()
+
+	port := tcp.PickPort()
+	config := &core.Config{
+		Inbound: []*core.InboundHandlerConfig{
+			{
+				ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
+					PortList:         &net.PortList{Range: []*net.PortRange{net.SinglePortRange(port)}},
+					Listen:           net.NewIPOrDomain(net.LocalHostIP),
+					SniffingSettings: &proxyman.SniffingConfig{Enabled: true},
+				}),
+				ProxySettings: serial.ToTypedMessage(&dokodemo.Config{
+					RewriteAddress:  net.NewIPOrDomain(dest.Address),
+					RewritePort:     uint32(dest.Port),
+					AllowedNetworks: []net.Network{net.Network_TCP},
+				}),
+			},
+		},
+		Outbound: []*core.OutboundHandlerConfig{
+			{
+				Tag:           "blocked",
+				ProxySettings: serial.ToTypedMessage(&freedom.Config{Firewall: []*freedom.FirewallConfig{{Action: freedom.RuleAction_Block, Delay: &freedom.Range{}}}}),
+			},
+			{
+				Tag:           "direct",
+				ProxySettings: serial.ToTypedMessage(&freedom.Config{Firewall: []*freedom.FirewallConfig{{Action: freedom.RuleAction_Allow}}}),
+			},
+		},
+		App: []*serial.TypedMessage{
+			serial.ToTypedMessage(&router.Config{
+				Rule: []*router.RoutingRule{
+					{
+						TargetTag: &router.RoutingRule_Tag{
+							Tag: "direct",
+						},
+						Protocol: []string{"ssh"},
+					},
+				},
+			}),
+		},
+	}
+
+	servers, err := InitializeServerConfigs(config)
+	common.Must(err)
+	defer CloseAllServers(servers)
+
+	conn, err := net.Dial("tcp", "127.0.0.1:"+port.String())
+	common.Must(err)
+	defer conn.Close()
+
+	common.Must2(conn.Write(payload))
+	common.Must(conn.SetReadDeadline(time.Now().Add(5 * time.Second)))
+	response := make([]byte, len(payload))
+	if _, err := io.ReadFull(conn, response); err != nil {
+		t.Fatal("ssh connection was not routed by protocol: ", err)
+	}
+	if !bytes.Equal(response, xor(payload)) {
+		t.Fatalf("unexpected response: %x", response)
+	}
+}
+
 func TestForward(t *testing.T) {
 	t.Parallel()
 	tcpServer := tcp.Server{
