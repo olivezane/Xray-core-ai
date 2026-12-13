@@ -28,27 +28,41 @@ type localIPCacheEntry struct {
 
 var localIPCache = atomic.Pointer[localIPCacheEntry]{}
 
+// IsLocal reports whether ip is an address of this machine: a loopback
+// address, or one assigned to an interface. Interface addresses are cached for
+// a minute, but an address the cache misses is looked up again once the cache
+// is a few seconds old, so that an interface that has just come up (a TUN
+// device, a new DHCP lease) is seen at once.
 func IsLocal(ip net.IP) (bool, error) {
-	var addrs []net.Addr
-	if entry := localIPCache.Load(); entry == nil || time.Since(entry.lastUpdate) > time.Minute {
-		var err error
-		addrs, err = net.InterfaceAddrs()
-		if err != nil {
-			return false, err
-		}
-		localIPCache.Store(&localIPCacheEntry{
-			addrs:      addrs,
-			lastUpdate: time.Now(),
-		})
-	} else {
-		addrs = entry.addrs
+	if ip.IsLoopback() {
+		return true, nil
 	}
+	entry := localIPCache.Load()
+	if entry != nil {
+		age := time.Since(entry.lastUpdate)
+		if age <= time.Minute && containsIP(entry.addrs, ip) {
+			return true, nil
+		}
+		if age <= 5*time.Second {
+			return false, nil
+		}
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false, err
+	}
+	localIPCache.Store(&localIPCacheEntry{
+		addrs:      addrs,
+		lastUpdate: time.Now(),
+	})
+	return containsIP(addrs, ip), nil
+}
+
+func containsIP(addrs []net.Addr, ip net.IP) bool {
 	for _, addr := range addrs {
-		if ipnet, ok := addr.(*net.IPNet); ok {
-			if ipnet.IP.Equal(ip) {
-				return true, nil
-			}
+		if ipnet, ok := addr.(*net.IPNet); ok && ipnet.IP.Equal(ip) {
+			return true
 		}
 	}
-	return false, nil
+	return false
 }

@@ -4,7 +4,6 @@ package net
 
 import (
 	"bytes"
-	"net"
 	"net/netip"
 	"path/filepath"
 	"strings"
@@ -49,16 +48,9 @@ const (
 	darwinSocketExactMatch
 )
 
-func FindProcess(network, srcIP string, srcPort uint16, destIP string, destPort uint16) (PID int, Name string, AbsolutePath string, err error) {
-	isLocal, err := IsLocal(net.ParseIP(srcIP))
-	if err != nil {
-		return 0, "", "", errors.New("failed to determine if address is local: ", err)
-	}
-	if !isLocal {
-		return 0, "", "", ErrNotLocal
-	}
-	if network != "tcp" && network != "udp" {
-		panic("Unsupported network type for process lookup.")
+func findProcess(network, srcIP string, srcPort uint16, destIP string, destPort uint16) (int, string, string, error) {
+	if err := checkLocalSource(srcIP); err != nil {
+		return 0, "", "", err
 	}
 
 	srcAddr, err := netip.ParseAddr(srcIP)

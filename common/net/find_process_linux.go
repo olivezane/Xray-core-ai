@@ -19,16 +19,9 @@ import (
 	"github.com/xtls/xray-core/common/errors"
 )
 
-func FindProcess(network, srcIP string, srcPort uint16, destIP string, destPort uint16) (PID int, Name string, AbsolutePath string, err error) {
-	isLocal, err := IsLocal(net.ParseIP(srcIP))
-	if err != nil {
-		return 0, "", "", errors.New("failed to determine if address is local: ", err)
-	}
-	if !isLocal {
-		return 0, "", "", ErrNotLocal
-	}
-	if network != "tcp" && network != "udp" {
-		panic("Unsupported network type for process lookup.")
+func findProcess(network, srcIP string, srcPort uint16, destIP string, destPort uint16) (int, string, string, error) {
+	if err := checkLocalSource(srcIP); err != nil {
+		return 0, "", "", err
 	}
 
 	socket, err := findSocketInode(network, net.ParseIP(srcIP), srcPort)
@@ -52,8 +45,7 @@ func FindProcess(network, srcIP string, srcPort uint16, destIP string, destPort 
 		return 0, "", "", errors.New("could not get process name for PID ", pidStr, ":", err)
 	}
 
-	nameSplit := strings.Split(absPath, "/")
-	procName := nameSplit[len(nameSplit)-1]
+	procName := absPath[strings.LastIndexByte(absPath, '/')+1:]
 
 	pid, err := strconv.Atoi(pidStr)
 	if err != nil {
@@ -206,7 +198,13 @@ func processHasSocket(pid, targetLink string) bool {
 	return false
 }
 
+// getAbsPath reads the executable of pid. A program that was upgraded or
+// removed while running keeps its old path with " (deleted)" appended, which
+// is cut so that the path still matches the rules written for the program.
 func getAbsPath(pid string) (string, error) {
-	path := fmt.Sprintf("/proc/%s/exe", pid)
-	return os.Readlink(path)
+	path, err := os.Readlink("/proc/" + pid + "/exe")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(path, " (deleted)"), nil
 }

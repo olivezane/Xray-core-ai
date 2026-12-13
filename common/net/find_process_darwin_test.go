@@ -127,13 +127,9 @@ func TestFindProcessDarwinNonLocal(t *testing.T) {
 }
 
 func TestFindProcessDarwinUnsupportedNetwork(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic")
-		}
-	}()
-
-	_, _, _, _ = FindProcess("icmp", "127.0.0.1", 0, "", 0)
+	if _, _, _, err := FindProcess("icmp", "127.0.0.1", 0, "", 0); err == nil {
+		t.Fatal("expected an error")
+	}
 }
 
 func assertCurrentProcess(t *testing.T, pid int, name string, path string) {

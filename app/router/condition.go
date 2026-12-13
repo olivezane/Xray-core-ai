@@ -297,6 +297,17 @@ type ProcessNameMatcher struct {
 	MatchXraySelf bool
 }
 
+// processNamesFoldCase says whether process names and paths compare without
+// regard to case, as Windows treats them.
+var processNamesFoldCase = runtime.GOOS == "windows"
+
+func foldProcessName(name string) string {
+	if processNamesFoldCase {
+		return strings.ToLower(name)
+	}
+	return name
+}
+
 func NewProcessNameMatcher(names []string) *ProcessNameMatcher {
 	processNames := []string{}
 	folders := []string{}
@@ -316,7 +327,7 @@ func NewProcessNameMatcher(names []string) *ProcessNameMatcher {
 			}
 			name = xrayPath
 		}
-		name := filepath.ToSlash(name)
+		name := foldProcessName(filepath.ToSlash(name))
 		// /usr/bin/
 		if strings.HasSuffix(name, "/") {
 			folders = append(folders, name)
@@ -328,7 +339,10 @@ func NewProcessNameMatcher(names []string) *ProcessNameMatcher {
 			continue
 		}
 		// curl.exe or curl
-		processNames = append(processNames, strings.TrimSuffix(name, ".exe"))
+		if ext := filepath.Ext(name); strings.EqualFold(ext, ".exe") {
+			name = name[:len(name)-len(ext)]
+		}
+		processNames = append(processNames, name)
 	}
 	return &ProcessNameMatcher{
 		ProcessNames:  processNames,
@@ -371,7 +385,7 @@ func (m *ProcessNameMatcher) Apply(ctx routing.Context) bool {
 	pid, name, absPath, err := net.FindProcess(network, srcIP, srcPort, dstIP, dstPort)
 	if err != nil {
 		if err != net.ErrNotLocal {
-			errors.LogError(context.Background(), "Unables to find local process name: ", err)
+			errors.LogError(context.Background(), "Unable to find the local process: ", err)
 		}
 		return false
 	}
@@ -380,6 +394,7 @@ func (m *ProcessNameMatcher) Apply(ctx routing.Context) bool {
 			return true
 		}
 	}
+	name, absPath = foldProcessName(name), foldProcessName(absPath)
 	if slices.Contains(m.ProcessNames, name) {
 		return true
 	}
