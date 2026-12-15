@@ -98,6 +98,7 @@ type AuthenticationReader struct {
 	paddingLen   uint16
 	hasSize      bool
 	done         bool
+	slab         buf.Slab // headers for the chunks this reader returns
 }
 
 func NewAuthenticationReader(auth Authenticator, sizeParser ChunkSizeDecoder, reader io.Reader, transferType protocol.TransferType, paddingLen PaddingLengthGenerator) *AuthenticationReader {
@@ -135,7 +136,7 @@ func (r *AuthenticationReader) readSize() (uint16, uint16, error) {
 var errSoft = errors.New("waiting for more data")
 
 func (r *AuthenticationReader) readBuffer(size int32, padding int32) (*buf.Buffer, error) {
-	b := buf.New()
+	b := r.slab.New()
 	if _, err := b.ReadFullFrom(r.reader, size); err != nil {
 		b.Release()
 		return nil, err
@@ -231,6 +232,7 @@ type AuthenticationWriter struct {
 	sizeParser   ChunkSizeEncoder
 	transferType protocol.TransferType
 	padding      PaddingLengthGenerator
+	slab         buf.Slab // headers for the chunks this writer seals
 }
 
 func NewAuthenticationWriter(auth Authenticator, sizeParser ChunkSizeEncoder, writer io.Writer, transferType protocol.TransferType, padding PaddingLengthGenerator) *AuthenticationWriter {
@@ -246,33 +248,57 @@ func NewAuthenticationWriter(auth Authenticator, sizeParser ChunkSizeEncoder, wr
 	return w
 }
 
-func (w *AuthenticationWriter) seal(b []byte) (*buf.Buffer, error) {
-	encryptedSize := int32(len(b) + w.auth.Overhead())
-	var paddingSize int32
-	if w.padding != nil {
-		paddingSize = int32(w.padding.NextPaddingLen())
+func (w *AuthenticationWriter) nextPadding() int32 {
+	if w.padding == nil {
+		return 0
 	}
+	return int32(w.padding.NextPaddingLen())
+}
 
+// seal frames one chunk from b. The padding length is drawn first, even when
+// b is too large, so the peer's padding sequence stays in step.
+func (w *AuthenticationWriter) seal(b []byte) (*buf.Buffer, error) {
+	paddingSize := w.nextPadding()
 	sizeBytes := w.sizeParser.SizeBytes()
-	totalSize := sizeBytes + encryptedSize + paddingSize
-	if totalSize > buf.Size {
+	if totalSize := sizeBytes + int32(len(b)+w.auth.Overhead()) + paddingSize; totalSize > buf.Size {
 		return nil, errors.New("size too large: ", totalSize)
 	}
-
-	eb := buf.New()
-	w.sizeParser.Encode(uint16(encryptedSize+paddingSize), eb.Extend(sizeBytes))
-	if _, err := w.auth.Seal(eb.Extend(encryptedSize)[:0], b); err != nil {
+	eb := w.slab.New()
+	eb.Extend(sizeBytes)
+	common.Must2(eb.Write(b))
+	if err := w.sealChunk(eb, paddingSize); err != nil {
 		eb.Release()
 		return nil, err
+	}
+	return eb, nil
+}
+
+// sealChunk encrypts in place the plaintext that follows the size header in
+// eb, then fills in the header and appends the padding. Sealing in place
+// saves both a copy through a scratch buffer and clearing the output first.
+func (w *AuthenticationWriter) sealChunk(eb *buf.Buffer, paddingSize int32) error {
+	sizeBytes := w.sizeParser.SizeBytes()
+	plainSize := eb.Len() - sizeBytes
+	overhead := int32(w.auth.Overhead())
+	encryptedSize := plainSize + overhead
+	if totalSize := sizeBytes + encryptedSize + paddingSize; totalSize > buf.Size {
+		return errors.New("size too large: ", totalSize)
+	}
+
+	// The size goes first: a size parser may seal it with the same AEAD,
+	// and the peer opens the header before the payload.
+	w.sizeParser.Encode(uint16(encryptedSize+paddingSize), eb.BytesTo(sizeBytes))
+	eb.Extend(overhead)
+	plain := eb.BytesRange(sizeBytes, sizeBytes+plainSize)
+	if _, err := w.auth.Seal(plain[:0], plain); err != nil {
+		return err
 	}
 	if paddingSize > 0 {
 		// These paddings will send in clear text.
 		// To avoid leakage of PRNG internal state, a cryptographically secure PRNG should be used.
-		paddingBytes := eb.Extend(paddingSize)
-		common.Must2(rand.Read(paddingBytes))
+		common.Must2(rand.Read(eb.Extend(paddingSize)))
 	}
-
-	return eb, nil
+	return nil
 }
 
 func (w *AuthenticationWriter) writeStream(mb buf.MultiBuffer) error {
@@ -283,20 +309,30 @@ func (w *AuthenticationWriter) writeStream(mb buf.MultiBuffer) error {
 		maxPadding = int32(w.padding.MaxPaddingLen())
 	}
 
-	payloadSize := buf.Size - int32(w.auth.Overhead()) - w.sizeParser.SizeBytes() - maxPadding
-	mb2Write := make(buf.MultiBuffer, 0, len(mb)+10)
+	sizeBytes := w.sizeParser.SizeBytes()
+	payloadSize := buf.Size - int32(w.auth.Overhead()) - sizeBytes - maxPadding
+	chunks := max(1, (mb.Len()+payloadSize-1)/payloadSize)
+	mb2Write := make(buf.MultiBuffer, 0, chunks)
 
-	temp := buf.New()
-	defer temp.Release()
-
-	rawBytes := temp.Extend(payloadSize)
-
+	limit := sizeBytes + payloadSize
 	for {
-		nb, nBytes := buf.SplitBytes(mb, rawBytes)
-		mb = nb
+		paddingSize := w.nextPadding()
+		eb := w.slab.New()
+		eb.Extend(sizeBytes)
+		for len(mb) > 0 && eb.Len() < limit {
+			b := mb[0]
+			n, _ := eb.Write(b.BytesTo(min(b.Len(), limit-eb.Len())))
+			b.Advance(int32(n))
+			if !b.IsEmpty() {
+				break
+			}
+			b.Release()
+			mb[0] = nil
+			mb = mb[1:]
+		}
 
-		eb, err := w.seal(rawBytes[:nBytes])
-		if err != nil {
+		if err := w.sealChunk(eb, paddingSize); err != nil {
+			eb.Release()
 			buf.ReleaseMulti(mb2Write)
 			return err
 		}

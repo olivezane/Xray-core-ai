@@ -15,14 +15,14 @@ var (
 	claimedPorts = make(map[int]bool)
 )
 
-func pickPort(t *testing.T) xnet.Port {
+func pickPort(t testing.TB) xnet.Port {
 	t.Helper()
 	return pickPortRange(t, 1)
 }
 
 // Child processes bind these ports after receiving their config. Keep concurrent
 // scenarios out of each other's ranges, including ports used by both TCP and UDP.
-func pickPortRange(t *testing.T, count int) xnet.Port {
+func pickPortRange(t testing.TB, count int) xnet.Port {
 	t.Helper()
 	portsMu.Lock()
 	defer portsMu.Unlock()

@@ -53,6 +53,23 @@ func (r *FullReader) Read(p []byte) (n int, err error) {
 	return r.reader.Read(p)
 }
 
+// unreadPrefix returns a reader that yields rest before the rest of reader.
+// A BufferedReader takes the bytes back, copied because rest aliases the
+// handshake buffer. The AEAD reader then reads whole buffers from it,
+// instead of copying every buffer once more through a FullReader.
+func unreadPrefix(reader io.Reader, rest []byte) io.Reader {
+	br, ok := reader.(*buf.BufferedReader)
+	if !ok {
+		return &FullReader{reader, rest}
+	}
+	if len(rest) > 0 {
+		b := buf.New()
+		common.Must2(b.Write(rest))
+		br.Buffer = append(buf.MultiBuffer{b}, br.Buffer...)
+	}
+	return br
+}
+
 // ReadTCPSession reads a Shadowsocks TCP session from the given reader, returns its header and remaining parts.
 func ReadTCPSession(validator *Validator, reader io.Reader) (*protocol.RequestHeader, buf.Reader, error) {
 	behaviorSeed := validator.GetBehaviorSeed()
@@ -82,7 +99,7 @@ func ReadTCPSession(validator *Validator, reader io.Reader) (*protocol.RequestHe
 		drainer.AcknowledgeReceive(int(buffer.Len()))
 		return nil, nil, drain.WithError(drainer, reader, errors.New("failed iv check").Base(err))
 	default:
-		reader = &FullReader{reader, bs[ivLen:]}
+		reader = unreadPrefix(reader, bs[ivLen:])
 		drainer.AcknowledgeReceive(int(ivLen))
 
 		if aead != nil {
