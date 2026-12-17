@@ -21,7 +21,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/reality"
 	"github.com/xtls/xray-core/transport/internet/stat"
 	"github.com/xtls/xray-core/transport/internet/tls"
@@ -29,14 +29,16 @@ import (
 
 // Server is an inbound connection handler that handles messages in trojan protocol.
 type Server struct {
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 	validator     *Validator
 	fallbacks     map[string]map[string]map[string]*Fallback // or nil
 }
 
 // NewServer creates a new trojan inbound handler.
-func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewServer(ctx context.Context, config *ServerConfig, deps Deps) (*Server, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("Trojan inbound requires a policy manager")
+	}
 	validator := NewValidator(ctx)
 	for _, user := range config.Users {
 		u, err := user.ToMemoryUser()
@@ -50,7 +52,7 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
 	}
 
 	server := &Server{
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 		validator:     validator,
 	}
 

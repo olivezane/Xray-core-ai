@@ -51,14 +51,14 @@ type (
 var ProxyInbounds = map[string]ProxyInboundCreator{
 	serial.GetMessageType((*dokodemo.Config)(nil)):                        NewInboundCreator(withDeps(dokodemo.New, func(s *Instance) dokodemo.Deps { return dokodemo.Deps{Policy: policyOf(s)} })),
 	serial.GetMessageType((*http.ServerConfig)(nil)):                      NewInboundCreator(withDeps(http.NewServer, httpDeps)),
-	serial.GetMessageType((*hysteria.ServerConfig)(nil)):                  NewInboundCreator(hysteria.NewServer),
+	serial.GetMessageType((*hysteria.ServerConfig)(nil)):                  NewInboundCreator(withDeps(hysteria.NewServer, hysteriaDeps)),
 	serial.GetMessageType((*masque.ServerConfig)(nil)):                    NewInboundCreator(masque.NewServer),
-	serial.GetMessageType((*shadowsocks.ServerConfig)(nil)):               NewInboundCreator(shadowsocks.NewServer),
-	serial.GetMessageType((*shadowsocks_2022.ServerConfig)(nil)):          NewInboundCreator(shadowsocks_2022.NewServer),
-	serial.GetMessageType((*shadowsocks_2022.MultiUserServerConfig)(nil)): NewInboundCreator(shadowsocks_2022.NewMultiServer),
-	serial.GetMessageType((*shadowsocks_2022.RelayServerConfig)(nil)):     NewInboundCreator(shadowsocks_2022.NewRelayServer),
+	serial.GetMessageType((*shadowsocks.ServerConfig)(nil)):               NewInboundCreator(withDeps(shadowsocks.NewServer, shadowsocksDeps)),
+	serial.GetMessageType((*shadowsocks_2022.ServerConfig)(nil)):          NewInboundCreator(withDeps(shadowsocks_2022.NewServer, ss2022Deps)),
+	serial.GetMessageType((*shadowsocks_2022.MultiUserServerConfig)(nil)): NewInboundCreator(withDeps(shadowsocks_2022.NewMultiServer, ss2022Deps)),
+	serial.GetMessageType((*shadowsocks_2022.RelayServerConfig)(nil)):     NewInboundCreator(withDeps(shadowsocks_2022.NewRelayServer, ss2022Deps)),
 	serial.GetMessageType((*socks.ServerConfig)(nil)):                     NewInboundCreator(withDeps(socks.NewServer, socksDeps)),
-	serial.GetMessageType((*trojan.ServerConfig)(nil)):                    NewInboundCreator(trojan.NewServer),
+	serial.GetMessageType((*trojan.ServerConfig)(nil)):                    NewInboundCreator(withDeps(trojan.NewServer, trojanDeps)),
 	serial.GetMessageType((*tun.Config)(nil)):                             NewInboundCreator(tun.New),
 	serial.GetMessageType((*vlessinbound.Config)(nil)):                    NewInboundCreator(vlessinbound.New),
 	serial.GetMessageType((*vmessinbound.Config)(nil)):                    NewInboundCreator(vmessinbound.New),
@@ -78,14 +78,14 @@ var ProxyOutbounds = map[string]ProxyOutboundCreator{
 	})),
 	serial.GetMessageType((*freedom.Config)(nil)):                NewOutboundCreator(withDeps(freedom.New, func(s *Instance) freedom.Deps { return freedom.Deps{Policy: policyOf(s)} })),
 	serial.GetMessageType((*http.ClientConfig)(nil)):             NewOutboundCreator(withDeps(http.NewClient, httpDeps)),
-	serial.GetMessageType((*hysteria.ClientConfig)(nil)):         NewOutboundCreator(hysteria.NewClient),
+	serial.GetMessageType((*hysteria.ClientConfig)(nil)):         NewOutboundCreator(withDeps(hysteria.NewClient, hysteriaDeps)),
 	serial.GetMessageType((*loopback.Config)(nil)):               NewOutboundCreator(withDeps(loopback.New, func(s *Instance) loopback.Deps { return loopback.Deps{Dispatcher: s.Dispatcher} })),
 	serial.GetMessageType((*masque.ClientConfig)(nil)):           NewOutboundCreator(masque.NewClient),
-	serial.GetMessageType((*shadowsocks.ClientConfig)(nil)):      NewOutboundCreator(shadowsocks.NewClient),
-	serial.GetMessageType((*shadowsocks_2022.ClientConfig)(nil)): NewOutboundCreator(shadowsocks_2022.NewClient),
+	serial.GetMessageType((*shadowsocks.ClientConfig)(nil)):      NewOutboundCreator(withDeps(shadowsocks.NewClient, shadowsocksDeps)),
+	serial.GetMessageType((*shadowsocks_2022.ClientConfig)(nil)): NewOutboundCreator(withDeps(shadowsocks_2022.NewClient, ss2022Deps)),
 	serial.GetMessageType((*socks.ClientConfig)(nil)):            NewOutboundCreator(withDeps(socks.NewClient, socksDeps)),
 	serial.GetMessageType((*tailscale.Config)(nil)):              NewOutboundCreator(tailscale.New),
-	serial.GetMessageType((*trojan.ClientConfig)(nil)):           NewOutboundCreator(trojan.NewClient),
+	serial.GetMessageType((*trojan.ClientConfig)(nil)):           NewOutboundCreator(withDeps(trojan.NewClient, trojanDeps)),
 	serial.GetMessageType((*vlessoutbound.Config)(nil)):          NewOutboundCreator(vlessoutbound.New),
 	serial.GetMessageType((*vmessoutbound.Config)(nil)):          NewOutboundCreator(vmessoutbound.New),
 	serial.GetMessageType((*wireguard.DeviceConfig)(nil)): NewOutboundCreator(func(ctx context.Context, cfg *wireguard.DeviceConfig) (*wireguard.Handler, error) {
@@ -166,6 +166,16 @@ func withDeps[T, P, D any](build func(context.Context, P, D) (T, error), deps fu
 
 func httpDeps(s *Instance) http.Deps   { return http.Deps{Policy: policyOf(s)} }
 func socksDeps(s *Instance) socks.Deps { return socks.Deps{Policy: policyOf(s)} }
+
+func hysteriaDeps(s *Instance) hysteria.Deps { return hysteria.Deps{Policy: policyOf(s)} }
+func shadowsocksDeps(s *Instance) shadowsocks.Deps {
+	return shadowsocks.Deps{Policy: policyOf(s)}
+}
+
+func ss2022Deps(s *Instance) shadowsocks_2022.Deps {
+	return shadowsocks_2022.Deps{Policy: policyOf(s)}
+}
+func trojanDeps(s *Instance) trojan.Deps { return trojan.Deps{Policy: policyOf(s)} }
 
 // policyOf returns the instance's policy manager, or nil, not a typed nil,
 // so that a proxy reports it missing.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 
-	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
@@ -48,7 +47,7 @@ func (s *ServerUDPSession) EnsureLink(
 	conn stat.Connection,
 	dest net.Destination,
 	dispatcher routing.Dispatcher,
-	policyManager *policy.Instance,
+	policyManager proxy.PolicyManager,
 	responseEncoder func(dest net.Destination, payload []byte) ([]byte, error),
 ) (*buf.Link, error) {
 	s.Lock()

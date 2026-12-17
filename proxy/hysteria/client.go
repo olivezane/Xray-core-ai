@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/apernet/quic-go"
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
@@ -17,7 +16,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/hysteria"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
@@ -25,12 +24,14 @@ import (
 type Client struct {
 	parent        *proxyman.Handler
 	server        *protocol.ServerSpec
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 }
 
-func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
+func NewClient(ctx context.Context, config *ClientConfig, deps Deps) (*Client, error) {
 	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+	if deps.Policy == nil {
+		return nil, errors.New("Hysteria outbound requires a policy manager")
+	}
 	streamSettings := parent.StreamSettings
 	if streamSettings == nil {
 		return nil, errors.New("not hysteria transport")
@@ -49,7 +50,7 @@ func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
 	return &Client{
 		parent:        parent,
 		server:        server,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}, nil
 }
 

@@ -14,7 +14,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 )
 
 type Outbound struct {
@@ -24,11 +24,13 @@ type Outbound struct {
 	pskList       [][]byte
 	finalPSK      []byte
 	udpCodec      *UDPClientCodec
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 }
 
-func NewClient(ctx context.Context, config *ClientConfig) (*Outbound, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewClient(ctx context.Context, config *ClientConfig, deps Deps) (*Outbound, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("Shadowsocks 2022 outbound requires a policy manager")
+	}
 	method, err := GetCipherMethod(config.Method)
 	if err != nil {
 		return nil, errors.New("unsupported method: ", config.Method).Base(err)
@@ -60,7 +62,7 @@ func NewClient(ctx context.Context, config *ClientConfig) (*Outbound, error) {
 		pskList:       pskList,
 		finalPSK:      finalPSK,
 		udpCodec:      udpCodec,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}, nil
 }
 

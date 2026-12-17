@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common/antireplay"
 	"github.com/xtls/xray-core/common/buf"
@@ -13,7 +12,7 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
@@ -24,11 +23,13 @@ type Inbound struct {
 	user          *protocol.MemoryUser
 	saltFilter    *antireplay.ReplayFilter[[32]byte]
 	udpCodec      *UDPServerCodec
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 }
 
-func NewServer(ctx context.Context, config *ServerConfig) (*Inbound, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewServer(ctx context.Context, config *ServerConfig, deps Deps) (*Inbound, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("Shadowsocks 2022 inbound requires a policy manager")
+	}
 	networks := config.Network
 	if len(networks) == 0 {
 		networks = []net.Network{
@@ -64,7 +65,7 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Inbound, error) {
 		saltFilter:    antireplay.NewMapFilter[[32]byte](60),
 		user:          user,
 		udpCodec:      udpCodec,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}, nil
 }
 

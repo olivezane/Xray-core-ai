@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
@@ -15,7 +14,7 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/hysteria/account"
 	"github.com/xtls/xray-core/transport/internet/hysteria"
 	"github.com/xtls/xray-core/transport/internet/stat"
@@ -24,12 +23,14 @@ import (
 type Server struct {
 	config        *ServerConfig
 	validator     *account.Validator
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 }
 
-func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
+func NewServer(ctx context.Context, config *ServerConfig, deps Deps) (*Server, error) {
 	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+	if deps.Policy == nil {
+		return nil, errors.New("Hysteria inbound requires a policy manager")
+	}
 	streamSettings := parent.StreamSettings
 	if _, ok := streamSettings.ProtocolSettings.(*hysteria.Config); !ok {
 		return nil, errors.New("not hysteria transport")
@@ -50,7 +51,7 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
 	return &Server{
 		config:        config,
 		validator:     validator,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}, nil
 }
 

@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common/antireplay"
 	"github.com/xtls/xray-core/common/buf"
@@ -20,7 +19,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/utils"
 	"github.com/xtls/xray-core/common/uuid"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
@@ -35,11 +34,13 @@ type MultiUserInbound struct {
 	userCount     atomic.Int64
 	saltFilter    *antireplay.ReplayFilter[[32]byte]
 	udpCodec      *UDPMultiServerCodec
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 }
 
-func NewMultiServer(ctx context.Context, config *MultiUserServerConfig) (*MultiUserInbound, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewMultiServer(ctx context.Context, config *MultiUserServerConfig, deps Deps) (*MultiUserInbound, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("Shadowsocks 2022 inbound requires a policy manager")
+	}
 	networks := config.Network
 	if len(networks) == 0 {
 		networks = []net.Network{
@@ -75,7 +76,7 @@ func NewMultiServer(ctx context.Context, config *MultiUserServerConfig) (*MultiU
 		usersByEmail:  &utils.TypedSyncMap[string, *protocol.MemoryUser]{},
 		saltFilter:    antireplay.NewMapFilter[[32]byte](60),
 		udpCodec:      udpCodec,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}
 
 	for idx, user := range config.Users {

@@ -17,19 +17,21 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
 type Server struct {
 	config        *ServerConfig
 	validator     *Validator
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 }
 
 // NewServer create a new Shadowsocks server.
-func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewServer(ctx context.Context, config *ServerConfig, deps Deps) (*Server, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("Shadowsocks inbound requires a policy manager")
+	}
 	validator := NewValidator(ctx)
 	for _, user := range config.Users {
 		u, err := user.ToMemoryUser()
@@ -45,7 +47,7 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
 	s := &Server{
 		config:        config,
 		validator:     validator,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}
 
 	return s, nil

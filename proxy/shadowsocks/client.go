@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
@@ -14,7 +13,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
@@ -22,12 +21,14 @@ import (
 type Client struct {
 	parent        *proxyman.Handler
 	server        *protocol.ServerSpec
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 }
 
 // NewClient create a new Shadowsocks client.
-func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewClient(ctx context.Context, config *ClientConfig, deps Deps) (*Client, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("Shadowsocks outbound requires a policy manager")
+	}
 	if config.Server == nil {
 		return nil, errors.New(`no target server found`)
 	}
@@ -39,7 +40,7 @@ func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
 	client := &Client{
 		parent:        proxyman.FromContext(ctx),
 		server:        server,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}
 	return client, nil
 }

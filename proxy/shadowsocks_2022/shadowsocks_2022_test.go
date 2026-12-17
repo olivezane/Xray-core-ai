@@ -21,17 +21,19 @@ import (
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core/runtime"
 	. "github.com/xtls/xray-core/proxy/shadowsocks_2022"
 )
 
+// testDeps are the dependencies the inbounds under test are built with; no
+// runtime instance is needed.
+var testDeps = Deps{Policy: new(policy.Instance)}
+
 func newTestContext(t *testing.T) context.Context {
 	t.Helper()
-	instance := runtime.NewInstance(context.Background())
-	instance.Policy = new(policy.Instance)
-	t.Cleanup(func() { _ = instance.Close() })
-	handler := &inbound.AlwaysOnInboundHandler{Ctx: instance.Ctx}
-	return session.ContextWithInbound(inbound.ContextWithHandler(instance.Ctx, handler), &session.Inbound{})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	handler := &inbound.AlwaysOnInboundHandler{Ctx: ctx}
+	return session.ContextWithInbound(inbound.ContextWithHandler(ctx, handler), &session.Inbound{})
 }
 
 func generateRandomKey(size int) string {
@@ -318,7 +320,7 @@ func TestMultiUserManager(t *testing.T) {
 		},
 	}
 
-	inbound, err := NewMultiServer(newTestContext(t), config)
+	inbound, err := NewMultiServer(newTestContext(t), config, testDeps)
 	common.Must(err)
 
 	if inbound.GetUsersCount(context.Background()) != 1 {
