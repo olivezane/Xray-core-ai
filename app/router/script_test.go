@@ -18,10 +18,14 @@ import (
 
 type luaRouteDNSClient struct {
 	featureDNS.Client
-	lookup func(string, featureDNS.IPOption) ([]net.IP, uint32, error)
+	lookup    func(string, featureDNS.IPOption) ([]net.IP, uint32, error)
+	lookupCtx func(context.Context) ([]net.IP, uint32, error)
 }
 
-func (d *luaRouteDNSClient) LookupIP(_ context.Context, domain string, option featureDNS.IPOption) ([]net.IP, uint32, error) {
+func (d *luaRouteDNSClient) LookupIP(ctx context.Context, domain string, option featureDNS.IPOption) ([]net.IP, uint32, error) {
+	if d.lookupCtx != nil {
+		return d.lookupCtx(ctx)
+	}
 	return d.lookup(domain, option)
 }
 

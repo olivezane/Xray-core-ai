@@ -11,6 +11,7 @@ import (
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/log"
+	xlua "github.com/xtls/xray-core/common/lua"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
 	"golang.org/x/net/dns/dnsmessage"
@@ -311,5 +312,8 @@ func toDnsContext(ctx context.Context, addr string) context.Context {
 		Status: log.AccessAccepted,
 		Reason: "",
 	})
-	return dnsCtx
+	// A query made from a Lua script must still count as nested when its
+	// dispatch reaches a routing script, or it could wait on the states its
+	// own caller holds.
+	return xlua.PropagateCall(dnsCtx, ctx)
 }

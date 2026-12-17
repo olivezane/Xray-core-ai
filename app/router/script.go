@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/xtls/xray-core/app/dns"
+	routing_session "github.com/xtls/xray-core/app/router/session"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"
@@ -18,6 +19,8 @@ const scriptExecutionTimeout = 6 * time.Second
 type scriptEngine struct {
 	program *xlua.Program
 	pool    *xlua.Pool
+	// poolOptions lets tests shrink the pool budgets.
+	poolOptions []xlua.PoolOption
 }
 
 func newScriptEngine(script string) (*scriptEngine, error) {
@@ -43,7 +46,7 @@ func (e *scriptEngine) start(router *Router) error {
 				return errors.New("routing script must define HandleRoute(...)")
 			}
 			return nil
-		}))
+		}), e.poolOptions...)
 	if err != nil {
 		return err
 	}
@@ -70,7 +73,14 @@ func (e *scriptEngine) pickRoute(ctx routing.Context, commit bool) (routing.Rout
 	if e.pool == nil {
 		return nil, errors.New("routing script is not initialized")
 	}
-	if err := e.pool.WithState(nil, 0, func(L *lua.LState) error {
+	// Run on the pool context, so that Close stops the script, but count the
+	// call as nested when the connection being routed comes from another
+	// Lua call, such as a DNS query a script made.
+	callCtx := e.pool.Context()
+	if rc, ok := ctx.(*routing_session.Context); ok && rc.Ctx != nil {
+		callCtx = xlua.PropagateCall(callCtx, rc.Ctx)
+	}
+	if err := e.pool.WithState(callCtx, 0, func(L *lua.LState) error {
 		L.G.Registry.RawSetString(luaEvaluateKey, lua.LBool(!commit))
 		defer L.G.Registry.RawSetString(luaEvaluateKey, lua.LNil)
 		if err := callLuaRoute(L, ctx); err != nil {
