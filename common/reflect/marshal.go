@@ -97,6 +97,9 @@ func marshalStruct(v reflect.Value, ignoreNullValue bool, insertTypeInfo bool) i
 		rv := v.Field(i)
 		if rv.CanInterface() {
 			ft := t.Field(i)
+			if ft.Tag.Get("json") == "-" {
+				continue
+			}
 			if !ignoreNullValue || !isNullValue(ft, rv) {
 				name := toJsonName(ft)
 				value := rv.Interface()

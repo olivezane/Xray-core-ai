@@ -49,6 +49,12 @@ func mergeConfigs(files []*configpb.ConfigSource) (*conf.Config, error) {
 		if err != nil {
 			return nil, errors.New("failed to decode config: ", file).Base(err)
 		}
+		for j := range c.InboundConfigs {
+			c.InboundConfigs[j].Source = file.Name
+		}
+		for j := range c.OutboundConfigs {
+			c.OutboundConfigs[j].Source = file.Name
+		}
 		if i == 0 {
 			*cf = *c
 			continue

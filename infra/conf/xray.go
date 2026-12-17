@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/xtls/xray-core/app/dispatcher"
@@ -109,6 +110,8 @@ func (c *SniffingConfig) Build() (*proxyman.SniffingConfig, error) {
 }
 
 type InboundDetourConfig struct {
+	// Source names the config file the inbound was read from, for messages.
+	Source         string           `json:"-"`
 	Protocol       string           `json:"protocol"`
 	PortList       *PortList        `json:"port"`
 	ListenOn       *Address         `json:"listen"`
@@ -202,6 +205,8 @@ func (c *InboundDetourConfig) Build() (*configpb.InboundHandlerConfig, error) {
 }
 
 type OutboundDetourConfig struct {
+	// Source names the config file the outbound was read from, for messages.
+	Source         string           `json:"-"`
 	Protocol       string           `json:"protocol"`
 	SendThrough    *string          `json:"sendThrough"`
 	Tag            string           `json:"tag"`
@@ -469,26 +474,31 @@ type Config struct {
 	Geodata          *GeodataConfig          `json:"geodata"`
 }
 
-func (c *Config) findInboundTag(tag string) int {
-	found := -1
-	for idx, ib := range c.InboundConfigs {
-		if ib.Tag == tag {
-			found = idx
-			break
-		}
-	}
-	return found
+// mergeStrategy is how one config file merges into the files before it.
+type mergeStrategy struct {
+	// appendOutbounds puts the outbounds the file adds after the existing
+	// ones; otherwise they go before them, in file order, and the first one
+	// becomes the default outbound.
+	appendOutbounds bool
 }
 
-func (c *Config) findOutboundTag(tag string) int {
-	found := -1
-	for idx, ob := range c.OutboundConfigs {
-		if ob.Tag == tag {
-			found = idx
-			break
+// mergeStrategyFor returns the strategy of the file named fn. A name that
+// contains "tail", in any case and anywhere in the path, appends outbounds:
+// a long-standing convention that decides the default outbound.
+func mergeStrategyFor(fn string) mergeStrategy {
+	return mergeStrategy{appendOutbounds: strings.Contains(strings.ToLower(fn), "tail")}
+}
+
+// firstTagIndex maps each tag, the empty one included, to the index of its
+// first occurrence, which is the entry a later file with the tag replaces.
+func firstTagIndex[T any](items []T, tag func(*T) string) map[string]int {
+	index := make(map[string]int, len(items))
+	for i := range items {
+		if _, seen := index[tag(&items[i])]; !seen {
+			index[tag(&items[i])] = i
 		}
 	}
-	return found
+	return index
 }
 
 // Override method accepts another Config overrides the current attribute
@@ -549,41 +559,69 @@ func (c *Config) Override(o *Config, fn string) {
 		c.Geodata = o.Geodata
 	}
 
-	// update the Inbound in slice if the only one in override config has same tag
-	if len(o.InboundConfigs) > 0 {
-		for i := range o.InboundConfigs {
-			if idx := c.findInboundTag(o.InboundConfigs[i].Tag); idx > -1 {
-				c.InboundConfigs[idx] = o.InboundConfigs[i]
-				errors.LogInfo(context.Background(), "[", fn, "] updated inbound with tag: ", o.InboundConfigs[i].Tag)
+	c.mergeInbounds(o.InboundConfigs, fn)
+	c.mergeOutbounds(o.OutboundConfigs, fn, mergeStrategyFor(fn))
+}
 
-			} else {
-				c.InboundConfigs = append(c.InboundConfigs, o.InboundConfigs[i])
-				errors.LogInfo(context.Background(), "[", fn, "] appended inbound with tag: ", o.InboundConfigs[i].Tag)
-			}
+// mergeInbounds replaces the first inbound with each tag the file has, and
+// appends the others. An inbound appended earlier in the same file can be
+// replaced by a later one with its tag.
+func (c *Config) mergeInbounds(inbounds []InboundDetourConfig, fn string) {
+	if len(inbounds) == 0 {
+		return
+	}
+	index := firstTagIndex(c.InboundConfigs, func(ib *InboundDetourConfig) string { return ib.Tag })
+	for _, ib := range inbounds {
+		if idx, ok := index[ib.Tag]; ok {
+			c.InboundConfigs[idx] = ib
+			errors.LogInfo(context.Background(), "[", fn, "] updated inbound with tag: ", ib.Tag)
+			continue
+		}
+		index[ib.Tag] = len(c.InboundConfigs)
+		c.InboundConfigs = append(c.InboundConfigs, ib)
+		errors.LogInfo(context.Background(), "[", fn, "] appended inbound with tag: ", ib.Tag)
+	}
+}
+
+// mergeOutbounds replaces the first outbound with each tag the file has, and
+// adds the others where the strategy says. Appended outbounds can be replaced
+// by a later one in the same file; prepended ones cannot, and all go first.
+func (c *Config) mergeOutbounds(outbounds []OutboundDetourConfig, fn string, strategy mergeStrategy) {
+	if len(outbounds) == 0 {
+		return
+	}
+	index := firstTagIndex(c.OutboundConfigs, func(ob *OutboundDetourConfig) string { return ob.Tag })
+	var prepends []OutboundDetourConfig
+	for _, ob := range outbounds {
+		switch idx, ok := index[ob.Tag]; {
+		case ok:
+			c.OutboundConfigs[idx] = ob
+			errors.LogInfo(context.Background(), "[", fn, "] updated outbound with tag: ", ob.Tag)
+		case strategy.appendOutbounds:
+			index[ob.Tag] = len(c.OutboundConfigs)
+			c.OutboundConfigs = append(c.OutboundConfigs, ob)
+			errors.LogInfo(context.Background(), "[", fn, "] appended outbound with tag: ", ob.Tag)
+		default:
+			prepends = append(prepends, ob)
+			errors.LogInfo(context.Background(), "[", fn, "] prepend outbound with tag: ", ob.Tag)
 		}
 	}
-
-	// update the Outbound in slice if the only one in override config has same tag
-	if len(o.OutboundConfigs) > 0 {
-		outboundPrepends := []OutboundDetourConfig{}
-		for i := range o.OutboundConfigs {
-			if idx := c.findOutboundTag(o.OutboundConfigs[i].Tag); idx > -1 {
-				c.OutboundConfigs[idx] = o.OutboundConfigs[i]
-				errors.LogInfo(context.Background(), "[", fn, "] updated outbound with tag: ", o.OutboundConfigs[i].Tag)
-			} else {
-				if strings.Contains(strings.ToLower(fn), "tail") {
-					c.OutboundConfigs = append(c.OutboundConfigs, o.OutboundConfigs[i])
-					errors.LogInfo(context.Background(), "[", fn, "] appended outbound with tag: ", o.OutboundConfigs[i].Tag)
-				} else {
-					outboundPrepends = append(outboundPrepends, o.OutboundConfigs[i])
-					errors.LogInfo(context.Background(), "[", fn, "] prepend outbound with tag: ", o.OutboundConfigs[i].Tag)
-				}
-			}
-		}
-		if !strings.Contains(strings.ToLower(fn), "tail") && len(outboundPrepends) > 0 {
-			c.OutboundConfigs = append(outboundPrepends, c.OutboundConfigs...)
-		}
+	if len(prepends) > 0 {
+		c.OutboundConfigs = append(prepends, c.OutboundConfigs...)
 	}
+}
+
+// detourContext names an inbound or outbound in an error: its place in the
+// merged config, its tag, and the file it came from.
+func detourContext(kind string, i int, tag, source string) string {
+	s := kind + "[" + strconv.Itoa(i) + "]"
+	if tag != "" {
+		s += " (tag " + strconv.Quote(tag) + ")"
+	}
+	if source != "" {
+		s += " from " + source
+	}
+	return s
 }
 
 // Build implements Buildable. The "env" settings, and any other environment
@@ -769,10 +807,10 @@ func (c *Config) build() (*configpb.Config, error) {
 		return nil, errors.PrintRemovedFeatureError("Global transport config", "streamSettings in inbounds and outbounds")
 	}
 
-	for _, rawInboundConfig := range inbounds {
+	for i, rawInboundConfig := range inbounds {
 		ic, err := rawInboundConfig.Build()
 		if err != nil {
-			return nil, errors.New("failed to build inbound config with tag ", rawInboundConfig.Tag).Base(err)
+			return nil, errors.New("failed to build ", detourContext("inbounds", i, rawInboundConfig.Tag, rawInboundConfig.Source)).Base(err)
 		}
 		config.Inbound = append(config.Inbound, ic)
 	}
@@ -783,10 +821,10 @@ func (c *Config) build() (*configpb.Config, error) {
 		outbounds = append(outbounds, c.OutboundConfigs...)
 	}
 
-	for _, rawOutboundConfig := range outbounds {
+	for i, rawOutboundConfig := range outbounds {
 		oc, err := rawOutboundConfig.Build()
 		if err != nil {
-			return nil, errors.New("failed to build outbound config with tag ", rawOutboundConfig.Tag).Base(err)
+			return nil, errors.New("failed to build ", detourContext("outbounds", i, rawOutboundConfig.Tag, rawOutboundConfig.Source)).Base(err)
 		}
 		config.Outbound = append(config.Outbound, oc)
 	}
