@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package xray.proxy.tailscale;
+option csharp_namespace = "Xray.Proxy.Tailscale";
+option go_package = "github.com/xtls/xray-core/proxy/tailscale";
+option java_package = "com.xray.proxy.tailscale";
+option java_multiple_files = true;
+
+// Config is the settings of a tailscale outbound: a Tailscale node that runs
+// inside the process, on its own user-space network stack, and carries the
+// connections routed to the outbound over the tailnet.
+message Config {
+  // The name the node presents to the control server.
+  string hostname = 1;
+  // Registers the node the first time it starts. Once the node is registered
+  // its identity is kept in state_dir, and the key is not used.
+  string auth_key = 2;
+  // The coordination server, such as a Headscale instance. Empty means the
+  // Tailscale default.
+  string control_url = 3;
+  // Where the node keeps its identity and state. Each tailscale outbound needs
+  // a directory of its own.
+  string state_dir = 4;
+  // Registers the node as an ephemeral one, removed from the tailnet soon
+  // after it goes offline.
+  bool ephemeral = 5;
+  // The IP or the MagicDNS base name of the peer that carries the connections
+  // to destinations outside the tailnet. Empty means no exit node.
+  string exit_node = 6;
+  // Lets connections to the local network bypass the exit node.
+  bool exit_node_allow_lan_access = 7;
+  // Accepts the subnet routes the peers advertise.
+  bool accept_routes = 8;
+  // The ACL tags the node asks the control server for.
+  repeated string advertise_tags = 9;
+  // The UDP port of the node for WireGuard and peer-to-peer traffic; zero
+  // picks one.
+  uint32 port = 10;
+}

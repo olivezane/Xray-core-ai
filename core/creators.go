@@ -22,6 +22,7 @@ import (
 	"github.com/xtls/xray-core/proxy/shadowsocks"
 	"github.com/xtls/xray-core/proxy/shadowsocks_2022"
 	"github.com/xtls/xray-core/proxy/socks"
+	"github.com/xtls/xray-core/proxy/tailscale"
 	"github.com/xtls/xray-core/proxy/trojan"
 	"github.com/xtls/xray-core/proxy/tun"
 	vlessinbound "github.com/xtls/xray-core/proxy/vless/inbound"
@@ -78,6 +79,7 @@ var ProxyOutbounds = map[string]ProxyOutboundCreator{
 	serial.GetMessageType((*shadowsocks.ClientConfig)(nil)):      outboundCreator(shadowsocks.NewClient),
 	serial.GetMessageType((*shadowsocks_2022.ClientConfig)(nil)): outboundCreator(shadowsocks_2022.NewClient),
 	serial.GetMessageType((*socks.ClientConfig)(nil)):            outboundCreator(socks.NewClient),
+	serial.GetMessageType((*tailscale.Config)(nil)):              outboundCreator(tailscale.New),
 	serial.GetMessageType((*trojan.ClientConfig)(nil)):           outboundCreator(trojan.NewClient),
 	serial.GetMessageType((*vlessoutbound.Config)(nil)):          outboundCreator(vlessoutbound.New),
 	serial.GetMessageType((*vmessoutbound.Config)(nil)):          outboundCreator(vmessoutbound.New),

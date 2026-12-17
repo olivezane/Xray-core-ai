@@ -267,8 +267,14 @@ func (h *Handler) WrapStatConn(conn stat.Connection) stat.Connection {
 	return conn
 }
 
-// Start implements common.Runnable.
+// Start implements common.Runnable. A proxy with work to do before its first
+// connection, such as joining a network, starts here, as an inbound one does.
 func (h *Handler) Start() error {
+	if run, ok := h.Proxy.(common.Runnable); ok {
+		if err := run.Start(); err != nil {
+			return errors.New("failed to start proxy").Base(err)
+		}
+	}
 	return nil
 }
 

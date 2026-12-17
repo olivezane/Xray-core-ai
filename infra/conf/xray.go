@@ -57,6 +57,7 @@ var (
 		"masque":      func() interface{} { return new(MasqueClientConfig) },
 		"dns":         func() interface{} { return new(DNSOutboundConfig) },
 		"wireguard":   func() interface{} { return &WireGuardConfig{IsClient: true} },
+		"tailscale":   func() interface{} { return new(TailscaleConfig) },
 	}, "protocol", "settings")
 )
 
@@ -645,6 +646,9 @@ func (c *Config) Build() (*configpb.Config, error) {
 	}
 
 	if c.DNSConfig != nil {
+		if err := checkTailscaleNameServers(c.DNSConfig, c.OutboundConfigs); err != nil {
+			return nil, err
+		}
 		dnsApp, err := c.DNSConfig.Build()
 		if err != nil {
 			return nil, errors.New("failed to build DNS configuration").Base(err)
@@ -747,4 +751,34 @@ func ParseSendThough(Addr *string) *Address {
 	var addr Address
 	addr.Address = net.ParseAddress(strings.Split(*Addr, "/")[0])
 	return &addr
+}
+
+// checkTailscaleNameServers checks that every "tailscale://<tag>" name server
+// names a tailscale outbound, so that a mistyped tag fails the configuration
+// rather than every query that reaches the server.
+func checkTailscaleNameServers(d *DNSConfig, outbounds []OutboundDetourConfig) error {
+	for _, ns := range d.Servers {
+		if ns == nil || ns.Address == nil || ns.Address.Address == nil || !ns.Address.Family().IsDomain() {
+			continue
+		}
+		address := ns.Address.Domain()
+		scheme, tag, ok := strings.Cut(address, "://")
+		if !ok || !strings.EqualFold(scheme, "tailscale") || tag == "" {
+			continue
+		}
+		found := false
+		for _, ob := range outbounds {
+			if ob.Tag != tag {
+				continue
+			}
+			if !strings.EqualFold(ob.Protocol, "tailscale") {
+				return errors.New("DNS server ", address, ": outbound ", tag, " is a ", ob.Protocol, " outbound, not a tailscale one")
+			}
+			found = true
+		}
+		if !found {
+			return errors.New("DNS server ", address, ": no tailscale outbound is tagged ", tag)
+		}
+	}
+	return nil
 }

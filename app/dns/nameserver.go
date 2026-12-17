@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/xtls/xray-core/app/dns/types"
+	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/geodata"
@@ -131,6 +132,7 @@ func NewClient(
 	ctx context.Context,
 	dispatcher routing.Dispatcher,
 	fakeDNS dns.FakeDNSEngine,
+	outbounds outbound.Manager,
 	ns *NameServer,
 	clientIP net.IP,
 	disableCache bool, serveStale bool, serveExpiredTTL uint32,
@@ -147,7 +149,12 @@ func NewClient(
 
 	client := &Client{id: ns.Id, detail: describeNameServer(ns)}
 	// Create a new server for each client for now
-	server, err := newServer(dest, u, dispatcher, fakeDNS, disableCache, serveStale, serveExpiredTTL, clientIP)
+	var server Server
+	if u != nil && strings.EqualFold(u.Scheme, "tailscale") { // the resolver of a tailscale outbound
+		server, err = NewTailscaleNameServer(u, outbounds)
+	} else {
+		server, err = newServer(dest, u, dispatcher, fakeDNS, disableCache, serveStale, serveExpiredTTL, clientIP)
+	}
 	if err != nil {
 		return nil, errors.New("failed to create nameserver").Base(err)
 	}

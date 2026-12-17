@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	dns "github.com/xtls/xray-core/app/dns/types"
+	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"
@@ -46,7 +47,9 @@ type DomainMatcherInfo struct {
 }
 
 // New creates a new DNS server with given configuration.
-func New(ctx context.Context, config *Config, dispatcher routing.Dispatcher, fakeDNS dns.FakeDNSEngine) (*DNS, error) {
+// outbounds holds the outbounds a "tailscale://<tag>" name server asks; it may
+// be nil when no name server needs one.
+func New(ctx context.Context, config *Config, dispatcher routing.Dispatcher, fakeDNS dns.FakeDNSEngine, outbounds outbound.Manager) (*DNS, error) {
 	var clientIP net.IP
 	switch len(config.ClientIp) {
 	case 0, net.IPv4len, net.IPv6len:
@@ -155,7 +158,7 @@ func New(ctx context.Context, config *Config, dispatcher routing.Dispatcher, fak
 			return nil, errors.New("no QueryStrategy available for ", ns.Address)
 		}
 
-		client, err := NewClient(ctx, dispatcher, fakeDNS, ns, myClientIP, disableCache, serveStale, serveExpiredTTL, tag, clientIPOption, updateRules)
+		client, err := NewClient(ctx, dispatcher, fakeDNS, outbounds, ns, myClientIP, disableCache, serveStale, serveExpiredTTL, tag, clientIPOption, updateRules)
 		if err != nil {
 			return nil, errors.New("failed to create client").Base(err)
 		}

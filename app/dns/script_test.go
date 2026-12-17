@@ -224,7 +224,7 @@ func TestDNSScriptRejectsInvalidStartup(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.script), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			server, err := New(context.Background(), &Config{Script: path}, nil, nil)
+			server, err := New(context.Background(), &Config{Script: path}, nil, nil, nil)
 			if tc.compileError {
 				if server != nil || err == nil || !strings.Contains(err.Error(), "failed to prepare DNS script") {
 					t.Fatalf("New = %v, %v; want nil server and script preparation error", server, err)

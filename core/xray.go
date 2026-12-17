@@ -233,7 +233,7 @@ func initInstanceWithConfig(s *Instance, apps appConfig, config *Config) error {
 	}
 
 	if apps.dns != nil {
-		client, err := dns.New(ctx, apps.dns, s.Dispatcher, s.FakeDNS)
+		client, err := dns.New(ctx, apps.dns, s.Dispatcher, s.FakeDNS, s.Outbound)
 		if err != nil {
 			return err
 		}
