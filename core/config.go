@@ -5,13 +5,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/cmdarg"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/core/configpb"
 	"github.com/xtls/xray-core/infra/conf/serial"
-	"github.com/xtls/xray-core/main/confloader"
+	"github.com/xtls/xray-core/infra/conf/source"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -166,7 +165,7 @@ func loadProtobufConfig(data []byte) (*Config, error) {
 func loadProtobuf(input interface{}) (*Config, error) {
 	switch v := input.(type) {
 	case cmdarg.Arg:
-		r, err := confloader.LoadConfig(v[0])
+		r, err := source.Open(v[0])
 		if err != nil {
 			return nil, err
 		}
@@ -177,7 +176,9 @@ func loadProtobuf(input interface{}) (*Config, error) {
 		return loadProtobufConfig(data)
 	case io.Reader:
 		data, err := buf.ReadAllToBytes(v)
-		common.Must(err)
+		if err != nil {
+			return nil, errors.New("failed to read protobuf config").Base(err)
+		}
 		return loadProtobufConfig(data)
 	default:
 		return nil, errors.New("unknown type")

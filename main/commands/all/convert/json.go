@@ -7,8 +7,8 @@ import (
 
 	creflect "github.com/xtls/xray-core/common/reflect"
 	cserial "github.com/xtls/xray-core/common/serial"
+	"github.com/xtls/xray-core/infra/conf/source"
 	"github.com/xtls/xray-core/main/commands/base"
-	"github.com/xtls/xray-core/main/confloader"
 )
 
 var cmdJson = &base.Command{
@@ -47,7 +47,7 @@ func executeTypedMessageToJson(cmd *base.Command, args []string) {
 		base.Fatalf("empty input list")
 	}
 
-	reader, err := confloader.LoadConfig(cmd.Flag.Arg(0))
+	reader, err := source.Open(cmd.Flag.Arg(0))
 	if err != nil {
 		base.Fatalf("failed to load config: %s", err)
 	}

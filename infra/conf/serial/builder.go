@@ -9,7 +9,7 @@ import (
 	creflect "github.com/xtls/xray-core/common/reflect"
 	"github.com/xtls/xray-core/core/configpb"
 	"github.com/xtls/xray-core/infra/conf"
-	"github.com/xtls/xray-core/main/confloader"
+	"github.com/xtls/xray-core/infra/conf/source"
 )
 
 // UseStrictJSON, when true, makes JSON config decoders skip the custom
@@ -37,7 +37,7 @@ func mergeConfigs(files []*configpb.ConfigSource) (*conf.Config, error) {
 	cf := &conf.Config{}
 	for i, file := range files {
 		errors.LogInfo(context.Background(), "Reading config: ", file)
-		r, err := confloader.LoadConfig(file.Name)
+		r, err := source.Open(file.Name)
 		if err != nil {
 			return nil, errors.New("failed to read config: ", file).Base(err)
 		}

@@ -19,6 +19,7 @@ import (
 	clog "github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/infra/conf/source"
 	"github.com/xtls/xray-core/main/commands/base"
 )
 
@@ -73,6 +74,9 @@ var (
 )
 
 func executeRun(cmd *base.Command, args []string) {
+	// Only files with a config extension are read as configs, as they always
+	// were by run; -test and -dump read them the same way.
+	source.SetDefaultPolicy(source.Policy{Extensions: source.ConfigExtensions})
 	if *dump {
 		clog.ReplaceWithSeverityLogger(clog.Severity_Warning)
 		errCode := dumpConfig()

@@ -1,4 +1,6 @@
-package confloader
+// Package source reads configuration content from local files, standard
+// input and HTTP endpoints, under a policy that the caller chooses.
+package source
 
 import (
 	"bytes"
@@ -9,58 +11,85 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/utils"
-	"github.com/xtls/xray-core/main/commands/base"
 )
 
-func ConfigLoader(arg string) (out io.Reader, err error) {
-	var data []byte
-	switch {
-	case strings.HasPrefix(arg, "http+unix://"):
-		errors.PrintDeprecatedFeatureWarning(`"http+unix://" prefix`, `direct Unix socket path (e.g. /path/socket.sock:/api or @abstract:/api)`)
-		data, err = FetchHTTPContent(httpUnixToCanonical(arg))
+// ConfigExtensions are the file extensions of the formats Xray reads.
+var ConfigExtensions = []string{".jsonc", ".json", ".yml", ".yaml", ".toml", ".pb", ".protobuf"}
 
-	case isRemoteSource(arg):
-		data, err = FetchHTTPContent(arg)
-
-	case arg == "stdin:":
-		data, err = io.ReadAll(os.Stdin)
-
-	default:
-		file, openErr := os.Open(arg)
-		if openErr != nil {
-			return nil, openErr
-		}
-		defer file.Close()
-		data, err = readConfigFile(file)
-	}
-
-	if err != nil {
-		return
-	}
-	out = bytes.NewBuffer(data)
-	return
+// Policy decides which sources may be read.
+type Policy struct {
+	// Extensions, when not empty, lists the extensions, lowercase and with
+	// the dot, that a regular local file must have to be read. Sockets,
+	// pipes, standard input and HTTP sources are not checked.
+	Extensions []string
 }
 
-func readConfigFile(file *os.File) ([]byte, error) {
-	if base.CommandEnv.CommandName != "run" {
-		return io.ReadAll(file)
-	}
+var defaultPolicy atomic.Pointer[Policy]
 
-	info, err := file.Stat()
+func init() {
+	defaultPolicy.Store(&Policy{})
+}
+
+// SetDefaultPolicy sets the policy Open uses. Library callers get no
+// extension check; the run and lookup commands require ConfigExtensions.
+func SetDefaultPolicy(p Policy) {
+	defaultPolicy.Store(&p)
+}
+
+// DefaultPolicy returns the policy Open uses.
+func DefaultPolicy() Policy {
+	return *defaultPolicy.Load()
+}
+
+// Open reads a config source under the default policy.
+func Open(name string) (io.Reader, error) {
+	return DefaultPolicy().Open(name)
+}
+
+// Open reads a config source: "stdin:", an HTTP(S) URL, a Unix socket
+// HTTP endpoint or a local file. The whole content is read before it
+// returns.
+func (p Policy) Open(name string) (io.Reader, error) {
+	var data []byte
+	var err error
+	switch {
+	case strings.HasPrefix(name, "http+unix://"):
+		errors.PrintDeprecatedFeatureWarning(`"http+unix://" prefix`, `direct Unix socket path (e.g. /path/socket.sock:/api or @abstract:/api)`)
+		data, err = FetchHTTPContent(httpUnixToCanonical(name))
+	case isRemoteSource(name):
+		data, err = FetchHTTPContent(name)
+	case name == "stdin:":
+		data, err = io.ReadAll(os.Stdin)
+	default:
+		data, err = p.readFile(name)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if info.Mode().IsRegular() {
-		switch strings.ToLower(filepath.Ext(file.Name())) {
-		case ".jsonc", ".json", ".yml", ".yaml", ".toml", ".pb", ".protobuf":
-		default:
-			return nil, errors.New("unsupported config file extension: ", file.Name())
+	return bytes.NewBuffer(data), nil
+}
+
+func (p Policy) readFile(name string) ([]byte, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if len(p.Extensions) > 0 {
+		info, err := file.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode().IsRegular() && !slices.Contains(p.Extensions, strings.ToLower(filepath.Ext(name))) {
+			return nil, errors.New("unsupported config file extension: ", name)
 		}
 	}
 	return io.ReadAll(file)

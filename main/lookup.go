@@ -24,6 +24,7 @@ import (
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/infra/conf/source"
 	"github.com/xtls/xray-core/main/commands/base"
 	"github.com/xtls/xray-core/proxy/freedom"
 	"github.com/xtls/xray-core/transport/internet"
@@ -127,6 +128,8 @@ type lookupDNS struct {
 }
 
 func executeLookup(cmd *base.Command, args []string) {
+	// Read config files as run does, so lookup explains the same config.
+	source.SetDefaultPolicy(source.Policy{Extensions: source.ConfigExtensions})
 	targets, err := lookupTargets(args)
 	if err != nil {
 		fmt.Println(err)
