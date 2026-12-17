@@ -23,6 +23,8 @@ type Instance struct {
 	dns          bool
 	mask4        int
 	mask6        int
+	// unregister removes the instance from the process log handlers.
+	unregister func()
 }
 
 // New creates a new log.Instance based on the given config.
@@ -39,11 +41,11 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
 		mask4:  m4,
 		mask6:  m6,
 	}
-	log.RegisterHandler(g)
 
-	// start logger now,
-	// then other modules will be able to log during initialization
-	if err := g.startInternal(); err != nil {
+	// Start the logger now, so that other modules can log while they are
+	// created. It replaces the process log handler only once its writers
+	// are open: a logger that cannot start leaves the current one in place.
+	if err := g.Start(); err != nil {
 		return nil, err
 	}
 
@@ -51,51 +53,69 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
 	return g, nil
 }
 
-func (g *Instance) initAccessLogger() error {
-	handler, err := createHandler(g.config.AccessLogType, HandlerCreatorOptions{
+// openHandlers opens the access and error log writers the config names.
+func (g *Instance) openHandlers() (access, general log.Handler, err error) {
+	access, err = createHandler(g.config.AccessLogType, HandlerCreatorOptions{
 		Path: g.config.AccessLogPath,
 	})
 	if err != nil {
-		return err
+		return nil, nil, errors.New("failed to initialize access logger").Base(err)
 	}
-	g.accessLogger = handler
-	return nil
-}
-
-func (g *Instance) initErrorLogger() error {
-	handler, err := createHandler(g.config.ErrorLogType, HandlerCreatorOptions{
+	general, err = createHandler(g.config.ErrorLogType, HandlerCreatorOptions{
 		Path: g.config.ErrorLogPath,
 	})
 	if err != nil {
-		return err
+		common.Close(access)
+		return nil, nil, errors.New("failed to initialize error logger").Base(err)
 	}
-	g.errorLogger = handler
-	return nil
+	return access, general, nil
 }
 
-func (g *Instance) startInternal() error {
+// Start implements common.Runnable.Start(). It opens the log writers and
+// makes the instance the process log handler until Close.
+func (g *Instance) Start() error {
 	g.Lock()
 	defer g.Unlock()
 
 	if g.active {
 		return nil
 	}
-
+	access, general, err := g.openHandlers()
+	if err != nil {
+		return err
+	}
+	g.accessLogger, g.errorLogger = access, general
 	g.active = true
-
-	if err := g.initAccessLogger(); err != nil {
-		return errors.New("failed to initialize access logger").Base(err)
+	if g.unregister == nil {
+		g.unregister = log.PushHandler(g)
 	}
-	if err := g.initErrorLogger(); err != nil {
-		return errors.New("failed to initialize error logger").Base(err)
-	}
-
 	return nil
 }
 
-// Start implements common.Runnable.Start().
-func (g *Instance) Start() error {
-	return g.startInternal()
+// Restart reopens the log writers, for example after the log files were
+// rotated, and keeps the instance as the process log handler. The new
+// writers are opened before the old ones are closed: if they cannot be
+// opened, the old ones stay in use and the error is returned.
+func (g *Instance) Restart() error {
+	access, general, err := g.openHandlers()
+	if err != nil {
+		return err
+	}
+
+	g.Lock()
+	if !g.active {
+		g.Unlock()
+		common.Close(access)
+		common.Close(general)
+		return errors.New("logger is not running")
+	}
+	oldAccess, oldGeneral := g.accessLogger, g.errorLogger
+	g.accessLogger, g.errorLogger = access, general
+	g.Unlock()
+
+	common.Close(oldAccess)
+	common.Close(oldGeneral)
+	return nil
 }
 
 // Handle implements log.Handler.
@@ -140,13 +160,19 @@ func (g *Instance) Severity() log.Severity {
 	return g.config.ErrorLogLevel
 }
 
-// Close implements common.Closable.Close().
+// Close implements common.Closable.Close(). It closes the log writers and
+// gives the process log handler back to the one the instance replaced, or to
+// the one that replaced it since.
 func (g *Instance) Close() error {
 	errors.LogDebug(context.Background(), "Logger closing")
 
 	g.Lock()
 	defer g.Unlock()
 
+	if g.unregister != nil {
+		g.unregister()
+		g.unregister = nil
+	}
 	if !g.active {
 		return nil
 	}
