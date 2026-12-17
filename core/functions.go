@@ -15,6 +15,7 @@ import (
 	"github.com/xtls/xray-core/common/protocol/udp"
 	"github.com/xtls/xray-core/common/signal/done"
 	xruntime "github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 // StartInstance starts a new Xray instance with given serialized config.
@@ -36,6 +37,18 @@ func StartInstance(configFormat string, configBytes []byte) (*Instance, error) {
 	return instance, nil
 }
 
+// instanceContext returns ctx with the instance and its DialScope, so that
+// what v dials for the caller uses v's DNS client and outbounds.
+func instanceContext(ctx context.Context, v *Instance) context.Context {
+	ctx = xruntime.ContextWithInstance(ctx, v)
+	if v.Ctx != nil {
+		if scope := internet.DialScopeFromContext(v.Ctx); scope != nil {
+			ctx = internet.ContextWithDialScope(ctx, scope)
+		}
+	}
+	return ctx
+}
+
 // Dial provides an easy way for upstream caller to create net.Conn through Xray.
 // It dispatches the request to the given destination by the given Xray instance.
 // Since it is under a proxy context, the LocalAddr() and RemoteAddr() in returned net.Conn
@@ -43,7 +56,7 @@ func StartInstance(configFormat string, configBytes []byte) (*Instance, error) {
 //
 // xray:api:stable
 func Dial(ctx context.Context, v *Instance, dest net.Destination) (net.Conn, error) {
-	ctx = xruntime.ContextWithInstance(ctx, v)
+	ctx = instanceContext(ctx, v)
 
 	dispatcher := v.Dispatcher
 	if dispatcher == nil {
@@ -71,7 +84,7 @@ func Dial(ctx context.Context, v *Instance, dest net.Destination) (net.Conn, err
 //
 // xray:api:beta
 func DialUDP(ctx context.Context, v *Instance) (net.PacketConn, error) {
-	ctx = xruntime.ContextWithInstance(ctx, v)
+	ctx = instanceContext(ctx, v)
 
 	dispatcher := v.Dispatcher
 	if dispatcher == nil {

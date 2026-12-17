@@ -162,10 +162,12 @@ func NewWithContext(ctx context.Context, config *Config) (*Instance, error) {
 	if err != nil {
 		return nil, errors.Combine(err, env.Close())
 	}
-	s := xruntime.NewInstance(ctx)
+	dialScope := internet.NewDialScope()
+	s := xruntime.NewInstance(internet.ContextWithDialScope(ctx, dialScope))
 	// Added first, so closed last: components stop before the environment
-	// they read changes back.
-	s.AddComponents(env, &browserDialerComponent{})
+	// they read changes back, and the dial default is given back after
+	// everything that dials stopped.
+	s.AddComponents(env, &browserDialerComponent{}, &dialScopeComponent{scope: dialScope})
 	if err := initInstanceWithConfig(s, apps, config); err != nil {
 		if closeErr := s.Close(); closeErr != nil {
 			return nil, errors.Combine(err, closeErr)
@@ -312,7 +314,7 @@ func initInstanceWithConfig(s *Instance, apps appConfig, config *Config) error {
 	}
 	s.AddComponents(s.Inbound)
 
-	internet.InitSystemDialer(s.DNS, s.Outbound)
+	internet.DialScopeFromContext(ctx).Set(internet.DialDeps{DNS: s.DNS, Outbounds: s.Outbound})
 	for _, cfg := range config.Inbound {
 		if err := AddInboundHandler(s, cfg); err != nil {
 			return err

@@ -7,8 +7,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/xtls/xray-core/app/dns/types"
-	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
@@ -21,10 +19,7 @@ type SystemDialer interface {
 	DestIpAddress() net.IP
 }
 
-type DefaultSystemDialer struct {
-	dns dns.Client
-	obm outbound.Manager
-}
+type DefaultSystemDialer struct{}
 
 func resolveSrcAddr(network net.Network, src net.Address) net.Addr {
 	if src == nil || src == net.AnyIP {

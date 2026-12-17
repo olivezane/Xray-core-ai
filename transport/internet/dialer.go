@@ -54,12 +54,13 @@ func DestIpAddress() net.IP {
 	return effectiveSystemDialer.DestIpAddress()
 }
 
-var (
-	dnsClient dns.Client
-	obm       outbound.Manager
-)
-
+// LookupForIP resolves domain with the DNS client of the instance ctx belongs
+// to, see DialScope.
 func LookupForIP(ctx context.Context, domain string, strategy DomainStrategy, localAddr net.Address) ([]net.IP, error) {
+	return lookupForIP(ctx, dialDeps(ctx).DNS, domain, strategy, localAddr)
+}
+
+func lookupForIP(ctx context.Context, dnsClient dns.Client, domain string, strategy DomainStrategy, localAddr net.Address) ([]net.IP, error) {
 	if dnsClient == nil {
 		return nil, errors.New("DNS client not initialized")
 	}
@@ -198,8 +199,11 @@ func checkAddressPortStrategy(ctx context.Context, dest net.Destination, sockopt
 	return nil, nil
 }
 
-// DialSystem calls system dialer to create a network connection.
+// DialSystem calls system dialer to create a network connection. The DNS
+// client, outbound manager and system dialer it uses are those of the
+// instance ctx belongs to, see DialScope.
 func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig) (net.Conn, error) {
+	deps := dialDeps(ctx)
 	var src net.Address
 	outbounds := session.OutboundsFromContext(ctx)
 	var outboundName string
@@ -216,7 +220,7 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 		}
 	}
 	if sockopt == nil {
-		return effectiveSystemDialer.Dial(ctx, src, dest, sockopt)
+		return deps.System.Dial(ctx, src, dest, sockopt)
 	}
 
 	if newDest, err := checkAddressPortStrategy(ctx, dest, sockopt); err == nil && newDest != nil {
@@ -229,7 +233,7 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 		if outboundName == "freedom" && dest.Network == net.Network_UDP && origTargetAddr != nil && src == nil {
 			finalStrategy = finalStrategy.GetDynamicStrategy(origTargetAddr.Family())
 		}
-		ips, err := LookupForIP(ctx, dest.Address.Domain(), finalStrategy, src)
+		ips, err := lookupForIP(ctx, deps.DNS, dest.Address.Domain(), finalStrategy, src)
 		if err != nil {
 			if sockopt.DomainStrategy.ForceIP() {
 				errors.LogErrorInner(ctx, err, "failed to resolve ip for: ", dest.Address.Domain())
@@ -240,27 +244,34 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 			dest.Address = net.IPAddress(ips[dice.Roll(len(ips))])
 			errors.LogInfo(ctx, "replace destination with "+dest.String())
 		} else {
-			return TcpRaceDial(ctx, src, ips, dest.Port, sockopt, dest.Address.String())
+			return tcpRaceDial(ctx, deps.System, src, ips, dest.Port, sockopt, dest.Address.String())
 		}
 	}
 
 	if len(sockopt.DialerProxy) > 0 {
-		if obm == nil {
+		if deps.Outbounds == nil {
 			return nil, errors.New("there is no outbound manager for dialerProxy")
 		}
-		h := obm.GetHandler(sockopt.DialerProxy)
+		h := deps.Outbounds.GetHandler(sockopt.DialerProxy)
 		if h == nil {
 			return nil, errors.New("there is no outbound handler for dialerProxy")
 		}
 		return redirect(ctx, dest, sockopt.DialerProxy, h), nil
 	}
 
-	return effectiveSystemDialer.Dial(ctx, src, dest, sockopt)
+	return deps.System.Dial(ctx, src, dest, sockopt)
 }
 
+// InitSystemDialer makes dc and om the dependencies of dials whose context
+// carries no DialScope.
+//
+// Deprecated: an instance created by core sets up its own DialScope. Library
+// code that dials outside an instance can use SetDefaultDialScope, which also
+// gives the default back.
 func InitSystemDialer(dc dns.Client, om outbound.Manager) {
-	dnsClient = dc
-	obm = om
+	scope := NewDialScope()
+	scope.Set(DialDeps{DNS: dc, Outbounds: om})
+	SetDefaultDialScope(scope)
 }
 
 var skippedDNSServers atomic.Pointer[[]netip.Addr]
@@ -294,7 +305,13 @@ type result struct {
 	index int
 }
 
+// TcpRaceDial dials the ips in turn, as RFC 8305 describes, and returns the
+// first connection made.
 func TcpRaceDial(ctx context.Context, src net.Address, ips []net.IP, port net.Port, sockopt *SocketConfig, domain string) (net.Conn, error) {
+	return tcpRaceDial(ctx, dialDeps(ctx).System, src, ips, port, sockopt, domain)
+}
+
+func tcpRaceDial(ctx context.Context, dialer SystemDialer, src net.Address, ips []net.IP, port net.Port, sockopt *SocketConfig, domain string) (net.Conn, error) {
 	if len(ips) < 2 {
 		panic("at least 2 ips is required to race dial")
 	}
@@ -364,7 +381,7 @@ func TcpRaceDial(ctx context.Context, src net.Address, ips []net.IP, port net.Po
 			if nextTryIndex == len(ips) || activeNum == maxConcurrentTry {
 				panic("impossible situation")
 			}
-			go tcpTryDial(newCtx, src, sockopt, ips[nextTryIndex], port, nextTryIndex, resultCh)
+			go tcpTryDial(newCtx, dialer, src, sockopt, ips[nextTryIndex], port, nextTryIndex, resultCh)
 			activeNum++
 			nextTryIndex++
 			if nextTryIndex == len(ips) || activeNum == maxConcurrentTry {
@@ -436,8 +453,8 @@ func sortIPs(ips []net.IP, prioritizeIPv6 bool, interleave uint32) []net.IP {
 	return newIPs
 }
 
-func tcpTryDial(ctx context.Context, src net.Address, sockopt *SocketConfig, ip net.IP, port net.Port, index int, resultCh chan<- *result) {
-	conn, err := effectiveSystemDialer.Dial(ctx, src, net.Destination{Address: net.IPAddress(ip), Network: net.Network_TCP, Port: port}, sockopt)
+func tcpTryDial(ctx context.Context, dialer SystemDialer, src net.Address, sockopt *SocketConfig, ip net.IP, port net.Port, index int, resultCh chan<- *result) {
+	conn, err := dialer.Dial(ctx, src, net.Destination{Address: net.IPAddress(ip), Network: net.Network_TCP, Port: port}, sockopt)
 	select {
 	case <-ctx.Done():
 		if conn != nil {

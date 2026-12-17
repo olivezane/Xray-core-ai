@@ -6,6 +6,7 @@ import (
 
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/platform"
+	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/browser_dialer"
 )
 
@@ -73,5 +74,32 @@ func (c *browserDialerComponent) Close() error {
 		c.running = false
 		browser_dialer.Release()
 	}
+	return nil
+}
+
+// dialScopeComponent makes the instance's DialScope the process default for
+// dials whose context carries none while the instance runs, and gives it back
+// when the instance closes, so a closed instance is not kept by the dialer.
+type dialScopeComponent struct {
+	scope   *internet.DialScope
+	release func()
+}
+
+func (c *dialScopeComponent) Start() error {
+	if c.release == nil {
+		c.release = internet.SetDefaultDialScope(c.scope)
+	}
+	return nil
+}
+
+// Close gives the default back and empties the scope, so contexts of the
+// closed instance that are still around keep neither its DNS client nor its
+// outbound manager.
+func (c *dialScopeComponent) Close() error {
+	if c.release != nil {
+		c.release()
+		c.release = nil
+	}
+	c.scope.Set(internet.DialDeps{})
 	return nil
 }
