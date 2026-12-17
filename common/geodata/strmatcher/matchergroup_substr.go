@@ -1,12 +1,12 @@
 package strmatcher
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 )
 
-// SubstrMatcherGroup is implementation of MatcherGroup,
-// It is simply implmeneted to comply with the priority specification of Substr matchers.
+// SubstrMatcherGroup searches each pattern and orders matches by position.
 type SubstrMatcherGroup struct {
 	patterns []string
 	values   []uint32
@@ -20,32 +20,42 @@ func (g *SubstrMatcherGroup) AddSubstrMatcher(matcher SubstrMatcher, value uint3
 
 // Match implements MatcherGroup.Match.
 func (g *SubstrMatcherGroup) Match(input string) []uint32 {
-	var result []uint32
+	type match struct {
+		pos   int
+		value uint32
+	}
+	matches := make([]match, 0, 8)
 	for i, pattern := range g.patterns {
-		for j := strings.LastIndex(input, pattern); j != -1; j = strings.LastIndex(input[:j], pattern) {
-			result = append(result, uint32(j)<<16|uint32(i)&0xffff) // uint32: position (higher 16 bit) | patternIdx (lower 16 bit)
+		if len(pattern) >= len(input) {
+			if pattern == input {
+				matches = append(matches, match{0, g.values[i]})
+			}
+			continue
+		}
+		for start := 0; ; {
+			j := strings.Index(input[start:], pattern)
+			if j < 0 {
+				break
+			}
+			pos := start + j
+			matches = append(matches, match{pos, g.values[i]})
+			if len(pattern) == 0 {
+				break // An empty rule matches once at the beginning.
+			}
+			start = pos + 1 // Also find overlapping occurrences.
 		}
 	}
-	// sort.Slice will trigger allocation no matter what input is. See https://github.com/golang/go/issues/17332
-	// We optimize the sorting by length to prevent memory allocation as possible.
-	switch len(result) {
-	case 0:
+	if len(matches) == 0 {
 		return nil
-	case 1:
-		// No need to sort
-	case 2:
-		// Do a simple swap if unsorted
-		if result[0] > result[1] {
-			result[0], result[1] = result[1], result[0]
-		}
-	default:
-		// Sort the match results in dictionary order, so that:
-		//   1. Pattern matched at smaller position (meaning matched further) takes precedence.
-		//   2. When patterns matched at same position, pattern with smaller index (meaning inserted early) takes precedence.
-		sort.Slice(result, func(i, j int) bool { return result[i] < result[j] })
 	}
-	for i, entry := range result {
-		result[i] = g.values[entry&0xffff] // Get pattern value from its index (the lower 16 bit)
+	// Preserve registration order at each position without packing two
+	// potentially large indices into one uint32.
+	if len(matches) > 1 {
+		slices.SortStableFunc(matches, func(a, b match) int { return cmp.Compare(a.pos, b.pos) })
+	}
+	result := make([]uint32, len(matches))
+	for i, m := range matches {
+		result[i] = m.value
 	}
 	return result
 }
