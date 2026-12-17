@@ -43,9 +43,19 @@ func (m *Instance) RegisterCounter(name string) (Counter, error) {
 	return c, nil
 }
 
+// GetOrRegisterCounter returns the counter of the name, registering it first if
+// there is none. Every connection of a user with traffic stats asks for its counters, which
+// exist after the first one: look them up under the read lock, so that
+// connections being set up at once do not queue on one mutex.
 func (m *Instance) GetOrRegisterCounter(name string) (Counter, error) {
 	if m.counters == nil {
 		return nil, errors.New("not implemented")
+	}
+	m.access.RLock()
+	existing, found := m.counters[name]
+	m.access.RUnlock()
+	if found {
+		return existing, nil
 	}
 	m.access.Lock()
 	defer m.access.Unlock()
@@ -108,9 +118,18 @@ func (m *Instance) RegisterOnlineMap(name string) (OnlineMap, error) {
 	return om, nil
 }
 
+// GetOrRegisterOnlineMap returns the online map of the name, registering it
+// first if there is none. Like GetOrRegisterCounter, it finds an existing map
+// under the read lock.
 func (m *Instance) GetOrRegisterOnlineMap(name string) (OnlineMap, error) {
 	if m.counters == nil {
 		return nil, errors.New("not implemented")
+	}
+	m.access.RLock()
+	existing, found := m.onlineMaps[name]
+	m.access.RUnlock()
+	if found {
+		return existing, nil
 	}
 	m.access.Lock()
 	defer m.access.Unlock()

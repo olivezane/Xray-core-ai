@@ -1,17 +1,15 @@
 package reality
 
 import (
-	"context"
 	"crypto/ecdh"
 	"crypto/mldsa"
 	"io"
 	"net"
-	"os"
 	"time"
 
 	"github.com/xtls/reality"
-	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/transport/internet"
+	"github.com/xtls/xray-core/transport/internet/tls"
 )
 
 func (c *Config) GetREALITYConfig() *reality.Config {
@@ -63,17 +61,10 @@ func (c *Config) GetREALITYConfig() *reality.Config {
 	return config
 }
 
+// KeyLogWriterFromConfig returns the master key log of the config: one file per
+// path, opened once, and nil when there is none or it cannot be opened.
 func KeyLogWriterFromConfig(c *Config) io.Writer {
-	if len(c.MasterKeyLog) <= 0 || c.MasterKeyLog == "none" {
-		return nil
-	}
-
-	writer, err := os.OpenFile(c.MasterKeyLog, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
-	if err != nil {
-		errors.LogErrorInner(context.Background(), err, "failed to open ", c.MasterKeyLog, " as master key log")
-	}
-
-	return writer
+	return tls.KeyLogWriter(c.MasterKeyLog)
 }
 
 func ConfigFromStreamSettings(settings *internet.MemoryStreamConfig) *Config {
