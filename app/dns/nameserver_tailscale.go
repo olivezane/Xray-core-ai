@@ -19,7 +19,8 @@ import (
 // It is an interface so that this package does not depend on Tailscale.
 type TailnetResolver interface {
 	// QueryDNS sends a query of the type qtype ("A" or "AAAA") for name and
-	// returns the raw DNS response.
+	// returns the raw DNS response. The name server asks for both types at
+	// once, so it must be safe for concurrent use.
 	QueryDNS(ctx context.Context, name string, qtype string) ([]byte, error)
 }
 

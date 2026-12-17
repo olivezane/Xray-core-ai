@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -19,16 +20,30 @@ import (
 )
 
 // fakeTailnet answers like the resolver of a tailscale node: names maps a name
-// to its records, and any other name is NXDOMAIN.
+// to its records, and any other name is NXDOMAIN. The name server asks for A and
+// AAAA at once, so QueryDNS records what it was asked under mu.
 type fakeTailnet struct {
 	names map[string][]dnsmessage.Resource
+
+	mu    sync.Mutex
 	asked []string
 }
 
 func (f *fakeTailnet) Process(context.Context, *buf.Link) error { return nil }
 
+// takeAsked returns the queries asked since the last call and forgets them.
+func (f *fakeTailnet) takeAsked() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	asked := f.asked
+	f.asked = nil
+	return asked
+}
+
 func (f *fakeTailnet) QueryDNS(_ context.Context, name, qtype string) ([]byte, error) {
+	f.mu.Lock()
 	f.asked = append(f.asked, name+" "+qtype)
+	f.mu.Unlock()
 	want := dnsmessage.TypeA
 	if qtype == "AAAA" {
 		want = dnsmessage.TypeAAAA
@@ -131,7 +146,7 @@ func TestTailscaleNameServer(t *testing.T) {
 	})
 
 	t.Run("only the families asked for", func(t *testing.T) {
-		tailnet.asked = nil
+		tailnet.takeAsked()
 		ips, _, err := s.QueryIP(context.Background(), "nas.example.ts.net", dns.IPOption{IPv4Enable: true})
 		if err != nil {
 			t.Fatal(err)
@@ -139,8 +154,8 @@ func TestTailscaleNameServer(t *testing.T) {
 		if len(ips) != 1 || ips[0].String() != "100.64.0.7" {
 			t.Fatalf("got %v", ips)
 		}
-		if strings.Join(tailnet.asked, ",") != "nas.example.ts.net A" {
-			t.Fatalf("asked %v", tailnet.asked)
+		if asked := tailnet.takeAsked(); strings.Join(asked, ",") != "nas.example.ts.net A" {
+			t.Fatalf("asked %v", asked)
 		}
 	})
 
