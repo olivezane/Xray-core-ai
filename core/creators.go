@@ -60,8 +60,10 @@ var ProxyInbounds = map[string]ProxyInboundCreator{
 	serial.GetMessageType((*socks.ServerConfig)(nil)):                     NewInboundCreator(withDeps(socks.NewServer, socksDeps)),
 	serial.GetMessageType((*trojan.ServerConfig)(nil)):                    NewInboundCreator(withDeps(trojan.NewServer, trojanDeps)),
 	serial.GetMessageType((*tun.Config)(nil)):                             NewInboundCreator(tun.New),
-	serial.GetMessageType((*vlessinbound.Config)(nil)):                    NewInboundCreator(vlessinbound.New),
-	serial.GetMessageType((*vmessinbound.Config)(nil)):                    NewInboundCreator(vmessinbound.New),
+	serial.GetMessageType((*vlessinbound.Config)(nil)):                    NewInboundCreator(withDeps(vlessinbound.New, vlessInboundDeps)),
+	serial.GetMessageType((*vmessinbound.Config)(nil)): NewInboundCreator(withDeps(vmessinbound.New, func(s *Instance) vmessinbound.Deps {
+		return vmessinbound.Deps{Policy: policyOf(s)}
+	})),
 	serial.GetMessageType((*wireguard.DeviceConfig)(nil)): NewInboundCreator(func(ctx context.Context, cfg *wireguard.DeviceConfig) (*wireguard.Server, error) {
 		if cfg.IsClient {
 			return nil, errors.New("WireGuard inbound requires a server configuration")
@@ -86,8 +88,12 @@ var ProxyOutbounds = map[string]ProxyOutboundCreator{
 	serial.GetMessageType((*socks.ClientConfig)(nil)):            NewOutboundCreator(withDeps(socks.NewClient, socksDeps)),
 	serial.GetMessageType((*tailscale.Config)(nil)):              NewOutboundCreator(tailscale.New),
 	serial.GetMessageType((*trojan.ClientConfig)(nil)):           NewOutboundCreator(withDeps(trojan.NewClient, trojanDeps)),
-	serial.GetMessageType((*vlessoutbound.Config)(nil)):          NewOutboundCreator(vlessoutbound.New),
-	serial.GetMessageType((*vmessoutbound.Config)(nil)):          NewOutboundCreator(vmessoutbound.New),
+	serial.GetMessageType((*vlessoutbound.Config)(nil)): NewOutboundCreator(withDeps(vlessoutbound.New, func(s *Instance) vlessoutbound.Deps {
+		return vlessoutbound.Deps{Policy: policyOf(s), Dispatcher: s.Dispatcher}
+	})),
+	serial.GetMessageType((*vmessoutbound.Config)(nil)): NewOutboundCreator(withDeps(vmessoutbound.New, func(s *Instance) vmessoutbound.Deps {
+		return vmessoutbound.Deps{Policy: policyOf(s)}
+	})),
 	serial.GetMessageType((*wireguard.DeviceConfig)(nil)): NewOutboundCreator(func(ctx context.Context, cfg *wireguard.DeviceConfig) (*wireguard.Handler, error) {
 		if !cfg.IsClient {
 			return nil, errors.New("WireGuard outbound requires a client configuration")
@@ -176,6 +182,14 @@ func ss2022Deps(s *Instance) shadowsocks_2022.Deps {
 	return shadowsocks_2022.Deps{Policy: policyOf(s)}
 }
 func trojanDeps(s *Instance) trojan.Deps { return trojan.Deps{Policy: policyOf(s)} }
+
+func vlessInboundDeps(s *Instance) vlessinbound.Deps {
+	deps := vlessinbound.Deps{Policy: s.Policy, Stats: s.Stats, Observatory: s.Observatory}
+	if s.Outbound != nil {
+		deps.Outbounds = s.Outbound
+	}
+	return deps
+}
 
 // policyOf returns the instance's policy manager, or nil, not a typed nil,
 // so that a proxy reports it missing.

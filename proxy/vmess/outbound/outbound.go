@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
@@ -21,7 +20,7 @@ import (
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
 	"github.com/xtls/xray-core/common/xudp"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/vless/multiplex"
 	"github.com/xtls/xray-core/proxy/vmess"
 	"github.com/xtls/xray-core/proxy/vmess/encoding"
@@ -32,15 +31,17 @@ import (
 type Handler struct {
 	parent        *proxyman.Handler
 	server        *protocol.ServerSpec
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 	multiplex     *multiplex.Client
 	stopMultiplex context.CancelFunc
 }
 
 // New creates a new VMess outbound handler.
-func New(ctx context.Context, config *Config) (*Handler, error) {
+func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
 	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+	if deps.Policy == nil {
+		return nil, errors.New("VMess outbound requires a policy manager")
+	}
 	if config.Receiver == nil {
 		return nil, errors.New(`no vnext found`)
 	}
@@ -52,7 +53,7 @@ func New(ctx context.Context, config *Config) (*Handler, error) {
 	handler := &Handler{
 		parent:        parent,
 		server:        server,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}
 	if config.Multiplex != nil {
 		poolCtx, stop := context.WithCancel(ctx)

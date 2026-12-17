@@ -13,9 +13,9 @@ import (
 
 	"github.com/xtls/xray-core/app/dispatcher"
 	"github.com/xtls/xray-core/app/observatory"
+	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/inbound"
-	"github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
@@ -29,7 +29,6 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/vless"
 	"github.com/xtls/xray-core/proxy/vless/encoding"
@@ -48,7 +47,7 @@ type Handler struct {
 	stats                  *stats.Instance
 	validator              vless.Validator
 	decryption             *encryption.ServerInstance
-	outboundHandlerManager *outbound.Manager
+	outboundHandlerManager OutboundManager
 	reverseMu              sync.Mutex
 	endpoints              map[*vless.MemoryAccount]*reverse.PublicEndpoint
 	observer               observatory.Observatory
@@ -57,10 +56,41 @@ type Handler struct {
 	// regexps               map[string]*regexp.Regexp       // or nil
 }
 
+// OutboundManager is what a VLESS inbound needs of the outbound handlers:
+// it adds the reverse endpoints of its users to them.
+type OutboundManager interface {
+	GetDefaultHandler() outbound.Handler
+	GetHandler(tag string) outbound.Handler
+	ListHandlers(ctx context.Context) []outbound.Handler
+	AddHandler(ctx context.Context, handler outbound.Handler) error
+	RemoveHandlerIfCurrent(handler outbound.Handler)
+}
+
+// Deps are what a VLESS inbound takes from the instance it runs in.
+type Deps struct {
+	// Policy and Stats count the traffic of the users' reverse connections.
+	Policy *policy.Instance
+	Stats  *stats.Instance
+	// Outbounds receives the reverse endpoints of the users.
+	Outbounds OutboundManager
+	// Observatory, if not nil, is what reverse endpoints report to.
+	Observatory observatory.Observatory
+}
+
 // New creates a VLESS inbound handler.
-func New(ctx context.Context, config *Config) (*Handler, error) {
-	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
+	switch {
+	case deps.Policy == nil:
+		return nil, errors.New("VLESS inbound requires a policy manager")
+	case deps.Stats == nil:
+		return nil, errors.New("VLESS inbound requires a stats manager")
+	case deps.Outbounds == nil:
+		return nil, errors.New("VLESS inbound requires an outbound manager")
+	}
+	var xdrive bool
+	if parent := proxyman.FromContext(ctx); parent != nil && parent.StreamSettings != nil {
+		xdrive = parent.StreamSettings.ProtocolName == "xdrive"
+	}
 	validator := vless.NewMemoryValidator(ctx)
 	for _, user := range config.Users {
 		u, err := user.ToMemoryUser()
@@ -73,13 +103,13 @@ func New(ctx context.Context, config *Config) (*Handler, error) {
 	}
 
 	handler := &Handler{
-		policyManager:          instance.Policy,
-		stats:                  instance.Stats,
+		policyManager:          deps.Policy,
+		stats:                  deps.Stats,
 		validator:              validator,
-		outboundHandlerManager: instance.Outbound,
-		observer:               instance.Observatory,
+		outboundHandlerManager: deps.Outbounds,
+		observer:               deps.Observatory,
 		ctx:                    ctx,
-		xdrive:                 parent.StreamSettings.ProtocolName == "xdrive",
+		xdrive:                 xdrive,
 	}
 
 	if config.Decryption != "" && config.Decryption != "none" {

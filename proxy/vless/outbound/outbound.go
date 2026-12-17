@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/xtls/xray-core/app/policy"
 	proxymanConfig "github.com/xtls/xray-core/app/proxyman"
 	proxyman "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common"
@@ -23,13 +22,13 @@ import (
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
 	"github.com/xtls/xray-core/common/xudp"
-	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/vless"
 	"github.com/xtls/xray-core/proxy/vless/encoding"
 	"github.com/xtls/xray-core/proxy/vless/encryption"
 	"github.com/xtls/xray-core/proxy/vless/multiplex"
 	"github.com/xtls/xray-core/proxy/vless/reverse"
+	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/reality"
 	"github.com/xtls/xray-core/transport/internet/stat"
 	"github.com/xtls/xray-core/transport/internet/tls"
@@ -39,7 +38,7 @@ import (
 type Handler struct {
 	parent        *proxyman.Handler
 	server        *protocol.ServerSpec
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 	encryption    *encryption.ClientInstance
 	closeReverse  func()
 	ctx           context.Context
@@ -57,10 +56,15 @@ type ConnExpire struct {
 }
 
 // New creates a new VLess outbound handler.
-func New(ctx context.Context, config *Config) (*Handler, error) {
+func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("VLESS outbound requires a policy manager")
+	}
 	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
-	streamSettings := parent.StreamSettings
+	var streamSettings *internet.MemoryStreamConfig
+	if parent != nil {
+		streamSettings = parent.StreamSettings
+	}
 	if config.Vnext == nil {
 		return nil, errors.New(`no vnext found`)
 	}
@@ -74,7 +78,7 @@ func New(ctx context.Context, config *Config) (*Handler, error) {
 	handler := &Handler{
 		parent:        parent,
 		server:        server,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}
 
 	handler.ctx, handler.stop = context.WithCancel(ctx)
@@ -95,6 +99,9 @@ func New(ctx context.Context, config *Config) (*Handler, error) {
 	if a.Reverse == nil {
 		handler.testpre = a.Testpre
 	} else {
+		if deps.Dispatcher == nil {
+			return nil, errors.New("VLESS outbound with reverse settings requires a dispatcher")
+		}
 		rvsCtx := session.ContextWithInbound(ctx, &session.Inbound{
 			Tag:           a.Reverse.Tag,
 			Name:          "vless-reverse",
@@ -111,7 +118,7 @@ func New(ctx context.Context, config *Config) (*Handler, error) {
 			})
 		}
 		handler.closeReverse = reverse.StartIntranet(rvsCtx,
-			instance.Dispatcher.DispatchLink,
+			deps.Dispatcher.DispatchLink,
 			func(ctx context.Context) (context.Context, *buf.Link, error) {
 				return handler.process(ctx, nil, protocol.RequestCommandRvs)
 			})

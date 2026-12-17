@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
@@ -18,7 +17,7 @@ import (
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/uuid"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/vless/multiplex"
 	"github.com/xtls/xray-core/proxy/vmess"
 	"github.com/xtls/xray-core/proxy/vmess/encoding"
@@ -101,17 +100,19 @@ func (v *userByEmail) Remove(email string) bool {
 
 // Handler is an inbound connection handler that handles messages in VMess protocol.
 type Handler struct {
-	policyManager  *policy.Instance
+	policyManager  proxy.PolicyManager
 	clients        *vmess.TimedUserValidator
 	usersByEmail   *userByEmail
 	sessionHistory *encoding.SessionHistory
 }
 
 // New creates a new VMess inbound handler.
-func New(ctx context.Context, config *Config) (*Handler, error) {
-	instance := runtime.MustFromContext(ctx)
+func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("VMess outbound requires a policy manager")
+	}
 	handler := &Handler{
-		policyManager:  instance.Policy,
+		policyManager:  deps.Policy,
 		clients:        vmess.NewTimedUserValidator(ctx),
 		usersByEmail:   newUserByEmail(config.GetDefaultValue()),
 		sessionHistory: encoding.NewSessionHistory(),
