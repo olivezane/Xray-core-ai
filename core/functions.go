@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"time"
 
 	"github.com/xtls/xray-core/app/routing"
@@ -64,8 +65,9 @@ func Dial(ctx context.Context, v *Instance, dest net.Destination) (net.Conn, err
 
 // DialUDP provides a way to exchange UDP packets through Xray instance to remote servers.
 // Since it is under a proxy context, the LocalAddr() in returned PacketConn will not show the real address.
-//
-// TODO: SetDeadline() / SetReadDeadline() / SetWriteDeadline() are not implemented.
+// A datagram can carry at most buf.Size bytes: WriteTo refuses a larger one rather than cut it.
+// Deadlines apply as in net.PacketConn, with the exception that a write
+// already handed to the dispatcher is not interrupted.
 //
 // xray:api:beta
 func DialUDP(ctx context.Context, v *Instance) (net.PacketConn, error) {
@@ -79,18 +81,22 @@ func DialUDP(ctx context.Context, v *Instance) (net.PacketConn, error) {
 }
 
 type udpPacketConn struct {
-	dispatcher *routing.UDPDispatcher
-	cache      chan *udp.Packet
-	done       *done.Instance
-	ctx        context.Context
-	stop       func() bool
+	dispatcher    *routing.UDPDispatcher
+	cache         chan *udp.Packet
+	done          *done.Instance
+	ctx           context.Context
+	stop          func() bool
+	readDeadline  *deadline
+	writeDeadline *deadline
 }
 
 func newUDPPacketConn(ctx context.Context, dispatcher routing.Dispatcher) net.PacketConn {
 	c := &udpPacketConn{
-		cache: make(chan *udp.Packet, 16),
-		done:  done.New(),
-		ctx:   ctx,
+		cache:         make(chan *udp.Packet, 16),
+		done:          done.New(),
+		ctx:           ctx,
+		readDeadline:  newDeadline(),
+		writeDeadline: newDeadline(),
 	}
 	c.dispatcher = routing.NewUDPDispatcher(dispatcher, c.callback)
 	c.stop = context.AfterFunc(ctx, func() { _ = c.Close() })
@@ -108,6 +114,10 @@ func (c *udpPacketConn) callback(_ context.Context, packet *udp.Packet) {
 }
 
 func (c *udpPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	expired := c.readDeadline.wait()
+	if isClosed(expired) {
+		return 0, nil, os.ErrDeadlineExceeded
+	}
 	var packet *udp.Packet
 	select {
 	case <-c.done.Wait():
@@ -117,6 +127,8 @@ func (c *udpPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 			return 0, nil, io.EOF
 		}
 	case packet = <-c.cache:
+	case <-expired:
+		return 0, nil, os.ErrDeadlineExceeded
 	}
 	defer packet.Payload.Release()
 	return copy(p, packet.Payload.Bytes()), &net.UDPAddr{
@@ -129,10 +141,15 @@ func (c *udpPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if c.done.Done() {
 		return 0, io.ErrClosedPipe
 	}
+	if isClosed(c.writeDeadline.wait()) {
+		return 0, os.ErrDeadlineExceeded
+	}
+	// A datagram is sent whole or not at all.
+	if len(p) > buf.Size {
+		return 0, errors.New("UDP datagram of ", len(p), " bytes exceeds the limit of ", buf.Size)
+	}
 	buffer := buf.New()
-	raw := buffer.Extend(buf.Size)
-	n := copy(raw, p)
-	buffer.Resize(0, int32(n))
+	n := copy(buffer.Extend(int32(len(p))), p)
 
 	destination := net.DestinationFromAddr(addr)
 	buffer.UDP = &destination
@@ -145,6 +162,9 @@ func (c *udpPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 func (c *udpPacketConn) Close() error {
 	c.stop()
 	err := c.done.Close()
+	// Stop pending deadline timers.
+	c.readDeadline.set(time.Time{})
+	c.writeDeadline.set(time.Time{})
 	_ = c.dispatcher.Close()
 	for {
 		select {
@@ -163,6 +183,18 @@ func (c *udpPacketConn) LocalAddr() net.Addr {
 	}
 }
 
-func (c *udpPacketConn) SetDeadline(time.Time) error      { return nil }
-func (c *udpPacketConn) SetReadDeadline(time.Time) error  { return nil }
-func (c *udpPacketConn) SetWriteDeadline(time.Time) error { return nil }
+func (c *udpPacketConn) SetDeadline(t time.Time) error {
+	c.readDeadline.set(t)
+	c.writeDeadline.set(t)
+	return nil
+}
+
+func (c *udpPacketConn) SetReadDeadline(t time.Time) error {
+	c.readDeadline.set(t)
+	return nil
+}
+
+func (c *udpPacketConn) SetWriteDeadline(t time.Time) error {
+	c.writeDeadline.set(t)
+	return nil
+}
