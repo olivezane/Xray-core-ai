@@ -35,6 +35,20 @@ type event struct {
 	Timestamp      int64   `json:"ts"`
 }
 
+const (
+	// webhookWorkers is how many requests one notifier sends at once.
+	webhookWorkers = 4
+	// webhookQueueSize is how many events one notifier holds before it drops new ones.
+	webhookQueueSize = 256
+	// webhookProcessBudget bounds the requests in flight across all notifiers,
+	// however many rules have a webhook.
+	webhookProcessBudget = 64
+	// webhookDropLogInterval spaces out the warnings about dropped events.
+	webhookDropLogInterval = 10 * time.Second
+)
+
+var webhookSlots = make(chan struct{}, webhookProcessBudget)
+
 type WebhookNotifier struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -44,9 +58,17 @@ type WebhookNotifier struct {
 	client        *http.Client
 	seen          sync.Map
 	lastSweep     atomic.Int64
+	queue         chan *event
 	done          chan struct{}
-	wg            sync.WaitGroup
-	closeOnce     sync.Once
+	dropped       atomic.Uint64
+	lastDropLog   atomic.Int64
+
+	// mu orders starting the workers against Close, so that no worker is
+	// added to wg once Close waits on it.
+	mu      sync.Mutex
+	started bool
+	closed  bool
+	wg      sync.WaitGroup
 }
 
 func NewWebhookNotifier(ctx context.Context, cfg *WebhookConfig) (*WebhookNotifier, error) {
@@ -64,7 +86,8 @@ func NewWebhookNotifier(ctx context.Context, cfg *WebhookConfig) (*WebhookNotifi
 		client: &http.Client{
 			Timeout: 5 * time.Second,
 		},
-		done: make(chan struct{}),
+		queue: make(chan *event, webhookQueueSize),
+		done:  make(chan struct{}),
 	}
 
 	if socketPath != "" {
@@ -98,17 +121,55 @@ func (h *WebhookNotifier) Fire(ctx routing.Context, outboundTag string) {
 		return
 	}
 
-	h.wg.Add(1)
-	select {
-	case <-h.done:
-		h.wg.Done()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
 		return
-	default:
 	}
-	go func() {
-		defer h.wg.Done()
-		h.post(ev)
-	}()
+	if !h.started {
+		h.started = true
+		h.wg.Add(webhookWorkers)
+		for range webhookWorkers {
+			go h.work()
+		}
+	}
+	select {
+	case h.queue <- ev:
+	default:
+		h.drop()
+	}
+}
+
+// Dropped reports how many events were dropped because the queue was full.
+func (h *WebhookNotifier) Dropped() uint64 {
+	return h.dropped.Load()
+}
+
+func (h *WebhookNotifier) drop() {
+	total := h.dropped.Add(1)
+	now := time.Now().UnixNano()
+	last := h.lastDropLog.Load()
+	if now-last >= int64(webhookDropLogInterval) && h.lastDropLog.CompareAndSwap(last, now) {
+		errors.LogWarning(h.ctx, "webhook: queue full, ", total, " event(s) dropped so far for ", h.url)
+	}
+}
+
+func (h *WebhookNotifier) work() {
+	defer h.wg.Done()
+	for {
+		select {
+		case <-h.done:
+			return
+		case ev := <-h.queue:
+			select {
+			case webhookSlots <- struct{}{}:
+			case <-h.done:
+				return
+			}
+			h.post(ev)
+			<-webhookSlots
+		}
+	}
 }
 
 func buildEvent(ctx routing.Context, outboundTag string) *event {
@@ -229,12 +290,16 @@ func (h *WebhookNotifier) maybeSweep(now time.Time, ttl time.Duration) {
 	})
 }
 
-// Only need to call if the Notifier is really used, otherwise GC can clean it
+// Close stops sending, drops the events still queued and returns once no
+// request is in flight. It can be called more than once.
 func (h *WebhookNotifier) Close() error {
-	h.closeOnce.Do(func() {
+	h.mu.Lock()
+	if !h.closed {
+		h.closed = true
 		h.cancel()
 		close(h.done)
-	})
+	}
+	h.mu.Unlock()
 	h.wg.Wait()
 	h.client.CloseIdleConnections()
 	return nil
