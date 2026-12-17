@@ -29,9 +29,7 @@ func TestDialUDPBindFallback(t *testing.T) {
 		{"127.0.0.1", []string{"dual", "udp4"}, []string{"dual", "udp4"}, false},
 	} {
 		var tried []string
-		internet.ControllersLock.Lock()
-		saved := internet.Controllers
-		internet.Controllers = []func(string, string, syscall.RawConn) error{func(network, _ string, rc syscall.RawConn) error {
+		registration, err := internet.AddDialerController(func(network, _ string, rc syscall.RawConn) error {
 			kind := network
 			if network == "udp6" {
 				rc.Control(func(fd uintptr) {
@@ -45,16 +43,16 @@ func TestDialUDPBindFallback(t *testing.T) {
 				return internet.NewBindError(errors.New("cannot bind " + kind))
 			}
 			return nil
-		}}
-		internet.ControllersLock.Unlock()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		conn, err := internet.DialSystem(context.Background(), net.UDPDestination(net.ParseAddress(c.dest), 53), nil)
 		if conn != nil {
 			conn.Close()
 		}
-		internet.ControllersLock.Lock()
-		internet.Controllers = saved
-		internet.ControllersLock.Unlock()
+		registration.Close()
 
 		if (err == nil) != c.ok || !slices.Equal(tried, c.tried) {
 			t.Errorf("%s rejecting %v: tried %v, err %v", c.dest, c.reject, tried, err)

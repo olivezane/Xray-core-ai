@@ -39,6 +39,8 @@ type Handler struct {
 	uplinkCounter   stats.Counter
 	downlinkCounter stats.Counter
 	updater         *InterfaceUpdater // this inbound's own, set on the TUN device
+	// dialerController binds outbound sockets to the updater's interface while this inbound is up.
+	dialerController *internet.DialerControllerRegistration
 }
 
 type tunUDPStatsWriter struct {
@@ -100,8 +102,12 @@ func (t *Handler) Start() error {
 	// Until the TUN is up, a failure releases this inbound's updater with the device.
 	started := false
 	defer func() {
-		if !started && t.updater != nil {
-			t.updater.Close()
+		if !started {
+			_ = t.dialerController.Close()
+			t.dialerController = nil
+			if t.updater != nil {
+				t.updater.Close()
+			}
 		}
 	}()
 
@@ -112,7 +118,13 @@ func (t *Handler) Start() error {
 			return err
 		}
 		t.updater = u
-		registerOutboundDialerController(u)
+		registration, err := registerOutboundDialerController(u)
+		if err != nil {
+			// An embedder's custom system dialer does not run controllers; it has
+			// to keep its own sockets off the TUN, as it had to before.
+			errors.LogWarningInner(t.ctx, err, "outbound sockets are not bound to the outbound interface")
+		}
+		t.dialerController = registration
 	}
 
 	errors.LogInfo(t.ctx, tunName, " created")
@@ -189,10 +201,11 @@ func newOutboundInterfaceUpdater(tunInterface Tun, configured string) (*Interfac
 }
 
 // registerOutboundDialerController installs the controller that binds outbound
-// sockets to u's interface. transport/internet cannot unregister a controller,
-// so once u is closed the controller does nothing.
-func registerOutboundDialerController(u *InterfaceUpdater) {
-	_ = internet.RegisterDialerController(func(network, address string, c syscall.RawConn) error {
+// sockets to u's interface. The caller unregisters it when the inbound goes
+// down; a dial that started before that may still run it, and it does nothing
+// once u is closed.
+func registerOutboundDialerController(u *InterfaceUpdater) (*internet.DialerControllerRegistration, error) {
+	return internet.AddDialerController(func(network, address string, c syscall.RawConn) error {
 		if u.IsClosed() {
 			return nil
 		}
@@ -281,6 +294,7 @@ func (t *Handler) Close() error {
 	if t.cancel != nil {
 		t.cancel()
 	}
+	_ = t.dialerController.Close()
 	if t.updater != nil {
 		t.updater.Close()
 	}

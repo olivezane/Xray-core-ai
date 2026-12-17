@@ -4,7 +4,6 @@ import (
 	"context"
 	go_errors "errors"
 	"runtime"
-	"sync"
 	"syscall"
 	"time"
 
@@ -15,11 +14,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 )
 
-var (
-	Controllers           []func(network, address string, c syscall.RawConn) error
-	ControllersLock       sync.Mutex
-	effectiveSystemDialer SystemDialer = &DefaultSystemDialer{}
-)
+var effectiveSystemDialer SystemDialer = &DefaultSystemDialer{}
 
 type SystemDialer interface {
 	Dial(ctx context.Context, source net.Address, destination net.Destination, sockopt *SocketConfig) (net.Conn, error)
@@ -71,10 +66,10 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 			}
 		}
 		var lc net.ListenConfig
-		if sockopt != nil || len(Controllers) > 0 {
+		if controllers := DialerControllers(); sockopt != nil || len(controllers) > 0 {
 			lc.Control = func(network, _ string, c syscall.RawConn) error {
 				// ListenPacket supplies a local address; dialer controllers need the destination.
-				for _, ctl := range Controllers {
+				for _, ctl := range controllers {
 					if err := ctl(network, destAddr.String(), c); err != nil {
 						return errors.New("failed to apply external controller").Base(err)
 					}
@@ -148,12 +143,12 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 		KeepAliveConfig: keepAliveConfig,
 	}
 
-	if sockopt != nil || len(Controllers) > 0 {
+	if controllers := DialerControllers(); sockopt != nil || len(controllers) > 0 {
 		if sockopt != nil && sockopt.TcpMptcp {
 			dialer.SetMultipathTCP(true)
 		}
 		dialer.Control = func(network, address string, c syscall.RawConn) error {
-			for _, ctl := range Controllers {
+			for _, ctl := range controllers {
 				if err := ctl(network, address, c); err != nil {
 					return errors.New("failed to apply external controller").Base(err)
 				}
@@ -230,29 +225,6 @@ func UseAlternativeSystemDialer(dialer SystemDialer) {
 		dialer = &DefaultSystemDialer{}
 	}
 	effectiveSystemDialer = dialer
-}
-
-// RegisterDialerController adds a controller to the effective system dialer.
-// The controller can be used to operate on file descriptors before they are put into use.
-// It receives the network and resolved remote address, as in net.Dialer.Control.
-// It only works when effective dialer is the default dialer.
-//
-// xray:api:beta
-func RegisterDialerController(ctl func(network, address string, c syscall.RawConn) error) error {
-	if ctl == nil {
-		return errors.New("nil listener controller")
-	}
-
-	ControllersLock.Lock()
-	Controllers = append(Controllers, ctl)
-	ControllersLock.Unlock()
-
-	_, ok := effectiveSystemDialer.(*DefaultSystemDialer)
-	if !ok {
-		return errors.New("RegisterListenerController not supported in custom dialer")
-	}
-
-	return nil
 }
 
 type FakePacketConn struct {
