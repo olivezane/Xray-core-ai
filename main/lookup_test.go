@@ -99,11 +99,24 @@ end`
   "dns": {"hosts": {"a.test": "b.test"}},
   "outbounds": [{"protocol": "freedom", "tag": "direct"}]
 }`
+	// The hosts replace old.test, so the name server of new.test is the one asked.
+	replaceServers := filepath.Join(dir, "replace-servers.json")
+	replaceServersBody := `{
+  "dns": {
+    "hosts": {"old.test": "new.test"},
+    "servers": [
+      {"address": "udp://192.0.2.1:53", "domains": ["full:old.test"], "tag": "old", "finalQuery": true},
+      {"address": "udp://192.0.2.2:53", "domains": ["full:new.test"], "tag": "new", "finalQuery": true}
+    ]
+  },
+  "outbounds": [{"protocol": "freedom", "tag": "direct"}]
+}`
 	list := filepath.Join(dir, "list.txt")
 	listBody := "# targets\nwww.baidu.cn\n\n10.1.2.3\n"
 	fixtures := map[string]string{
 		config: body, balancer: balancerBody, final: finalBody, server: serverBody, list: listBody,
 		script: scriptBody, scriptConfig: scriptConfigBody, untagged: untaggedBody, replace: replaceBody,
+		replaceServers: replaceServersBody,
 	}
 	for path, payload := range fixtures {
 		if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
@@ -272,6 +285,15 @@ end`
 				"dns:      static hosts replaced the domain with b.test",
 			},
 			wantsNone: []string{"no upstream query"},
+		},
+		{
+			name: "hosts replacement picks the server of the new domain",
+			args: []string{"lookup", "-c", replaceServers, "old.test"},
+			wants: []string{
+				"dns:      static hosts replaced the domain with new.test",
+				"192.0.2.2",
+			},
+			wantsNone: []string{"192.0.2.1"},
 		},
 		{
 			name: "bad attribute",

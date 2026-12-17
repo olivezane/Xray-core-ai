@@ -115,11 +115,15 @@ type lookupFinal struct {
 }
 
 type lookupDNS struct {
-	Rules         []string `json:"rules,omitempty"`
-	Hosts         []string `json:"hosts,omitempty"`
-	Servers       []string `json:"servers,omitempty"`
-	QueryStrategy string   `json:"queryStrategy,omitempty"`
-	FakeIP        bool     `json:"fakeip,omitempty"`
+	Rules   []string `json:"rules,omitempty"`
+	Hosts   []string `json:"hosts,omitempty"`
+	Servers []string `json:"servers,omitempty"`
+	// QueryDomain is the domain the servers are asked for, when the hosts replace the target.
+	QueryDomain string `json:"queryDomain,omitempty"`
+	// StaticError is set when the hosts fail the query without asking any server.
+	StaticError   string `json:"staticError,omitempty"`
+	QueryStrategy string `json:"queryStrategy,omitempty"`
+	FakeIP        bool   `json:"fakeip,omitempty"`
 }
 
 func executeLookup(cmd *base.Command, args []string) {
@@ -475,12 +479,18 @@ func (r *lookupResult) fillDNS(inst *core.Instance, c *core.Config, domain strin
 		r.DNS = &lookupDNS{Servers: []string{"system resolver (no dns config)"}}
 		return
 	}
-	hosts, rules, nameServers := client.Explain(domain)
-	r.DNS = &lookupDNS{Rules: rules, Servers: nameServers}
-	for _, host := range hosts {
+	explanation := client.Explain(domain)
+	r.DNS = &lookupDNS{Rules: explanation.Rules, Servers: explanation.NameServers}
+	for _, host := range explanation.Hosts {
 		r.DNS.Hosts = append(r.DNS.Hosts, host.String())
 	}
-	for _, name := range nameServers {
+	if explanation.Domain != strings.TrimSuffix(domain, ".") {
+		r.DNS.QueryDomain = explanation.Domain
+	}
+	if explanation.Err != nil {
+		r.DNS.StaticError = explanation.Err.Error()
+	}
+	for _, name := range explanation.NameServers {
 		if strings.Contains(name, "Fake") {
 			r.DNS.FakeIP = true
 		}
@@ -626,11 +636,14 @@ func (r *lookupResult) print() {
 			fmt.Println("dns rule: " + strings.Join(d.Rules, ", "))
 		}
 		switch {
+		case d.StaticError != "":
+			fmt.Println("dns:      static hosts -> " + d.StaticError + " (no upstream query)")
 		case len(d.Hosts) > 0 && allIPs(d.Hosts):
 			fmt.Println("dns:      static hosts -> " + strings.Join(d.Hosts, ", ") + " (no upstream query)")
-		case len(d.Hosts) > 0:
-			fmt.Println("dns:      static hosts replaced the domain with " + strings.Join(d.Hosts, ", "))
 		default:
+			if d.QueryDomain != "" {
+				fmt.Println("dns:      static hosts replaced the domain with " + d.QueryDomain)
+			}
 			line := "dns:      " + strings.Join(d.Servers, ", ")
 			if d.QueryStrategy != "" {
 				line += " (" + d.QueryStrategy + ")"

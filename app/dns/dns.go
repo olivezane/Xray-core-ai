@@ -273,10 +273,52 @@ func (s *DNS) LookupIP(ctx context.Context, domain string, option dns.IPOption) 
 		return nil, 0, err
 	}
 
+	plan := s.plan(domain, option)
+	switch {
+	case plan.err != nil:
+		return nil, 0, plan.err
+	case plan.static != nil:
+		errors.LogInfo(s.ctx, "returning ", len(plan.static), " IP(s) for domain ", plan.original, " -> ", plan.hosts)
+		return plan.static, 10, nil // Hosts ttl is 10
+	}
+	if plan.domain != plan.original {
+		errors.LogInfo(s.ctx, "domain replaced: ", plan.original, " -> ", plan.domain)
+	}
+
+	// Name servers lookup
+	if s.script != nil {
+		return s.script.query(ctx, plan.domain, plan.option)
+	}
+	if s.enableParallelQuery {
+		return s.parallelQuery(ctx, plan.domain, plan.option, plan.clients)
+	}
+	return s.serialQuery(ctx, plan.domain, plan.option, plan.clients)
+}
+
+// queryPlan is what resolving a domain amounts to before any query is sent:
+// a static answer or failure from the hosts, or the domain to ask the name
+// servers for, and which ones, in order. LookupIP carries it out and Explain
+// reports it, so the two cannot disagree.
+type queryPlan struct {
+	original string       // the domain asked for, normalized
+	domain   string       // the domain to query: the hosts may have replaced it
+	option   dns.IPOption // the address families still wanted
+	hosts    []net.Address
+	static   []net.IP // a static answer: no name server is asked
+	err      error    // a static failure: no name server is asked
+
+	// The name servers to ask, unless the DNS script picks them.
+	clients     []*Client
+	domainRules []string
+}
+
+func (s *DNS) plan(domain string, option dns.IPOption) queryPlan {
 	// Normalize the FQDN form query
 	domain = strings.TrimSuffix(domain, ".")
+	p := queryPlan{original: domain, domain: domain}
 	if domain == "" {
-		return nil, 0, errors.New("empty domain name")
+		p.err = errors.New("empty domain name")
+		return p
 	}
 
 	if s.checkSystem {
@@ -287,63 +329,88 @@ func (s *DNS) LookupIP(ctx context.Context, domain string, option dns.IPOption) 
 		option.IPv4Enable = option.IPv4Enable && s.ipOption.IPv4Enable
 		option.IPv6Enable = option.IPv6Enable && s.ipOption.IPv6Enable
 	}
+	p.option = option
 
 	if !option.IPv4Enable && !option.IPv6Enable {
-		return nil, 0, dns.ErrEmptyResponse
+		p.err = dns.ErrEmptyResponse
+		return p
 	}
 
 	// Static host lookup
-	switch addrs, err := s.hosts.Lookup(domain, option); {
-	case err != nil:
-		if go_errors.Is(err, dns.ErrEmptyResponse) {
-			return nil, 0, dns.ErrEmptyResponse
-		}
-		return nil, 0, errors.New("returning nil for domain ", domain).Base(err)
-	case addrs == nil: // Domain not recorded in static host
-		break
-	case len(addrs) == 0: // Domain recorded, but no valid IP returned (e.g. IPv4 address with only IPv6 enabled)
-		return nil, 0, dns.ErrEmptyResponse
-	case len(addrs) == 1 && addrs[0].Family().IsDomain(): // Domain replacement
-		errors.LogInfo(s.ctx, "domain replaced: ", domain, " -> ", addrs[0].Domain())
-		domain = addrs[0].Domain()
-	default: // Successfully found ip records in static host
-		errors.LogInfo(s.ctx, "returning ", len(addrs), " IP(s) for domain ", domain, " -> ", addrs)
-		ips, err := toNetIP(addrs)
-		if err != nil {
-			return nil, 0, err
-		}
-		return ips, 10, nil // Hosts ttl is 10
-	}
-
-	// Name servers lookup
-	if s.script != nil {
-		return s.script.query(ctx, domain, option)
-	}
-	if s.enableParallelQuery {
-		return s.parallelQuery(ctx, domain, option)
-	} else {
-		return s.serialQuery(ctx, domain, option)
-	}
-}
-
-func (s *DNS) sortClients(domain string) []*Client {
-	clients, _, _ := s.sortClientsWithReasons(domain)
-	return clients
-}
-
-// Explain reports how a domain would be resolved by this config: the static
-// hosts result, the name server domain rules that matched, and the name servers
-// in query order.
-func (s *DNS) Explain(domain string) (hosts []net.Address, domainRules, nameServers []string) {
-	domain = strings.TrimSuffix(domain, ".")
 	if s.hosts != nil {
-		hosts, _ = s.hosts.Lookup(domain, *s.ipOption)
+		addrs, err := s.hosts.Lookup(domain, option)
+		p.hosts = addrs
+		switch {
+		case err != nil:
+			if go_errors.Is(err, dns.ErrEmptyResponse) {
+				p.err = dns.ErrEmptyResponse
+			} else {
+				p.err = errors.New("returning nil for domain ", domain).Base(err)
+			}
+			return p
+		case addrs == nil: // Domain not recorded in static host
+		case len(addrs) == 0: // Domain recorded, but no valid IP returned (e.g. IPv4 address with only IPv6 enabled)
+			p.err = dns.ErrEmptyResponse
+			return p
+		case len(addrs) == 1 && addrs[0].Family().IsDomain(): // Domain replacement
+			p.domain = addrs[0].Domain()
+		default: // Successfully found ip records in static host
+			p.static, p.err = toNetIP(addrs)
+			return p
+		}
 	}
-	clients, domainRules, _ := s.sortClientsWithReasons(domain)
-	for _, client := range clients {
-		nameServers = append(nameServers, client.Describe())
+
+	if s.script == nil {
+		p.clients, p.domainRules, _ = s.sortClientsWithReasons(p.domain)
 	}
-	return
+	return p
+}
+
+// Explanation describes how LookupIP would resolve a domain with this config,
+// without sending any query.
+type Explanation struct {
+	// Domain is the domain the name servers are asked for. It differs from the
+	// domain asked for when the hosts replace it.
+	Domain string
+	// Hosts is what the static hosts hold for the domain: IP addresses, or the
+	// domain that replaces it.
+	Hosts []net.Address
+	// Static is set when the hosts answer, or fail, without asking any name server.
+	Static bool
+	// Err is the static failure, such as an empty response.
+	Err error
+	// Scripted is set when the DNS script picks the name servers: then Rules
+	// and NameServers are what the config would pick without the script.
+	Scripted bool
+	// Rules are the name server domain rules that matched Domain.
+	Rules []string
+	// NameServers are the name servers to ask, in query order.
+	NameServers []string
+}
+
+// Explain reports how a domain would be resolved by this config, as LookupIP
+// would resolve it for both address families. It sends no query.
+func (s *DNS) Explain(domain string) Explanation {
+	p := s.plan(domain, dns.IPOption{IPv4Enable: true, IPv6Enable: true, FakeEnable: true})
+	e := Explanation{
+		Domain:   p.domain,
+		Hosts:    p.hosts,
+		Static:   p.err != nil || p.static != nil,
+		Err:      p.err,
+		Scripted: s.script != nil,
+		Rules:    p.domainRules,
+	}
+	if e.Static {
+		e.Rules = nil
+		return e
+	}
+	if e.Scripted {
+		p.clients, e.Rules, _ = s.sortClientsWithReasons(p.domain)
+	}
+	for _, client := range p.clients {
+		e.NameServers = append(e.NameServers, client.Describe())
+	}
+	return e
 }
 
 func (s *DNS) sortClientsWithReasons(domain string) ([]*Client, []string, []string) {
@@ -445,9 +512,9 @@ func mergeQueryErrors(errs []error) error {
 	return result
 }
 
-func (s *DNS) serialQuery(ctx context.Context, domain string, option dns.IPOption) ([]net.IP, uint32, error) {
+func (s *DNS) serialQuery(ctx context.Context, domain string, option dns.IPOption, clients []*Client) ([]net.IP, uint32, error) {
 	var errs []error
-	for _, client := range s.sortClients(domain) {
+	for _, client := range clients {
 		if err := ctx.Err(); err != nil {
 			return nil, 0, err
 		}
@@ -478,9 +545,8 @@ func (s *DNS) serialQuery(ctx context.Context, domain string, option dns.IPOptio
 	return nil, 0, mergeQueryErrors(errs)
 }
 
-func (s *DNS) parallelQuery(ctx context.Context, domain string, option dns.IPOption) ([]net.IP, uint32, error) {
+func (s *DNS) parallelQuery(ctx context.Context, domain string, option dns.IPOption, clients []*Client) ([]net.IP, uint32, error) {
 	var errs []error
-	clients := s.sortClients(domain)
 
 	queryCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
