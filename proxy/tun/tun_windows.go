@@ -38,6 +38,7 @@ type WindowsTun struct {
 	sync.RWMutex
 
 	options  *Config
+	updater  *InterfaceUpdater // this inbound's own, set by the handler before Start
 	adapter  *wintun.Adapter
 	session  wintun.Session
 	readWait windows.Handle
@@ -80,6 +81,11 @@ func NewTun(options *Config) (Tun, error) {
 	}
 
 	return tun, nil
+}
+
+// setUpdater hands this TUN the updater of its own inbound, see Handler.Start.
+func (t *WindowsTun) setUpdater(u *InterfaceUpdater) {
+	t.updater = u
 }
 
 func open(name, desc, id string) (*wintun.Adapter, error) {
@@ -206,7 +212,7 @@ startOver:
 				if ignored(family, firstErr) {
 					continue
 				}
-				if err == windows.ERROR_NOT_FOUND {
+				if go_errors.Is(err, windows.ERROR_NOT_FOUND) {
 					goto startOver
 				}
 				return firstErr
@@ -219,7 +225,7 @@ startOver:
 				if ignored(family, firstErr) {
 					continue
 				}
-				if err == windows.ERROR_NOT_FOUND {
+				if go_errors.Is(err, windows.ERROR_NOT_FOUND) {
 					goto startOver
 				}
 				return firstErr
@@ -249,7 +255,7 @@ startOver:
 			if ignored(family, firstErr) {
 				continue
 			}
-			if err == windows.ERROR_NOT_FOUND {
+			if go_errors.Is(err, windows.ERROR_NOT_FOUND) {
 				goto startOver
 			}
 			return firstErr
@@ -260,7 +266,7 @@ startOver:
 			if ignored(family, firstErr) {
 				continue
 			}
-			if err == windows.ERROR_NOT_FOUND {
+			if go_errors.Is(err, windows.ERROR_NOT_FOUND) {
 				goto startOver
 			}
 			return firstErr
@@ -345,7 +351,7 @@ startOver:
 		}
 		// With updater, the dialer controllers bind Xray's own sockets to the
 		// physical interface.
-		if block.systemDNS() && updater != nil {
+		if block.systemDNS() && t.updater != nil {
 			t.resolver = resolveOnOwn()
 		}
 	}
@@ -355,30 +361,33 @@ startOver:
 		}
 	}
 
-	if updater != nil {
+	if t.updater != nil {
+		u := t.updater
+		guard := &t.guard
+		guard.updater = u
 		// Xray's own connections have to stay out of the IP versions routed
-		// to the TUN, which needs Windows to honor the binding to updater's
-		// interface.
+		// to the TUN, which needs Windows to honor the binding to the
+		// updater's interface.
 		if route4 {
-			t.guard.families = append(t.guard.families, windows.AF_INET)
+			guard.families = append(guard.families, windows.AF_INET)
 		}
 		if route6 {
-			t.guard.families = append(t.guard.families, windows.AF_INET6)
+			guard.families = append(guard.families, windows.AF_INET6)
 		}
-		t.guard.check()
+		guard.check()
 		// Only a registered callback goes into the fields: a nil pointer in
 		// them would not compare equal to nil in Close.
 		cbr, err := winipcfg.RegisterRouteChangeCallback(func(notificationType winipcfg.MibNotificationType, route *winipcfg.MibIPforwardRow2) {
-			updater.Update()
-			t.guard.check()
+			u.Update()
+			guard.check()
 		})
 		if err != nil {
 			return err
 		}
 		t.cbr = cbr
 		cbi, err := winipcfg.RegisterInterfaceChangeCallback(func(notificationType winipcfg.MibNotificationType, iface *winipcfg.MibIPInterfaceRow) {
-			updater.Update()
-			t.guard.check()
+			u.Update()
+			guard.check()
 		})
 		if err != nil {
 			return err
@@ -397,19 +406,19 @@ func (t *WindowsTun) Close() error {
 	t.closed = true
 
 	if t.cbr != nil {
-		t.cbr.Unregister()
+		_ = t.cbr.Unregister()
 	}
 	if t.cbi != nil {
-		t.cbi.Unregister()
+		_ = t.cbi.Unregister()
 	}
 	t.guard.restore()
 	if t.luid != 0 {
-		t.luid.FlushRoutes(windows.AF_INET)
-		t.luid.FlushIPAddresses(windows.AF_INET)
-		t.luid.FlushDNS(windows.AF_INET)
-		t.luid.FlushRoutes(windows.AF_INET6)
-		t.luid.FlushIPAddresses(windows.AF_INET6)
-		t.luid.FlushDNS(windows.AF_INET6)
+		_ = t.luid.FlushRoutes(windows.AF_INET)
+		_ = t.luid.FlushIPAddresses(windows.AF_INET)
+		_ = t.luid.FlushDNS(windows.AF_INET)
+		_ = t.luid.FlushRoutes(windows.AF_INET6)
+		_ = t.luid.FlushIPAddresses(windows.AF_INET6)
+		_ = t.luid.FlushDNS(windows.AF_INET6)
 	}
 	if t.wfp != 0 {
 		closeWFPEngine(t.wfp)
@@ -423,7 +432,7 @@ func (t *WindowsTun) Close() error {
 	}
 	internet.SkipDNSServers(nil)
 	if len(t.options.DNS) > 0 || len(t.options.AutoSystemRoutingTable) > 0 {
-		flushDNSCache()
+		_ = flushDNSCache()
 	}
 	if t.session != (wintun.Session{}) {
 		// ReadPacket may be waiting for a packet
@@ -543,6 +552,9 @@ func disableDNSRegistrationByNetsh(luid winipcfg.LUID, dns []netip.Addr) error {
 	return errors.Combine(err, luid.SetDNS(windows.AF_INET, dns, nil))
 }
 
+// netshTimeout bounds one netsh invocation.
+const netshTimeout = 30 * time.Second
+
 // runNetsh runs netsh.exe from the system directory. netsh reports some
 // failures, like a syntax error, only in its output, even with exit code 0,
 // so any output counts as a failure.
@@ -551,7 +563,11 @@ func runNetsh(args ...string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(filepath.Join(system32, "netsh.exe"), args...)
+	// netsh is interactive and will sit on a prompt forever if it decides to ask
+	// something; the TUN setup cannot wait for that.
+	ctx, cancel := context.WithTimeout(context.Background(), netshTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(system32, "netsh.exe"), args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := cmd.CombinedOutput()
 	if output = bytes.TrimSpace(output); err != nil || len(output) > 0 {
@@ -723,6 +739,7 @@ func findOutboundInterface(tunIndex int, fixedName string) (*net.Interface, erro
 // Internet Connection Sharing need, so it is only reported.
 type outboundGuard struct {
 	sync.Mutex
+	updater    *InterfaceUpdater
 	families   []winipcfg.AddressFamily
 	luid       winipcfg.LUID            // of the interface last checked
 	name       string                   // of that interface
@@ -741,9 +758,11 @@ func (g *outboundGuard) check() {
 	}
 	var luid winipcfg.LUID
 	var name string
-	if iface := updater.Get(); iface != nil {
-		luid, _ = winipcfg.LUIDFromIndex(uint32(iface.Index))
-		name = iface.Name
+	if g.updater != nil {
+		if iface := g.updater.Get(); iface != nil {
+			luid, _ = winipcfg.LUIDFromIndex(uint32(iface.Index))
+			name = iface.Name
+		}
 	}
 	if luid != g.luid {
 		g.restoreLocked()

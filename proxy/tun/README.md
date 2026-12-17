@@ -17,7 +17,7 @@ Plainly enabling it in the config probably will result nothing, or lock your rou
 By default, enabling the feature will only bring the tun interface up. \
 When configured explicitly, Windows and Linux can apply interface addresses from `gateway`, while macOS uses the first IPv4 prefix from `gateway` for the point-to-point address and FreeBSD for the interface address, the one after the gateway. \
 Without `gateway`, the systems differ: Xray assigns no address on Linux, Windows gives the interface link-local addresses itself (an IPv6 one at once, an IPv4 one from `169.254.0.0/16` after a few seconds), and macOS and FreeBSD use `169.254.10.1/30`. \
-Windows, Linux, macOS and FreeBSD can also apply system routes from `autoSystemRoutingTable`.
+Windows, Linux, macOS and FreeBSD can also apply system routes from `autoSystemRoutingTable`, less those of `autoSystemRoutingTableExclude` (see [ROUTE SETS AND EXCLUSIONS](#route-sets-and-exclusions-autosystemroutingtable-autosystemroutingtableexclude)).
 macOS does not configure system DNS from the `dns` field, and neither do Linux and FreeBSD by default; system DNS remains managed by the OS or distribution-specific network services. \
 For more advanced routing policies or rules, OS level configuration can still manage the named interface (e.g. xray0) when it appears.
 This keeps complex system level routing and rules in a single place of responsibility - the OS itself. \
@@ -28,6 +28,19 @@ Packets are handled by Xray-core's own lightweight TCP/IP stack, which replaced 
 On Linux, as on Android, the TUN can also be a file descriptor handed over through the environment variable `xray.tun.fd` (or `XRAY_TUN_FD`), e.g. for lightweight or unprivileged setups.
 
 With `autoSystemRoutingTable`, Xray's own connections are kept out of the TUN through `autoOutboundsInterface` (then `"auto"` by default): each of their sockets is bound to another interface, the one named there, or with `"auto"` the one of the default route (Android needs the name). Linux and Android bind with `SO_BINDTODEVICE`, Windows with `IP_UNICAST_IF` and `IPV6_UNICAST_IF`, macOS and iOS with `IP_BOUND_IF` and `IPV6_BOUND_IF`, and FreeBSD switches them to another routing table (see [FreeBSD SUPPORT](#freebsd-support)). Connections to loopback addresses, TCP and UDP, stay unbound. If a socket cannot be bound, the connection fails rather than leave unbound, where it could loop back into the TUN (XTLS/Xray-core#7173).
+
+### ROUTE SETS AND EXCLUSIONS (`autoSystemRoutingTable`, `autoSystemRoutingTableExclude`)
+
+`autoSystemRoutingTable` and `autoSystemRoutingTableExclude` take what the `ip` field of a routing rule takes: CIDRs, `geoip:cn`, `ext:file.dat:tag`, each optionally negated with `!` (`"!10.0.0.0/8"`, `"geoip:!cn"`). The routes Xray adds are the addresses of the first, less those of the second, on every system that has `autoSystemRoutingTable`. Within one list the entries are alternatives, as in a routing rule, so a negated entry stands for every address outside it, of both IP versions; to leave several ranges out, list them in `autoSystemRoutingTableExclude` instead of negating each.
+
+```json
+"autoSystemRoutingTable": ["0.0.0.0/0", "::/0"],
+"autoSystemRoutingTableExclude": ["geoip:private", "geoip:cn"]
+```
+
+The result is written as the fewest CIDRs that cover it, e.g. `0.0.0.0/0` less `128.0.0.0/2` is `0.0.0.0/1` and `192.0.0.0/2`, so excluding addresses never takes a route that is more specific than the rest of the table away from the TUN. A geoip list gives thousands of routes, each added when the TUN starts and removed when it stops, so starting and stopping take longer with one. A list of CIDRs alone, with nothing excluded, is applied as it is written, as before. The config is rejected when the exclusions leave nothing, or when `autoSystemRoutingTableExclude` is set without `autoSystemRoutingTable`.
+
+Excluding the servers of the outbounds is not needed: `autoOutboundsInterface` keeps the connections of Xray itself out of the TUN whatever the routes.
 
 ### SYSTEM DNS ON LINUX AND FREEBSD (`autoSystemDnsToGateway`)
 
@@ -115,6 +128,33 @@ It is ignored on other platforms.
 - IPv4 and IPv6
 - TCP and UDP
 - ICMP Echo (ping)
+
+## COMING FROM MIHOMO
+
+Most of what the `tun` section of mihomo has is here as well, some of it under another name, and some of it in another place: Xray keeps decisions about connections in `routing`, where the TUN is one inbound among others, instead of in the settings of the TUN.
+
+| mihomo | Xray |
+|---|---|
+| `device` | `name` |
+| `stack` | none: Xray's own stack always |
+| `mtu` | `mtu` (1500 by default) |
+| `gso`, `gso-max-size` | on by itself where the system can (Linux virtio_net_hdr offloads) |
+| `inet4-address`, `inet6-address` | `gateway` |
+| `auto-route`, `route-address`, `inet4/6-route-address` | `autoSystemRoutingTable` |
+| `route-exclude-address`, `inet4/6-route-exclude-address` | `autoSystemRoutingTableExclude` |
+| `route-address-set`, `route-exclude-address-set` | `geoip:` and `ext:` entries in the two above |
+| `auto-detect-interface` | `autoOutboundsInterface: "auto"` (the default with routes) |
+| `strict-route` | Windows: `autoSystemWfpBlockLeak`; elsewhere none |
+| `dns-hijack` | a routing rule: `{"inboundTag": ["tun"], "port": 53, "outboundTag": "dns-out"}` with a `dns` outbound; it takes queries to any address, TCP and UDP |
+| system DNS (clients set it) | `dns` (Windows), `autoSystemDnsToGateway` (Linux, FreeBSD) |
+| `loopback-address` | a routing rule to a `freedom` outbound with `"redirect": "127.0.0.1:0"` |
+| `endpoint-independent-nat` | always: UDP is full cone, flows are bound by their source alone |
+| `udp-timeout` | `connIdle` of the policy level of `userLevel` |
+| `file-descriptor` | the environment variable `xray.tun.fd` |
+| `include-package`, `exclude-package`, `include-android-user` | `autoSystemIncludePackage`, `autoSystemExcludePackage`, `autoSystemAndroidUser` when Xray creates the TUN (root); with `xray.tun.fd`, the app, through `VpnService` |
+| `iproute2-table-index`, `iproute2-rule-index`, `include/exclude-interface`, `include/exclude-uid(-range)`, `exclude-src/dst-port(-range)` | none: on Linux, the system routes go into the main table; policy routing on the named interface is left to the OS (see [CONSIDERATIONS](#considerations)) |
+| `auto-redirect`, `include/exclude-mac-address` | none; a `tproxy` inbound with the firewall rules of the system does what auto-redirect does |
+| ICMP forwarding (`disable-icmp-forwarding`) | none: echo is answered by the TUN itself, see below |
 
 ## LIMITATION
 
@@ -342,6 +382,40 @@ Build using gomobile for Android library integration:
 ```
 gomobile bind -target=android
 ```
+
+### ROOTED ANDROID (Xray creates the TUN)
+
+Without `xray.tun.fd`, Xray creates the TUN itself, which needs root (e.g. started by Magisk or KernelSU), and Android does not know of it as a VPN. It opens the device with a queue for every core and with the kernel's TCP segmentation offloads where the kernel has them, as on Linux, sets `mtu` and `gateway`, and puts the routes of `autoSystemRoutingTable` into table 2022, which ip rules at priorities 9000 to 9002 send traffic to. Android keeps the routes of each network in a table of its own and chooses them by rules from priority 10000 on, so these come first. Xray's own connections are bound to the interface of the current network through `autoOutboundsInterface` and find no route in table 2022, so they go on to Android's rules. Excluding the local network, e.g. with `"autoSystemRoutingTableExclude": ["geoip:private"]`, keeps it reachable directly.
+
+The apps whose traffic goes into the TUN can be chosen:
+
+```json
+"autoSystemRoutingTable": ["0.0.0.0/0", "::/0"],
+"autoSystemRoutingTableExclude": ["geoip:private"],
+"autoSystemIncludePackage": ["com.android.chrome", "org.telegram.messenger"],
+"autoSystemExcludePackage": ["com.tencent.mm"],
+"autoSystemAndroidUser": [0]
+```
+
+- `autoSystemIncludePackage`: only the traffic of these apps goes into the TUN.
+- `autoSystemExcludePackage`: the traffic of these apps never does, whatever the other settings.
+- `autoSystemAndroidUser`: the Android users the apps are chosen in, `0` the owner, `10` and on work profiles and other users; without it, every user there is. Alone, it sends the traffic of every app of these users into the TUN.
+
+Android runs an app as the user ID `user × 100000 + app ID` in every user it is installed for, and the rules choose those user IDs, read from `/data/system/packages.list`. Apps that share an ID (`sharedUserId`) are chosen together. An app that is not installed chooses nothing until it is: Xray checks the list every few seconds, and when an app is installed or removed, or a user added, it adds the rules that are new before it removes those that are gone. Without any of the three settings, all traffic goes into the TUN.
+
+The rules, with the settings above:
+
+```
+9000:  from all iif xray0 goto 9002
+9000:  from all uidrange 10233-10233 goto 9002               (com.tencent.mm)
+9001:  from all uidrange 10120-10120 lookup 2022              (com.android.chrome)
+9001:  from all uidrange 10187-10187 lookup 2022              (org.telegram.messenger)
+9002:  from all nop
+```
+
+The traffic that comes out of the TUN is always excluded, as what Xray sends to the devices of a hotspot would go back into it otherwise. The kernel looks the traffic of a hotspot's devices up as the one of user ID 0, so it goes into the TUN without any of the three settings, or with user 0 chosen, and not with `autoSystemIncludePackage`. Rules left behind by a process that was killed are removed at the next start, or by `ip rule del priority 9000` (repeated for each, also 9001 and 9002).
+
+The three settings need `autoSystemRoutingTable` on Android, and are ignored with `xray.tun.fd`, where the app that hands the TUN over chooses the apps through `VpnService`; elsewhere they are checked and ignored.
 
 ## iOS SUPPORT
 

@@ -18,4 +18,9 @@ message Config {
   bool auto_system_dns_to_gateway = 9;
   repeated string auto_system_wfp_block_leak = 10;
   string GUID = 11;
+  // The apps whose traffic the routes of auto_system_routing_table take, on
+  // Android when Xray creates the TUN itself, see android_apps.go.
+  repeated string auto_system_include_package = 12;
+  repeated string auto_system_exclude_package = 13;
+  repeated uint32 auto_system_android_user = 14;
 }

@@ -2,12 +2,15 @@ package conf_test
 
 import (
 	"encoding/json"
+	"net/netip"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"testing"
 
 	. "github.com/xtls/xray-core/infra/conf"
 	"github.com/xtls/xray-core/proxy/tun"
+	"go4.org/netipx"
 )
 
 func TestTunConfigAutoSystem(t *testing.T) {
@@ -167,6 +170,112 @@ func TestTunConfigGUID(t *testing.T) {
 	} {
 		if _, err := build(guid); err == nil {
 			t.Errorf("guid %q was accepted", guid)
+		}
+	}
+}
+
+func buildTun(t *testing.T, input string) (*tun.Config, error) {
+	t.Helper()
+	config := new(TunConfig)
+	if err := json.Unmarshal([]byte(input), config); err != nil {
+		t.Fatal(err)
+	}
+	message, err := config.Build()
+	if err != nil {
+		return nil, err
+	}
+	return message.(*tun.Config), nil
+}
+
+// TestTunConfigSystemRoutes checks that the routes are what is included less what is
+// excluded, written as the routing rules write addresses, and that a list of CIDRs
+// alone is kept as it is.
+func TestTunConfigSystemRoutes(t *testing.T) {
+	for _, c := range []struct {
+		input string
+		want  []string
+	}{
+		{`{"autoSystemRoutingTable": ["10.0.0.1/8", "0.0.0.0/0"]}`, []string{"10.0.0.1/8", "0.0.0.0/0"}},
+		{`{"autoSystemRoutingTable": ["1.1.1.1", "10.0.0.0/8", "10.1.0.0/16"]}`, []string{"1.1.1.1/32", "10.0.0.0/8"}},
+		{`{"autoSystemRoutingTable": ["0.0.0.0/0"], "autoSystemRoutingTableExclude": ["128.0.0.0/1"]}`, []string{"0.0.0.0/1"}},
+		{`{"autoSystemRoutingTable": ["0.0.0.0/0", "::/0"], "autoSystemRoutingTableExclude": ["0.0.0.0/1", "128.0.0.0/2", "::/1"]}`, []string{"192.0.0.0/2", "8000::/1"}},
+		{`{"autoSystemRoutingTable": ["!0.0.0.0/1"], "autoSystemRoutingTableExclude": ["::/0"]}`, []string{"128.0.0.0/1"}},
+	} {
+		config, err := buildTun(t, c.input)
+		if err != nil {
+			t.Fatalf("%s: %v", c.input, err)
+		}
+		if !slices.Equal(config.AutoSystemRoutingTable, c.want) {
+			t.Errorf("%s: routes = %v, want %v", c.input, config.AutoSystemRoutingTable, c.want)
+		}
+		if config.AutoOutboundsInterface != "auto" {
+			t.Errorf("%s: autoOutboundsInterface = %q, want auto", c.input, config.AutoOutboundsInterface)
+		}
+	}
+
+	for _, input := range []string{
+		`{"autoSystemRoutingTableExclude": ["10.0.0.0/8"]}`,
+		`{"autoSystemRoutingTable": ["10.0.0.0/8"], "autoSystemRoutingTableExclude": ["0.0.0.0/0"]}`,
+		`{"autoSystemRoutingTable": ["10.0.0.0/33"], "autoSystemRoutingTableExclude": ["10.0.0.0/9"]}`,
+		`{"autoSystemRoutingTable": ["0.0.0.0/0"], "autoSystemRoutingTableExclude": ["nothing"]}`,
+		`{"autoSystemRoutingTable": ["geoip:"]}`,
+	} {
+		if _, err := buildTun(t, input); err == nil {
+			t.Errorf("%s was accepted", input)
+		}
+	}
+}
+
+func TestTunConfigSystemRoutesGeoIP(t *testing.T) {
+	t.Setenv("xray.location.asset", filepath.Join("..", "..", "resources"))
+
+	config, err := buildTun(t, `{"autoSystemRoutingTable": ["0.0.0.0/0"], "autoSystemRoutingTableExclude": ["geoip:private", "geoip:cn"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b netipx.IPSetBuilder
+	for _, route := range config.AutoSystemRoutingTable {
+		b.AddPrefix(netip.MustParsePrefix(route))
+	}
+	routes, _ := b.IPSet()
+	for addr, want := range map[string]bool{
+		"8.8.8.8":         true,
+		"192.168.1.1":     false,
+		"10.1.2.3":        false,
+		"114.114.114.114": false,
+		"2001:db8::1":     false, // nothing of IPv6 was included
+	} {
+		if got := routes.Contains(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("%s routed = %v, want %v", addr, got, want)
+		}
+	}
+}
+
+// TestTunConfigAndroidApps checks that the apps and users are kept, checked
+// everywhere, and need routes on Android, where they take effect.
+func TestTunConfigAndroidApps(t *testing.T) {
+	config, err := buildTun(t, `{"autoSystemRoutingTable": ["0.0.0.0/0"], "autoSystemIncludePackage": ["com.android.chrome"], "autoSystemExcludePackage": ["com.tencent.mm"], "autoSystemAndroidUser": [0, 10]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(config.AutoSystemIncludePackage, []string{"com.android.chrome"}) ||
+		!slices.Equal(config.AutoSystemExcludePackage, []string{"com.tencent.mm"}) ||
+		!slices.Equal(config.AutoSystemAndroidUser, []uint32{0, 10}) {
+		t.Fatalf("apps not kept: %+v", config)
+	}
+
+	_, err = buildTun(t, `{"autoSystemExcludePackage": ["com.tencent.mm"]}`)
+	if (err != nil) != (runtime.GOOS == "android") {
+		t.Errorf("apps without routes on %s: error = %v", runtime.GOOS, err)
+	}
+
+	for _, input := range []string{
+		`{"autoSystemRoutingTable": ["0.0.0.0/0"], "autoSystemIncludePackage": ["com.example app"]}`,
+		`{"autoSystemRoutingTable": ["0.0.0.0/0"], "autoSystemExcludePackage": [""]}`,
+		`{"autoSystemRoutingTable": ["0.0.0.0/0"], "autoSystemAndroidUser": [42949]}`,
+	} {
+		if _, err := buildTun(t, input); err == nil {
+			t.Errorf("%s was accepted", input)
 		}
 	}
 }

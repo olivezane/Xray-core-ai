@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"os/exec"
-	"runtime"
 	"strconv"
 	"sync"
 
@@ -26,6 +25,7 @@ type LinuxTun struct {
 	queues  []*fdTun
 	tunLink netlink.Link
 	options *Config
+	updater *InterfaceUpdater // this inbound's own, set by the handler before Start
 	ownsTun bool
 
 	interfaceAddresses []netlink.Addr
@@ -202,28 +202,19 @@ var _ Tun = (*LinuxTun)(nil)
 
 // NewTun builds new tun interface handler (linux specific)
 func NewTun(options *Config) (Tun, error) {
-	tunFd, vnet, tunLink, fdProvided, err := openFromEnv(options.Name)
+	fdFromEnv, vnetFromEnv, tunLink, fdProvided, err := openFromEnv(options.Name, options.tunFD())
 	if err != nil {
 		return nil, err
 	}
 	if fdProvided {
 		return &LinuxTun{
-			fdTun:   newFdTun(tunFd, vnet),
+			fdTun:   newFdTun(fdFromEnv, vnetFromEnv),
 			tunLink: tunLink,
 			options: options,
 		}, nil
 	}
 
-	// a queue for every core that runs Go, each with a reader of its own, where the system has tuns with several
-	queues, features := runtime.GOMAXPROCS(0), unix.IFF_MULTI_QUEUE
-	if queues == 1 {
-		features = 0
-	}
-	tunFd, vnet, err = openQueue(options.Name, features)
-	if err != nil && features != 0 {
-		features = 0
-		tunFd, vnet, err = openQueue(options.Name, 0)
-	}
+	tunFd, others, vnet, err := openQueues(options.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -231,6 +222,9 @@ func NewTun(options *Config) (Tun, error) {
 	tunLink, err = setup(options.Name, int(options.MTU))
 	if err != nil {
 		_ = unix.Close(tunFd)
+		for _, fd := range others {
+			_ = unix.Close(fd)
+		}
 		return nil, err
 	}
 
@@ -240,38 +234,11 @@ func NewTun(options *Config) (Tun, error) {
 		options: options,
 		ownsTun: true,
 	}
-	if features != 0 {
-		// with what the first has: a queue that is opened sets them for all of them
-		if vnet != 0 {
-			features |= unix.IFF_VNET_HDR
-		}
-		for range queues - 1 {
-			fd, err := open(options.Name, features)
-			if err != nil {
-				errors.LogInfoInner(context.Background(), err, "[tun] opened ", len(linuxTun.queues)+1, " of ", queues, " queues")
-				break
-			}
-			linuxTun.queues = append(linuxTun.queues, newFdTun(fd, vnet))
-		}
+	for _, fd := range others {
+		linuxTun.queues = append(linuxTun.queues, newFdTun(fd, vnet))
 	}
 
 	return linuxTun, nil
-}
-
-// openQueue opens the tun, or another queue of it, with the size of the virtio_net_hdr of its packets.
-// With a virtio_net_hdr on every packet the system leaves its TCP segments as large as they are,
-// with their checksums not completed, and takes such segments. Without it where that is refused
-func openQueue(name string, features int) (int, int, error) {
-	fd, err := open(name, features|unix.IFF_VNET_HDR)
-	if err == nil && unix.IoctlSetInt(fd, unix.TUNSETOFFLOAD, unix.TUN_F_CSUM|unix.TUN_F_TSO4|unix.TUN_F_TSO6) != nil {
-		_ = unix.Close(fd)
-		err = unix.EINVAL
-	}
-	if err == nil {
-		return fd, vnetSize, nil
-	}
-	fd, err = open(name, features)
-	return fd, 0, err
 }
 
 // Queues implements multiqueue
@@ -284,8 +251,7 @@ func (t *LinuxTun) Queues() []queue {
 }
 
 // openFromEnv takes the tun that was given to the process, with the size of the virtio_net_hdr of its packets
-func openFromEnv(expectedName string) (int, int, netlink.Link, bool, error) {
-	fdStr := platform.NewEnvFlag(platform.TunFdKey).GetValue(func() string { return "" })
+func openFromEnv(expectedName, fdStr string) (int, int, netlink.Link, bool, error) {
 	if fdStr == "" {
 		return -1, 0, nil, false, nil
 	}
@@ -337,34 +303,9 @@ func openFromEnv(expectedName string) (int, int, netlink.Link, bool, error) {
 	return fd, vnet, tunLink, true, nil
 }
 
-// open the file that implements tun interface in the OS
-func open(name string, features int) (int, error) {
-	fd, err := unix.Open("/dev/net/tun", unix.O_RDWR, 0)
-	if err != nil {
-		return -1, err
-	}
-
-	ifr, err := unix.NewIfreq(name)
-	if err != nil {
-		_ = unix.Close(fd)
-		return 0, err
-	}
-
-	flags := unix.IFF_TUN | unix.IFF_NO_PI | features
-	ifr.SetUint16(uint16(flags))
-	err = unix.IoctlIfreq(fd, unix.TUNSETIFF, ifr)
-	if err != nil {
-		_ = unix.Close(fd)
-		return 0, err
-	}
-
-	err = unix.SetNonblock(fd, true)
-	if err != nil {
-		_ = unix.Close(fd)
-		return 0, err
-	}
-
-	return fd, nil
+// tunDevicePath is the file that tuns are opened through
+func tunDevicePath() string {
+	return "/dev/net/tun"
 }
 
 // setup the interface through netlink socket
@@ -381,6 +322,11 @@ func setup(name string, MTU int) (netlink.Link, error) {
 	}
 
 	return tunLink, nil
+}
+
+// setUpdater hands this TUN the updater of its own inbound, see Handler.Start.
+func (t *LinuxTun) setUpdater(u *InterfaceUpdater) {
+	t.updater = u
 }
 
 // Start is called by handler to bring tun interface to life
@@ -404,7 +350,7 @@ func (t *LinuxTun) Start() error {
 		return err
 	}
 
-	if updater != nil {
+	if t.updater != nil {
 		t.routeMonitorStop = make(chan struct{})
 		go t.monitorRouteChanges()
 	}
@@ -517,6 +463,7 @@ func (t *LinuxTun) unsetSystemRoutes() error {
 }
 
 func (t *LinuxTun) monitorRouteChanges() {
+	u := t.updater
 	routeCh := make(chan netlink.RouteUpdate)
 	if err := netlink.RouteSubscribe(routeCh, t.routeMonitorStop); err != nil {
 		errors.LogInfoInner(context.Background(), err, "[tun] failed to subscribe route changes")
@@ -535,15 +482,15 @@ func (t *LinuxTun) monitorRouteChanges() {
 			if !ok {
 				return
 			}
-			if updater != nil {
-				updater.Update()
+			if u != nil {
+				u.Update()
 			}
 		case _, ok := <-linkCh:
 			if !ok {
 				return
 			}
-			if updater != nil {
-				updater.Update()
+			if u != nil {
+				u.Update()
 			}
 		case <-t.routeMonitorStop:
 			return

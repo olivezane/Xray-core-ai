@@ -17,7 +17,6 @@ import (
 
 	"github.com/xtls/xray-core/common/buf"
 	xerrors "github.com/xtls/xray-core/common/errors"
-	"github.com/xtls/xray-core/common/platform"
 	"golang.org/x/net/route"
 	"golang.org/x/sys/unix"
 )
@@ -58,6 +57,7 @@ type DarwinTun struct {
 	routeMonitorOnce sync.Once
 	systemRoutes     []netip.Prefix
 	gateway          netip.Prefix
+	updater          *InterfaceUpdater // this inbound's own, set by the handler before Start
 }
 
 // waitKqueue owns a kqueue fd used by DarwinTun.Wait() to block on
@@ -146,7 +146,7 @@ var _ Tun = (*DarwinTun)(nil)
 
 func NewTun(options *Config) (Tun, error) {
 	// Check if fd is provided via environment (iOS mode)
-	fdStr := platform.NewEnvFlag(platform.TunFdKey).GetValue(func() string { return "" })
+	fdStr := options.tunFD()
 	if fdStr != "" {
 		// iOS: use provided fd from NetworkExtension
 		providedFd, err := strconv.Atoi(fdStr)
@@ -203,6 +203,11 @@ func NewTun(options *Config) (Tun, error) {
 	}, nil
 }
 
+// setUpdater hands this TUN the updater of its own inbound, see Handler.Start.
+func (t *DarwinTun) setUpdater(u *InterfaceUpdater) {
+	t.updater = u
+}
+
 func (t *DarwinTun) Start() error {
 	if !t.ownsFd {
 		return nil
@@ -212,7 +217,7 @@ func (t *DarwinTun) Start() error {
 		return err
 	}
 
-	if updater != nil {
+	if t.updater != nil {
 		fd, err := unix.Socket(unix.AF_ROUTE, unix.SOCK_RAW, 0)
 		if err != nil {
 			_ = t.unsetSystemRoutes()
@@ -238,6 +243,7 @@ func (t *DarwinTun) Close() error {
 }
 
 func (t *DarwinTun) monitorRouteChanges() {
+	u := t.updater
 	buffer := make([]byte, 64*1024)
 	for {
 		if _, err := t.routeMonitor.Read(buffer); err != nil {
@@ -246,8 +252,8 @@ func (t *DarwinTun) monitorRouteChanges() {
 			}
 			return
 		}
-		if updater != nil {
-			updater.Update()
+		if u != nil {
+			u.Update()
 		}
 	}
 }

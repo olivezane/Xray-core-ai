@@ -381,7 +381,7 @@ func blockLeaks(tun winipcfg.LUID, block leakFilters) (windows.Handle, error) {
 		}
 	}
 	if err != nil {
-		procFwpmTransactionAbort0.Call(uintptr(engine))
+		_, _, _ = procFwpmTransactionAbort0.Call(uintptr(engine))
 		closeWFPEngine(engine)
 		return 0, err
 	}
@@ -406,7 +406,7 @@ func openWFPEngine() (windows.Handle, error) {
 }
 
 func closeWFPEngine(engine windows.Handle) {
-	procFwpmEngineClose0.Call(uintptr(engine))
+	_, _, _ = procFwpmEngineClose0.Call(uintptr(engine))
 }
 
 // addLeakFilters adds the filters of blockLeaks in a sublayer of their own.
@@ -424,7 +424,7 @@ func addLeakFilters(engine windows.Handle, tun winipcfg.LUID, block leakFilters)
 	if err := fwpmResult(procFwpmGetAppIdFromFileName0.Call(uintptr(unsafe.Pointer(exePath)), uintptr(unsafe.Pointer(&appID)))); err != nil {
 		return errors.New("FwpmGetAppIdFromFileName0 failed for ", exe).Base(err)
 	}
-	defer func() { procFwpmFreeMemory0.Call(uintptr(unsafe.Pointer(&appID))) }()
+	defer func() { _, _, _ = procFwpmFreeMemory0.Call(uintptr(unsafe.Pointer(&appID))) }()
 
 	sublayer := fwpmSublayer0{
 		displayData: fwpmDisplayData0{name: utf16Ptr("Xray TUN")},

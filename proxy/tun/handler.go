@@ -38,6 +38,7 @@ type Handler struct {
 	sniffingRequest session.SniffingRequest
 	uplinkCounter   stats.Counter
 	downlinkCounter stats.Counter
+	updater         *InterfaceUpdater // this inbound's own, set on the TUN device
 }
 
 type tunUDPStatsWriter struct {
@@ -96,44 +97,22 @@ func (t *Handler) Start() error {
 		return err
 	}
 
+	// Until the TUN is up, a failure releases this inbound's updater with the device.
+	started := false
+	defer func() {
+		if !started && t.updater != nil {
+			t.updater.Close()
+		}
+	}()
+
 	if t.config.AutoOutboundsInterface != "" {
-		tunIndex, err := tunInterface.Index()
+		u, err := newOutboundInterfaceUpdater(tunInterface, t.config.AutoOutboundsInterface)
 		if err != nil {
 			_ = tunInterface.Close()
 			return err
 		}
-		if t.config.AutoOutboundsInterface == "auto" {
-			t.config.AutoOutboundsInterface = ""
-		}
-		u := &InterfaceUpdater{tunIndex: tunIndex, fixedName: t.config.AutoOutboundsInterface}
-		updater = u
-		u.Update()
-		internet.RegisterDialerController(func(network, address string, c syscall.RawConn) error {
-			if u.IsClosed() {
-				return nil
-			}
-			iface := u.Get()
-			if iface == nil {
-				errors.LogInfo(context.Background(), "[tun] falied to set interface > iface == nil")
-				return errors.New("iface not found")
-			}
-			var controlErr, sockErr error
-			controlErr = c.Control(func(fd uintptr) {
-				addrPort, _ := netip.ParseAddrPort(address)
-				// skip loopback
-				if addrPort.Addr().IsLoopback() || strings.HasPrefix(strings.ToLower(address), "localhost:") {
-					return
-				}
-				err := setinterface(network, address, fd, iface)
-				if err != nil {
-					sockErr = errors.New("[tun] falied to set interface").Base(err)
-				}
-			})
-			if sockErr != nil {
-				return sockErr
-			}
-			return controlErr
-		})
+		t.updater = u
+		registerOutboundDialerController(u)
 	}
 
 	errors.LogInfo(t.ctx, tunName, " created")
@@ -177,9 +156,68 @@ func (t *Handler) Start() error {
 
 	t.stack = tunStack
 	t.tun = tunInterface
+	started = true
 
 	errors.LogInfo(t.ctx, tunName, " up")
 	return nil
+}
+
+// outboundInterfaceFixedName maps the "auto" selector to the empty fixed name
+// that makes InterfaceUpdater discover the outbound interface automatically.
+// The configured value itself is left untouched.
+func outboundInterfaceFixedName(configured string) string {
+	if configured == "auto" {
+		return ""
+	}
+	return configured
+}
+
+// newOutboundInterfaceUpdater creates the updater owned by one TUN device and
+// hands it to the device, so that its route monitor watches the same updater
+// rather than one a second TUN inbound would overwrite.
+func newOutboundInterfaceUpdater(tunInterface Tun, configured string) (*InterfaceUpdater, error) {
+	tunIndex, err := tunInterface.Index()
+	if err != nil {
+		return nil, err
+	}
+	u := &InterfaceUpdater{tunIndex: tunIndex, fixedName: outboundInterfaceFixedName(configured)}
+	if su, ok := tunInterface.(interface{ setUpdater(*InterfaceUpdater) }); ok {
+		su.setUpdater(u)
+	}
+	u.Update()
+	return u, nil
+}
+
+// registerOutboundDialerController installs the controller that binds outbound
+// sockets to u's interface. transport/internet cannot unregister a controller,
+// so once u is closed the controller does nothing.
+func registerOutboundDialerController(u *InterfaceUpdater) {
+	_ = internet.RegisterDialerController(func(network, address string, c syscall.RawConn) error {
+		if u.IsClosed() {
+			return nil
+		}
+		iface := u.Get()
+		if iface == nil {
+			errors.LogInfo(context.Background(), "[tun] falied to set interface > iface == nil")
+			return errors.New("iface not found")
+		}
+		var controlErr, sockErr error
+		controlErr = c.Control(func(fd uintptr) {
+			addrPort, _ := netip.ParseAddrPort(address)
+			// skip loopback
+			if addrPort.Addr().IsLoopback() || strings.HasPrefix(strings.ToLower(address), "localhost:") {
+				return
+			}
+			err := setinterface(network, address, fd, iface)
+			if err != nil {
+				sockErr = errors.New("[tun] falied to set interface").Base(err)
+			}
+		})
+		if sockErr != nil {
+			return sockErr
+		}
+		return controlErr
+	})
 }
 
 // HandleConnection pass the connection coming from the ip stack to the routing dispatcher
@@ -243,8 +281,8 @@ func (t *Handler) Close() error {
 	if t.cancel != nil {
 		t.cancel()
 	}
-	if updater != nil {
-		updater.Close()
+	if t.updater != nil {
+		t.updater.Close()
 	}
 	return errors.Combine(common.CloseIfExists(t.stack), common.CloseIfExists(t.tun))
 }

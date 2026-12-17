@@ -1,16 +1,21 @@
 package conf
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"math/big"
 	"net"
+	"net/netip"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/xtls/xray-core/common/errors"
+	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/proxy/tun"
+	"go4.org/netipx"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -26,6 +31,13 @@ type TunConfig struct {
 	AutoOutboundsInterface *string  `json:"autoOutboundsInterface"`
 	AutoSystemDnsToGateway bool     `json:"autoSystemDnsToGateway"`
 	AutoSystemWfpBlockLeak []string `json:"autoSystemWfpBlockLeak"`
+	// AutoSystemRoutingTableExclude is taken out of the routes of AutoSystemRoutingTable.
+	AutoSystemRoutingTableExclude []string `json:"autoSystemRoutingTableExclude"`
+	// AutoSystemIncludePackage, AutoSystemExcludePackage and AutoSystemAndroidUser choose the apps whose traffic
+	// the routes of AutoSystemRoutingTable take, on Android when Xray creates the TUN itself.
+	AutoSystemIncludePackage []string `json:"autoSystemIncludePackage"`
+	AutoSystemExcludePackage []string `json:"autoSystemExcludePackage"`
+	AutoSystemAndroidUser    []uint32 `json:"autoSystemAndroidUser"`
 }
 
 func (v *TunConfig) Build() (proto.Message, error) {
@@ -36,7 +48,6 @@ func (v *TunConfig) Build() (proto.Message, error) {
 		Gateway:                v.Gateway,
 		DNS:                    v.DNS,
 		UserLevel:              v.UserLevel,
-		AutoSystemRoutingTable: v.AutoSystemRoutingTable,
 		AutoSystemDnsToGateway: v.AutoSystemDnsToGateway,
 	}
 	if v.GUID != "" {
@@ -68,10 +79,26 @@ func (v *TunConfig) Build() (proto.Message, error) {
 			return nil, errors.New("autoSystemDnsToGateway needs gateway to be set")
 		}
 	}
+	routes, err := buildTunSystemRoutes(v.AutoSystemRoutingTable, v.AutoSystemRoutingTableExclude)
+	if err != nil {
+		return nil, err
+	}
+	config.AutoSystemRoutingTable = routes
+	if err := tun.CheckAndroidApps(v.AutoSystemIncludePackage, v.AutoSystemExcludePackage, v.AutoSystemAndroidUser); err != nil {
+		return nil, err
+	}
+	config.AutoSystemIncludePackage = v.AutoSystemIncludePackage
+	config.AutoSystemExcludePackage = v.AutoSystemExcludePackage
+	config.AutoSystemAndroidUser = v.AutoSystemAndroidUser
+	// the apps are chosen for the routes, on Android, where they take effect
+	selectsApps := len(v.AutoSystemIncludePackage) > 0 || len(v.AutoSystemExcludePackage) > 0 || len(v.AutoSystemAndroidUser) > 0
+	if runtime.GOOS == "android" && selectsApps && len(routes) == 0 {
+		return nil, errors.New("autoSystemIncludePackage, autoSystemExcludePackage and autoSystemAndroidUser need autoSystemRoutingTable to be set")
+	}
 	if v.AutoOutboundsInterface != nil {
 		config.AutoOutboundsInterface = *v.AutoOutboundsInterface
 	}
-	if len(v.AutoSystemRoutingTable) > 0 && v.AutoOutboundsInterface == nil {
+	if len(routes) > 0 && v.AutoOutboundsInterface == nil {
 		config.AutoOutboundsInterface = "auto"
 	}
 
@@ -89,6 +116,56 @@ func (v *TunConfig) Build() (proto.Message, error) {
 		config.MTU = 1500
 	}
 	return config, nil
+}
+
+// buildTunSystemRoutes returns the system routes of autoSystemRoutingTable, less those
+// of autoSystemRoutingTableExclude, as CIDRs. Both take what the ip field of a routing
+// rule takes, "geoip:cn" or "ext:file:tag" as well as CIDRs, so that a route set can
+// come from the same lists as the rules. A list of CIDRs alone, with nothing excluded,
+// is kept as it is written.
+func buildTunSystemRoutes(include, exclude []string) ([]string, error) {
+	if len(include) == 0 {
+		if len(exclude) > 0 {
+			return nil, errors.New("autoSystemRoutingTableExclude needs autoSystemRoutingTable to be set")
+		}
+		return nil, nil
+	}
+	if len(exclude) == 0 && !slices.ContainsFunc(include, func(s string) bool {
+		_, err := netip.ParsePrefix(s)
+		return err != nil
+	}) {
+		return include, nil
+	}
+
+	includeSet, err := geodata.IPRulesToSet(include)
+	if err != nil {
+		return nil, errors.New("invalid autoSystemRoutingTable").Base(err)
+	}
+	var b netipx.IPSetBuilder
+	b.AddSet(includeSet)
+	if len(exclude) > 0 {
+		excludeSet, err := geodata.IPRulesToSet(exclude)
+		if err != nil {
+			return nil, errors.New("invalid autoSystemRoutingTableExclude").Base(err)
+		}
+		b.RemoveSet(excludeSet)
+	}
+	set, err := b.IPSet()
+	if err != nil {
+		return nil, errors.New("invalid autoSystemRoutingTable").Base(err)
+	}
+	prefixes := set.Prefixes()
+	if len(prefixes) == 0 {
+		return nil, errors.New("autoSystemRoutingTableExclude leaves nothing of autoSystemRoutingTable")
+	}
+	routes := make([]string, len(prefixes))
+	for i, p := range prefixes {
+		routes[i] = p.String()
+	}
+	if len(routes) > 1000 {
+		errors.LogInfo(context.Background(), "[tun] autoSystemRoutingTable stands for ", len(routes), " routes")
+	}
+	return routes, nil
 }
 
 const (

@@ -34,8 +34,13 @@ type Config struct {
 	AutoSystemDnsToGateway bool                   `protobuf:"varint,9,opt,name=auto_system_dns_to_gateway,json=autoSystemDnsToGateway,proto3" json:"auto_system_dns_to_gateway,omitempty"`
 	AutoSystemWfpBlockLeak []string               `protobuf:"bytes,10,rep,name=auto_system_wfp_block_leak,json=autoSystemWfpBlockLeak,proto3" json:"auto_system_wfp_block_leak,omitempty"`
 	GUID                   string                 `protobuf:"bytes,11,opt,name=GUID,proto3" json:"GUID,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// The apps whose traffic the routes of auto_system_routing_table take, on
+	// Android when Xray creates the TUN itself, see android_apps.go.
+	AutoSystemIncludePackage []string `protobuf:"bytes,12,rep,name=auto_system_include_package,json=autoSystemIncludePackage,proto3" json:"auto_system_include_package,omitempty"`
+	AutoSystemExcludePackage []string `protobuf:"bytes,13,rep,name=auto_system_exclude_package,json=autoSystemExcludePackage,proto3" json:"auto_system_exclude_package,omitempty"`
+	AutoSystemAndroidUser    []uint32 `protobuf:"varint,14,rep,packed,name=auto_system_android_user,json=autoSystemAndroidUser,proto3" json:"auto_system_android_user,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *Config) Reset() {
@@ -145,11 +150,32 @@ func (x *Config) GetGUID() string {
 	return ""
 }
 
+func (x *Config) GetAutoSystemIncludePackage() []string {
+	if x != nil {
+		return x.AutoSystemIncludePackage
+	}
+	return nil
+}
+
+func (x *Config) GetAutoSystemExcludePackage() []string {
+	if x != nil {
+		return x.AutoSystemExcludePackage
+	}
+	return nil
+}
+
+func (x *Config) GetAutoSystemAndroidUser() []uint32 {
+	if x != nil {
+		return x.AutoSystemAndroidUser
+	}
+	return nil
+}
+
 var File_proxy_tun_config_proto protoreflect.FileDescriptor
 
 const file_proxy_tun_config_proto_rawDesc = "" +
 	"\n" +
-	"\x16proxy/tun/config.proto\x12\x0exray.proxy.tun\"\x8e\x03\n" +
+	"\x16proxy/tun/config.proto\x12\x0exray.proxy.tun\"\xc5\x04\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03MTU\x18\x02 \x01(\rR\x03MTU\x12\x18\n" +
@@ -163,7 +189,10 @@ const file_proxy_tun_config_proto_rawDesc = "" +
 	"\x1aauto_system_dns_to_gateway\x18\t \x01(\bR\x16autoSystemDnsToGateway\x12:\n" +
 	"\x1aauto_system_wfp_block_leak\x18\n" +
 	" \x03(\tR\x16autoSystemWfpBlockLeak\x12\x12\n" +
-	"\x04GUID\x18\v \x01(\tR\x04GUIDBL\n" +
+	"\x04GUID\x18\v \x01(\tR\x04GUID\x12=\n" +
+	"\x1bauto_system_include_package\x18\f \x03(\tR\x18autoSystemIncludePackage\x12=\n" +
+	"\x1bauto_system_exclude_package\x18\r \x03(\tR\x18autoSystemExcludePackage\x127\n" +
+	"\x18auto_system_android_user\x18\x0e \x03(\rR\x15autoSystemAndroidUserBL\n" +
 	"\x12com.xray.proxy.tunP\x01Z#github.com/xtls/xray-core/proxy/tun\xaa\x02\x0eXray.Proxy.Tunb\x06proto3"
 
 var (

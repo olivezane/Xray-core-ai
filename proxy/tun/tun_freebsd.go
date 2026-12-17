@@ -41,6 +41,7 @@ func procyield(cycles uint32)
 type FreeBSDTun struct {
 	device        tun.Device
 	options       *Config
+	updater       *InterfaceUpdater // this inbound's own, set by the handler before Start
 	name          string
 	tunIndex      int
 	autoInterface bool
@@ -164,14 +165,19 @@ func nextLocalIPv4(gateway netip.Prefix) (netip.Addr, bool) {
 	return netip.Addr{}, false
 }
 
+// setUpdater hands this TUN the updater of its own inbound, see Handler.Start.
+func (t *FreeBSDTun) setUpdater(u *InterfaceUpdater) {
+	t.updater = u
+}
+
 func (t *FreeBSDTun) Start() error {
 	if err := t.setSystemRoutes(); err != nil {
 		return err
 	}
 
-	// Gate on this instance's own option, not the package-global updater,
-	// which a previously-removed inbound may have left set. checkEscapeFib
-	// already ran in NewTun, before the dialer controller was registered.
+	// Gate on this instance's own option and updater, not one another
+	// inbound owns. checkEscapeFib already ran in NewTun, before the dialer
+	// controller was registered.
 	if t.autoInterface {
 		if err := t.syncEscapeFib(); err != nil {
 			_ = t.unsetSystemRoutes()
@@ -192,6 +198,7 @@ func (t *FreeBSDTun) Start() error {
 // monitorRouteChanges refreshes the outbound interface and the escape FIB
 // mirror whenever the system routing table changes.
 func (t *FreeBSDTun) monitorRouteChanges() {
+	u := t.updater
 	buffer := make([]byte, 64*1024)
 	for {
 		if _, err := t.routeMonitor.Read(buffer); err != nil {
@@ -200,8 +207,8 @@ func (t *FreeBSDTun) monitorRouteChanges() {
 			}
 			return
 		}
-		if updater != nil {
-			updater.Update()
+		if u != nil {
+			u.Update()
 		}
 		if err := t.syncEscapeFib(); err != nil {
 			xerrors.LogInfoInner(context.Background(), err, "[tun] failed to refresh escape routes")
@@ -628,7 +635,7 @@ func prefixMask6(bits int) [16]byte {
 // setinterface is the per-socket half of autoOutboundsInterface. FreeBSD has
 // no SO_BINDTODEVICE/IP_BOUND_IF equivalent, so the socket is pointed at the
 // escape FIB instead, where Start() mirrors the physical default route; the
-// iface argument is resolved by the shared updater but unused here (the escape
+// iface argument is resolved by this TUN's updater but unused here (the escape
 // is table-based, not a per-socket interface bind). checkEscapeFib in NewTun
 // guarantees the FIB exists before this can run.
 func setinterface(network, address string, fd uintptr, iface *net.Interface) error {
@@ -946,8 +953,8 @@ func checkEscapeFib() error {
 // route flap.
 func (t *FreeBSDTun) syncEscapeFib() error {
 	var onlyIndex int
-	if t.options.AutoOutboundsInterface != "" && updater != nil {
-		if iface := updater.Get(); iface != nil {
+	if t.updater != nil {
+		if iface := t.updater.Get(); iface != nil {
 			onlyIndex = iface.Index
 		}
 	}
