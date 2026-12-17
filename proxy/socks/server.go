@@ -17,7 +17,6 @@ import (
 	"github.com/xtls/xray-core/common/protocol"
 	udp_proto "github.com/xtls/xray-core/common/protocol/udp"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/http"
 	"github.com/xtls/xray-core/transport/internet/stat"
@@ -26,16 +25,18 @@ import (
 // Server is a SOCKS 5 proxy server
 type Server struct {
 	config        *ServerConfig
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 	httpServer    *http.Server
 }
 
 // NewServer creates a new Server object.
-func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewServer(ctx context.Context, config *ServerConfig, deps Deps) (*Server, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("SOCKS inbound requires a policy manager")
+	}
 	s := &Server{
 		config:        config,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}
 	httpConfig := &http.ServerConfig{
 		UserLevel: config.UserLevel,
@@ -43,7 +44,7 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
 	if config.AuthType == AuthType_PASSWORD {
 		httpConfig.Accounts = config.Accounts
 	}
-	s.httpServer, _ = http.NewServer(ctx, httpConfig)
+	s.httpServer, _ = http.NewServer(ctx, httpConfig, http.Deps{Policy: deps.Policy})
 	return s, nil
 }
 

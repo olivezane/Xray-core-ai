@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
@@ -14,7 +13,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
@@ -22,12 +21,20 @@ import (
 type Client struct {
 	parent        *proxyman.Handler
 	server        *protocol.ServerSpec
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
+}
+
+// Deps are what a SOCKS inbound or outbound takes from the instance it runs in.
+type Deps struct {
+	// Policy gives the timeouts and buffer size of a user level.
+	Policy proxy.PolicyManager
 }
 
 // NewClient create a new Socks5 client based on the given config.
-func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewClient(ctx context.Context, config *ClientConfig, deps Deps) (*Client, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("SOCKS outbound requires a policy manager")
+	}
 	if config.Server == nil {
 		return nil, errors.New(`no target server found`)
 	}
@@ -39,7 +46,7 @@ func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
 	c := &Client{
 		parent:        proxyman.FromContext(ctx),
 		server:        server,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}
 
 	return c, nil

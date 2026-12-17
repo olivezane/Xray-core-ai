@@ -9,7 +9,6 @@ import (
 	"time"
 
 	dns "github.com/xtls/xray-core/app/dns/types"
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
@@ -20,18 +19,34 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-func New(ctx context.Context, config *Config) (*Handler, error) {
-	instance := runtime.MustFromContext(ctx)
+// Deps are what a DNS outbound takes from the instance it runs in.
+type Deps struct {
+	// DNS answers the queries the outbound does not pass on.
+	DNS dns.Client
+	// Policy gives the idle timeout of the outbound's user level.
+	Policy proxy.PolicyManager
+	// FakeDNS, if not nil, is asked whether an address is a fake one.
+	FakeDNS dns.FakeDNSEngine
+}
+
+// New creates a DNS outbound.
+func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
+	if deps.DNS == nil {
+		return nil, errors.New("DNS outbound requires a DNS client")
+	}
+	if deps.Policy == nil {
+		return nil, errors.New("DNS outbound requires a policy manager")
+	}
 	h := &Handler{
 		parent: proxyman.FromContext(ctx),
-		fdns:   instance.FakeDNS,
+		fdns:   deps.FakeDNS,
 	}
-	if err := h.Init(config, instance.DNS, instance.Policy); err != nil {
+	if err := h.Init(config, deps.DNS, deps.Policy); err != nil {
 		return nil, err
 	}
 	return h, nil
@@ -77,7 +92,7 @@ type Handler struct {
 	rules           []*DNSRule
 }
 
-func (h *Handler) Init(config *Config, dnsClient dns.Client, policyManager *policy.Instance) error {
+func (h *Handler) Init(config *Config, dnsClient dns.Client, policyManager proxy.PolicyManager) error {
 	h.client = dnsClient
 	h.timeout = policyManager.ForLevel(config.UserLevel).Timeouts.ConnectionIdle
 

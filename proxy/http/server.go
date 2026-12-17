@@ -21,7 +21,6 @@ import (
 	http_proto "github.com/xtls/xray-core/common/protocol/http"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
@@ -29,15 +28,17 @@ import (
 // Server is an HTTP proxy server.
 type Server struct {
 	config        *ServerConfig
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 }
 
 // NewServer creates a new HTTP inbound handler.
-func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewServer(ctx context.Context, config *ServerConfig, deps Deps) (*Server, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("HTTP inbound requires a policy manager")
+	}
 	s := &Server{
 		config:        config,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 	}
 
 	return s, nil
