@@ -89,7 +89,3 @@ func (sc *SecurityConfig) GetSecurityType() SecurityType {
 	}
 	return sc.Type
 }
-
-func isDomainTooLong(domain string) bool {
-	return len(domain) > 256
-}

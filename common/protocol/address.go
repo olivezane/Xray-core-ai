@@ -241,8 +241,9 @@ func (p *addressParser) writeAddress(writer io.Writer, address net.Address) erro
 		}
 	case net.AddressFamilyDomain:
 		domain := address.Domain()
-		if isDomainTooLong(domain) {
-			return errors.New("Super long domain is not supported: ", domain)
+		// The length is written in one byte.
+		if len(domain) == 0 || len(domain) > 255 {
+			return errors.New("invalid domain length: ", len(domain))
 		}
 
 		if _, err := writer.Write([]byte{tb, byte(len(domain))}); err != nil {

@@ -2,6 +2,7 @@ package protocol_test
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -10,6 +11,30 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	. "github.com/xtls/xray-core/common/protocol"
 )
+
+// The length of a domain is written in one byte: 1 to 255 bytes fit, and an
+// empty domain is not an address.
+func TestDomainLength(t *testing.T) {
+	parser := NewAddressParser(AddressFamilyByte(3, net.AddressFamilyDomain))
+	for _, n := range []int{0, 256, 257} {
+		var wire bytes.Buffer
+		if err := parser.WriteAddressPort(&wire, net.DomainAddress(strings.Repeat("a", n)), 80); err == nil {
+			t.Errorf("accepted %d-byte domain, wrote %x", n, wire.Bytes()[:2])
+		}
+	}
+
+	longest := net.DomainAddress(strings.Repeat("a", 255))
+	var wire bytes.Buffer
+	common.Must(parser.WriteAddressPort(&wire, longest, 80))
+	addr, port, err := parser.ReadAddressPort(nil, &wire)
+	if err != nil || addr != longest || port != 80 {
+		t.Errorf("255-byte domain read back as %v:%v, err %v", addr, port, err)
+	}
+
+	if _, _, err := parser.ReadAddressPort(nil, bytes.NewReader([]byte{3, 0, 0, 80})); err == nil {
+		t.Error("accepted empty domain")
+	}
+}
 
 func TestAddressReading(t *testing.T) {
 	data := []struct {
