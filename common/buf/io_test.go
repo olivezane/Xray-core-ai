@@ -2,8 +2,13 @@ package buf_test
 
 import (
 	"crypto/tls"
+	"errors"
 	"io"
+	"runtime"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	. "github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/net"
@@ -46,5 +51,84 @@ func TestWriterCreation(t *testing.T) {
 		if _, ok := writer.(*SequentialWriter); !ok {
 			t.Fatal("writer is not a SequentialWriter")
 		}
+	}
+}
+
+type testCounter struct{ atomic.Int64 }
+
+func (c *testCounter) Value() int64      { return c.Load() }
+func (c *testCounter) Set(v int64) int64 { return c.Swap(v) }
+func (c *testCounter) Add(d int64) int64 { return c.Int64.Add(d) - d }
+
+type slowReader struct{ calls int }
+
+func (r *slowReader) ReadMultiBuffer() (MultiBuffer, error) {
+	r.calls++
+	time.Sleep(2 * time.Second)
+	return MultiBuffer{FromBytes([]byte("abc"))}, io.EOF
+}
+
+// A read is returned once, by whichever call collects it, a zero timeout only
+// polls, and every byte is counted once.
+func TestTimeoutWrapperReader(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := &slowReader{}
+		counter := new(testCounter)
+		r := &TimeoutWrapperReader{Reader: source, Counter: counter}
+		timeout := func(d time.Duration) {
+			t.Helper()
+			mb, err := r.ReadMultiBufferTimeout(d)
+			if mb != nil || !errors.Is(err, ErrReadTimeout) {
+				t.Fatalf("timeout returned %v, %v", mb, err)
+			}
+		}
+		reads := 0
+		check := func(mb MultiBuffer, err error) {
+			t.Helper()
+			defer ReleaseMulti(mb)
+			reads++
+			if !errors.Is(err, io.EOF) || mb.String() != "abc" {
+				t.Fatalf("read %d returned %v, %v", reads, mb, err)
+			}
+			if source.calls != reads || counter.Value() != int64(3*reads) {
+				t.Fatalf("after %d reads got %d calls and %d bytes", reads, source.calls, counter.Value())
+			}
+		}
+
+		timeout(time.Second)
+		timeout(0)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		check(r.ReadMultiBufferTimeout(0)) // collect the completed read
+		timeout(0)
+		check(r.ReadMultiBuffer()) // wait for the pending read
+		check(r.ReadMultiBufferTimeout(3 * time.Second))
+		check(r.ReadMultiBuffer())
+	})
+}
+
+type readyReader struct{}
+
+func (readyReader) ReadMultiBuffer() (MultiBuffer, error) {
+	return MultiBuffer{FromBytes([]byte("x"))}, nil
+}
+
+// A read that completes before the deadline leaves no goroutine behind.
+func TestTimeoutWrapperReaderLeavesNoGoroutine(t *testing.T) {
+	r := &TimeoutWrapperReader{Reader: readyReader{}}
+	before := runtime.NumGoroutine()
+	for range 100 {
+		mb, err := r.ReadMultiBufferTimeout(time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ReleaseMulti(mb)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for runtime.NumGoroutine() > before+5 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d goroutines before, %d after 100 reads", before, runtime.NumGoroutine())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

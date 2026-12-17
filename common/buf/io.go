@@ -36,20 +36,24 @@ type TimeoutWrapperReader struct {
 	done chan struct{}
 }
 
+// takeResult hands over the read the background goroutine finished, without
+// keeping a reference to it.
+func (r *TimeoutWrapperReader) takeResult() (MultiBuffer, error) {
+	mb, err := r.mb, r.err
+	r.mb, r.err, r.done = nil, nil, nil
+	if r.Counter != nil {
+		r.Counter.Add(int64(mb.Len()))
+	}
+	return mb, err
+}
+
 func (r *TimeoutWrapperReader) ReadMultiBuffer() (MultiBuffer, error) {
 	if r.done != nil {
 		<-r.done
-		r.done = nil
-		if r.Counter != nil {
-			r.Counter.Add(int64(r.mb.Len()))
-		}
-		return r.mb, r.err
+	} else {
+		r.mb, r.err = r.Reader.ReadMultiBuffer()
 	}
-	r.mb, r.err = r.Reader.ReadMultiBuffer()
-	if r.Counter != nil {
-		r.Counter.Add(int64(r.mb.Len()))
-	}
-	return r.mb, r.err
+	return r.takeResult()
 }
 
 func (r *TimeoutWrapperReader) ReadMultiBufferTimeout(duration time.Duration) (MultiBuffer, error) {
@@ -60,19 +64,23 @@ func (r *TimeoutWrapperReader) ReadMultiBufferTimeout(duration time.Duration) (M
 			close(r.done)
 		}()
 	}
-	timeout := make(chan struct{})
-	go func() {
-		time.Sleep(duration)
-		close(timeout)
-	}()
+	if duration <= 0 {
+		select {
+		case <-r.done:
+			return r.takeResult()
+		default:
+			return nil, ErrReadTimeout
+		}
+	}
+
+	// A read that completes in time must not leave a goroutine asleep until
+	// the deadline.
+	timeout := time.NewTimer(duration)
+	defer timeout.Stop()
 	select {
 	case <-r.done:
-		r.done = nil
-		if r.Counter != nil {
-			r.Counter.Add(int64(r.mb.Len()))
-		}
-		return r.mb, r.err
-	case <-timeout:
+		return r.takeResult()
+	case <-timeout.C:
 		return nil, ErrReadTimeout
 	}
 }
