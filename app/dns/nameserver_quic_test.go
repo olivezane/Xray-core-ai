@@ -11,9 +11,11 @@ import (
 	"github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/testing/testnet"
 )
 
 func TestQUICNameServer(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("quic://dns.adguard-dns.com")
 	common.Must(err)
 	s, err := NewQUICNameServer(url, false, false, 0, net.IP(nil))
@@ -41,6 +43,7 @@ func TestQUICNameServer(t *testing.T) {
 }
 
 func TestQUICNameServerWithIPv4Override(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("quic://dns.adguard-dns.com")
 	common.Must(err)
 	s, err := NewQUICNameServer(url, false, false, 0, net.IP(nil))
@@ -64,6 +67,7 @@ func TestQUICNameServerWithIPv4Override(t *testing.T) {
 }
 
 func TestQUICNameServerWithIPv6Override(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("quic://dns.adguard-dns.com")
 	common.Must(err)
 	s, err := NewQUICNameServer(url, false, false, 0, net.IP(nil))

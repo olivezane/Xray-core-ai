@@ -11,9 +11,11 @@ import (
 	dns_feature "github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/testing/testnet"
 )
 
 func TestDOHNameServer(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("https+local://1.1.1.1/dns-query")
 	common.Must(err)
 
@@ -31,6 +33,7 @@ func TestDOHNameServer(t *testing.T) {
 }
 
 func TestDOHNameServerWithCache(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("https+local://1.1.1.1/dns-query")
 	common.Must(err)
 
@@ -59,6 +62,7 @@ func TestDOHNameServerWithCache(t *testing.T) {
 }
 
 func TestDOHNameServerWithIPv4Override(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("https+local://1.1.1.1/dns-query")
 	common.Must(err)
 
@@ -82,6 +86,7 @@ func TestDOHNameServerWithIPv4Override(t *testing.T) {
 }
 
 func TestDOHNameServerWithIPv6Override(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("https+local://1.1.1.1/dns-query")
 	common.Must(err)
 

@@ -11,9 +11,11 @@ import (
 	dns_feature "github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/testing/testnet"
 )
 
 func TestTCPLocalNameServer(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("tcp+local://8.8.8.8")
 	common.Must(err)
 	s, err := NewTCPLocalNameServer(url, false, false, 0, net.IP(nil))
@@ -31,6 +33,7 @@ func TestTCPLocalNameServer(t *testing.T) {
 }
 
 func TestTCPLocalNameServerWithCache(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("tcp+local://8.8.8.8")
 	common.Must(err)
 	s, err := NewTCPLocalNameServer(url, false, false, 0, net.IP(nil))
@@ -59,6 +62,7 @@ func TestTCPLocalNameServerWithCache(t *testing.T) {
 }
 
 func TestTCPLocalNameServerWithIPv4Override(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("tcp+local://8.8.8.8")
 	common.Must(err)
 	s, err := NewTCPLocalNameServer(url, false, false, 0, net.IP(nil))
@@ -83,6 +87,7 @@ func TestTCPLocalNameServerWithIPv4Override(t *testing.T) {
 }
 
 func TestTCPLocalNameServerWithIPv6Override(t *testing.T) {
+	testnet.RequireInternet(t)
 	url, err := url.Parse("tcp+local://8.8.8.8")
 	common.Must(err)
 	s, err := NewTCPLocalNameServer(url, false, false, 0, net.IP(nil))

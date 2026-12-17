@@ -30,6 +30,7 @@ import (
 	"github.com/xtls/xray-core/proxy/vmess/outbound"
 	"github.com/xtls/xray-core/testing/servers/tcp"
 	"github.com/xtls/xray-core/testing/servers/udp"
+	"github.com/xtls/xray-core/testing/testnet"
 	"github.com/xtls/xray-core/transport/internet"
 	xproxy "golang.org/x/net/proxy"
 )
@@ -766,6 +767,7 @@ func TestUDPConnection(t *testing.T) {
 }
 
 func TestDomainSniffing(t *testing.T) {
+	testnet.RequireInternet(t)
 	t.Parallel()
 	sniffingPort := pickPort(t)
 	httpPort := pickPort(t)

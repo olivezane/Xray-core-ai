@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/xtls/xray-core/common"
+	"github.com/xtls/xray-core/testing/testnet"
 )
 
 func TestECHDial(t *testing.T) {
+	testnet.RequireInternet(t)
 	config := &Config{
 		ServerName:    "cloudflare.com",
 		EchConfigList: "encryptedsni.com+udp://1.1.1.1",
