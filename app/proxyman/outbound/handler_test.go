@@ -165,3 +165,36 @@ func TestTagsCache(t *testing.T) {
 	stop_get.Store(true)
 	wg_get.Wait()
 }
+
+func TestSelectDistinguishesSelectorLists(t *testing.T) {
+	instance, err := core.New(&core.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = instance.Close() })
+	for _, tag := range []string{"a,bx", "ax"} {
+		cfg := &core.OutboundHandlerConfig{
+			Tag:           tag,
+			ProxySettings: serial.ToTypedMessage(&freedom.Config{}),
+		}
+		if err := core.AddOutboundHandler(instance, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ohm := instance.Outbound
+
+	// Both lists join to "a,b,c" with a comma.
+	if got := ohm.Select([]string{"a,b", "c"}); fmt.Sprint(got) != "[a,bx]" {
+		t.Fatalf("Select([a,b c]) = %v", got)
+	}
+	if got := ohm.Select([]string{"a", "b,c"}); fmt.Sprint(got) != "[a,bx ax]" {
+		t.Fatalf("Select([a b,c]) = %v, a cached result of another selector list", got)
+	}
+
+	// The caller owns the result: changing it leaves the cache intact.
+	got := ohm.Select([]string{"a"})
+	got[0] = "changed"
+	if again := ohm.Select([]string{"a"}); fmt.Sprint(again) != "[a,bx ax]" {
+		t.Fatalf("Select after changing a result = %v", again)
+	}
+}

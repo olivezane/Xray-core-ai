@@ -2,7 +2,9 @@ package outbound
 
 import (
 	"context"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -163,14 +165,28 @@ func (m *Manager) ListHandlers(ctx context.Context) []outbound.Handler {
 	return response
 }
 
-// Select implements outbound.Manager.
+// selectorsKey encodes selectors as the key of the tags cache. Each selector is
+// prefixed with its length, so different lists never share a key, whatever
+// characters the selectors contain.
+func selectorsKey(selectors []string) string {
+	var b strings.Builder
+	for _, selector := range selectors {
+		b.WriteString(strconv.Itoa(len(selector)))
+		b.WriteByte(':')
+		b.WriteString(selector)
+	}
+	return b.String()
+}
+
+// Select implements outbound.Manager. It returns the sorted tags of the
+// handlers matching any selector by prefix; the caller owns the slice.
 func (m *Manager) Select(selectors []string) []string {
-	key := strings.Join(selectors, ",")
+	key := selectorsKey(selectors)
 	m.access.RLock()
 	defer m.access.RUnlock()
 
 	if cache, ok := m.tagsCache.Load(key); ok {
-		return cache.([]string)
+		return slices.Clone(cache.([]string))
 	}
 
 	tags := make([]string, 0, len(selectors))
@@ -187,5 +203,5 @@ func (m *Manager) Select(selectors []string) []string {
 	sort.Strings(tags)
 	m.tagsCache.Store(key, tags)
 
-	return tags
+	return slices.Clone(tags)
 }
