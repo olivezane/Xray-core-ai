@@ -23,15 +23,16 @@ import (
 	"github.com/xtls/xray-core/proxy/vmess"
 	vmessin "github.com/xtls/xray-core/proxy/vmess/inbound"
 	vmessout "github.com/xtls/xray-core/proxy/vmess/outbound"
+	"google.golang.org/protobuf/proto"
 )
 
-// The throughput benchmarks relay one long-lived TCP stream through
-// in-process instances to a loopback echo server:
+// The throughput benchmarks relay one long-lived TCP stream through Xray
+// processes started by the scenario harness to a loopback echo server:
 //
 //	client -> dokodemo -> [protocol outbound -> protocol inbound] -> freedom -> echo
 //
-// cpu-us/MB is the process CPU time per MiB relayed, the steadier figure on
-// a noisy machine. Run them with
+// The instances run in child processes, so only wall time and throughput are
+// reported. Run them with
 //
 //	go test -run '^$' -bench Throughput -benchmem ./testing/scenarios
 
@@ -59,10 +60,12 @@ func startEchoServer(b *testing.B) net.Destination {
 	return net.TCPDestination(net.LocalHostIP, net.Port(l.Addr().(*gonet.TCPAddr).Port))
 }
 
-func quietApps() []any {
-	return []any{serial.ToTypedMessage(&log.Config{
-		ErrorLogLevel: clog.Severity_Error,
-		ErrorLogType:  log.LogType_None,
+func quietApps() []*serial.TypedMessage {
+	// The scenario harness waits for the warning that reports the start on
+	// stdout, so warnings stay on; nothing louder is printed while relaying.
+	return []*serial.TypedMessage{serial.ToTypedMessage(&log.Config{
+		ErrorLogLevel: clog.Severity_Warning,
+		ErrorLogType:  log.LogType_Console,
 	})}
 }
 
@@ -83,7 +86,7 @@ func freedomOutbound() *core.OutboundHandlerConfig {
 
 // relayConfigs returns the server and client instances for a protocol pair.
 // With inbound nil, the client sends straight to freedom.
-func benchThroughput(b *testing.B, inbound, outbound any) {
+func benchThroughput(b *testing.B, inbound, outbound proto.Message) {
 	dest := startEchoServer(b)
 
 	var configs []*core.Config
@@ -147,17 +150,10 @@ func benchThroughput(b *testing.B, inbound, outbound any) {
 	b.SetBytes(throughputChunk)
 	b.ReportAllocs()
 	b.ResetTimer()
-	cpu := processCPUTime()
 	roundTrip(b.N)
-	// Wall time on loopback mostly measures the kernel. CPU time across the
-	// whole process, both instances and the echo server included, shows
-	// how much work the relay spends per byte.
-	if cpu := processCPUTime() - cpu; cpu > 0 {
-		b.ReportMetric(float64(cpu.Microseconds())/(float64(b.N)*throughputChunk/(1<<20)), "cpu-us/MB")
-	}
 }
 
-func setServerPort(m any, port net.Port) {
+func setServerPort(m proto.Message, port net.Port) {
 	switch c := m.(type) {
 	case *vmessout.Config:
 		c.Receiver.Port = uint32(port)
@@ -168,7 +164,7 @@ func setServerPort(m any, port net.Port) {
 	}
 }
 
-func endpoint(account any) *protocol.ServerEndpoint {
+func endpoint(account proto.Message) *protocol.ServerEndpoint {
 	return &protocol.ServerEndpoint{
 		Address: net.NewIPOrDomain(net.LocalHostIP),
 		User:    &protocol.User{Account: serial.ToTypedMessage(account)},
