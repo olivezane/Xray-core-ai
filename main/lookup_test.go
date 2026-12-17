@@ -186,7 +186,7 @@ end`
 			name: "freedom final rule by port",
 			args: []string{"lookup", "-c", final, "-port", "25", "www.baidu.cn"},
 			wants: []string{
-				"firewall: blocked by freedom firewall rule #0",
+				"firewall: blocked by firewall rule #0 of outbound direct",
 			},
 		},
 		{
@@ -194,14 +194,14 @@ end`
 			args: []string{"lookup", "-c", final, "10.1.2.3"},
 			wants: []string{
 				"outbound: direct (default outbound)",
-				"firewall: blocked by freedom firewall rule #1",
+				"firewall: blocked by firewall rule #1 of outbound direct",
 			},
 		},
 		{
 			name: "freedom final rules pass",
 			args: []string{"lookup", "-c", final, "www.baidu.cn"},
 			wants: []string{
-				"firewall: passes 2 freedom firewall rules",
+				"firewall: passes 2 firewall rules",
 			},
 		},
 		{
@@ -262,7 +262,7 @@ end`
 			args: []string{"lookup", "-c", untagged, "www.example.com"},
 			wants: []string{
 				"outbound: <untagged> (default outbound)",
-				"firewall: blocked by freedom firewall rule #0",
+				"firewall: blocked by firewall rule #0",
 			},
 		},
 		{
