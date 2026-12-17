@@ -445,6 +445,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 
 			ctx, cancel := context.WithCancel(ctx)
 			timer := signal.CancelAfterInactivity(ctx, cancel, sessionPolicy.Timeouts.ConnectionIdle)
+			defer timer.SetTimeout(0)
 			ctx = policy.ContextWithBufferPolicy(ctx, sessionPolicy.Buffer)
 
 			var conn net.Conn

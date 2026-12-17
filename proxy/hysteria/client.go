@@ -74,6 +74,7 @@ func (c *Client) Process(ctx context.Context, link *buf.Link) error {
 	sessionPolicy := c.policyManager.ForLevel(0)
 	ctx, cancel := context.WithCancel(ctx)
 	timer := signal.CancelAfterInactivity(ctx, cancel, sessionPolicy.Timeouts.ConnectionIdle)
+	defer timer.SetTimeout(0)
 
 	if target.Network == net.Network_TCP {
 		requestDone := func() error {

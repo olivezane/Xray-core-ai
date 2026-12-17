@@ -188,6 +188,7 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 	sessionPolicy := h.p.ForLevel(0)
 	ctx, cancel := context.WithCancel(ctx)
 	timer := signal.CancelAfterInactivity(ctx, cancel, sessionPolicy.Timeouts.ConnectionIdle)
+	defer timer.SetTimeout(0)
 
 	var reader buf.Reader
 	var writer buf.Writer

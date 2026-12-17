@@ -121,6 +121,7 @@ func (c *Client) Process(ctx context.Context, link *buf.Link) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	timer := signal.CancelAfterInactivity(ctx, cancel, p.Timeouts.ConnectionIdle)
+	defer timer.SetTimeout(0)
 
 	var requestFunc func() error
 	var responseFunc func() error

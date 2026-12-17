@@ -162,7 +162,8 @@ func (h *Handler) process(ctx context.Context, link *buf.Link, command protocol.
 		context.AfterFunc(ctx, func() { common.Interrupt(stat.TryUnwrapStatsConn(conn)) })
 	}
 	defer func() {
-		if err != nil {
+		// The mux link takes the timer over; any other path is done with it.
+		if !native || err != nil {
 			timer.SetTimeout(0)
 		}
 	}()
