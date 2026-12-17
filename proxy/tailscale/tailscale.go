@@ -19,7 +19,6 @@ import (
 	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
 
-	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
@@ -29,7 +28,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
@@ -42,7 +41,7 @@ const readyTimeout = 30 * time.Second
 
 // Handler is a tailscale outbound.
 type Handler struct {
-	policy   *policy.Instance
+	policy   proxy.PolicyManager
 	server   *tsnet.Server
 	config   *Config
 	uplink   stats.Counter
@@ -59,8 +58,11 @@ type Handler struct {
 
 // New creates a tailscale outbound from its settings. The node does not start
 // until Start is called, or until the first connection.
-func New(ctx context.Context, config *Config) (*Handler, error) {
-	h, err := newHandler(runtime.MustFromContext(ctx).Policy, config)
+func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("Tailscale outbound requires a policy manager")
+	}
+	h, err := newHandler(deps.Policy, config)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +74,7 @@ func New(ctx context.Context, config *Config) (*Handler, error) {
 	return h, nil
 }
 
-func newHandler(p *policy.Instance, config *Config) (*Handler, error) {
+func newHandler(p proxy.PolicyManager, config *Config) (*Handler, error) {
 	hostname := config.Hostname
 	if hostname == "" {
 		hostname = defaultHostname

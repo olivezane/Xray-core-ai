@@ -19,7 +19,6 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core/runtime"
 	xtun "github.com/xtls/xray-core/proxy/tun"
 	"github.com/xtls/xray-core/proxy/wireguard"
 	"github.com/xtls/xray-core/transport/internet/masque"
@@ -117,9 +116,14 @@ func (t *serverTunnel) close() {
 	}
 }
 
-func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
+func NewServer(ctx context.Context, config *ServerConfig, deps Deps) (*Server, error) {
+	if deps.Dispatcher == nil {
+		return nil, errors.New("MASQUE inbound requires a dispatcher")
+	}
 	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+	if parent == nil {
+		return nil, errors.New("MASQUE inbound requires an inbound handler")
+	}
 	streamSettings := parent.StreamSettings
 	if _, ok := streamSettings.ProtocolSettings.(*masque.Config); !ok {
 		return nil, errors.New("not masque transport")
@@ -168,7 +172,7 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
 		validator:  users,
 		tag:        parent.Tag,
 		sniffing:   parent.SniffingRequest,
-		dispatcher: instance.Dispatcher,
+		dispatcher: deps.Dispatcher,
 		ctx:        ctx,
 		mtu:        mtu,
 		pools:      pools,

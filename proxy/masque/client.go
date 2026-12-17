@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
@@ -19,7 +18,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/wireguard"
 	"github.com/xtls/xray-core/transport/internet/masque"
 	"github.com/xtls/xray-core/transport/internet/splithttp"
@@ -36,7 +35,7 @@ const (
 type Client struct {
 	parent        *proxyman.Handler
 	server        *protocol.ServerSpec
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 	remoteDNS     []netip.Addr
 
 	ctx    context.Context
@@ -52,9 +51,11 @@ type Client struct {
 	tunnels   map[*tunnel]struct{}
 }
 
-func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
+func NewClient(ctx context.Context, config *ClientConfig, deps Deps) (*Client, error) {
 	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+	if deps.Policy == nil {
+		return nil, errors.New("MASQUE outbound requires a policy manager")
+	}
 	streamSettings := parent.StreamSettings
 	if streamSettings == nil {
 		return nil, errors.New("not masque transport")
@@ -90,7 +91,7 @@ func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
 	c := &Client{
 		parent:        parent,
 		server:        server,
-		policyManager: instance.Policy,
+		policyManager: deps.Policy,
 		remoteDNS:     remoteDNS,
 		tunnels:       make(map[*tunnel]struct{}),
 	}

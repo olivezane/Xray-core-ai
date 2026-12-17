@@ -6,7 +6,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/app/stats"
@@ -18,7 +17,7 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
@@ -32,7 +31,7 @@ type Handler struct {
 	stack  Stack
 	tun    Tun
 
-	policyManager   *policy.Instance
+	policyManager   proxy.PolicyManager
 	dispatcher      routing.Dispatcher
 	tag             string
 	sniffingRequest session.SniffingRequest
@@ -314,17 +313,25 @@ func (t *Handler) Process(ctx context.Context, network net.Network, conn stat.Co
 	return nil
 }
 
-func New(ctx context.Context, config *Config) (*Handler, error) {
-	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+// New creates a TUN inbound. Its tag, sniffing settings and traffic counters
+// come from the inbound handler ctx carries, if any.
+func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("TUN inbound requires a policy manager")
+	}
+	if deps.Dispatcher == nil {
+		return nil, errors.New("TUN inbound requires a dispatcher")
+	}
 	t := &Handler{config: config}
-	t.tag = parent.Tag
-	t.sniffingRequest = parent.SniffingRequest
-	t.ctx, t.cancel = context.WithCancel(ctx)
-	t.policyManager = instance.Policy
-	t.dispatcher = instance.Dispatcher
-	t.uplinkCounter = parent.UplinkCounter
-	t.downlinkCounter = parent.DownlinkCounter
+	if parent := proxyman.FromContext(ctx); parent != nil {
+		t.tag = parent.Tag
+		t.sniffingRequest = parent.SniffingRequest
+		t.uplinkCounter = parent.UplinkCounter
+		t.downlinkCounter = parent.DownlinkCounter
+	}
+	t.ctx, t.cancel = context.WithCancel(contextWithSystemDNSDeps(ctx, deps))
+	t.policyManager = deps.Policy
+	t.dispatcher = deps.Dispatcher
 
 	return t, nil
 }

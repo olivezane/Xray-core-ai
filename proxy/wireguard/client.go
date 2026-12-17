@@ -10,7 +10,6 @@ import (
 	"time"
 
 	dns "github.com/xtls/xray-core/app/dns/types"
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
@@ -22,7 +21,7 @@ import (
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
@@ -30,7 +29,7 @@ import (
 
 type Handler struct {
 	ctx context.Context
-	p   *policy.Instance
+	p   proxy.PolicyManager
 
 	canup *atomic.Bool
 	tnet  *Net
@@ -40,9 +39,17 @@ type Handler struct {
 	mu    sync.Mutex
 }
 
-func NewClient(ctx context.Context, conf *DeviceConfig) (*Handler, error) {
+func NewClient(ctx context.Context, conf *DeviceConfig, deps Deps) (*Handler, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("WireGuard outbound requires a policy manager")
+	}
+	if deps.DNS == nil {
+		return nil, errors.New("WireGuard outbound requires a DNS client")
+	}
 	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+	if parent == nil {
+		return nil, errors.New("WireGuard outbound requires an outbound handler")
+	}
 	streamSettings := parent.StreamSettings
 	if streamSettings == nil {
 		return nil, errors.New("missing WireGuard transport settings")
@@ -121,7 +128,7 @@ func NewClient(ctx context.Context, conf *DeviceConfig) (*Handler, error) {
 	}
 	dev := device.NewDevice(blockup, bind, logger)
 	bind.ctx = ctx
-	bind.resolveFunc = MakeResolveLocal(instance.DNS, streamSettings)
+	bind.resolveFunc = MakeResolveLocal(deps.DNS, streamSettings)
 	bind.listenFunc = func(ctx context.Context) (net.PacketConn, error) {
 		dest, err := net.ParseDestination("udp:" + conf.Peers[0].Endpoint)
 		if err != nil {
@@ -161,7 +168,7 @@ func NewClient(ctx context.Context, conf *DeviceConfig) (*Handler, error) {
 
 	return &Handler{
 		ctx: ctx,
-		p:   instance.Policy,
+		p:   deps.Policy,
 
 		canup: blockup.canup,
 		tnet:  tnet,

@@ -14,7 +14,6 @@ import (
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	xnet "github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/core/runtime"
 )
 
 type testCounter struct {
@@ -213,19 +212,26 @@ func TestHandlerCloseCancelsDispatches(t *testing.T) {
 }
 
 func TestInitRetainsDNSDependenciesForStartup(t *testing.T) {
-	instance := runtime.NewInstance(t.Context())
-	t.Cleanup(func() { _ = instance.Close() })
-	instance.Policy = new(policy.Instance)
 	client := localdns.New()
-	instance.DNS = client
+	deps := Deps{Policy: new(policy.Instance), Dispatcher: &blockingDispatcher{}, DNS: client}
 
-	ctx := proxyman.ContextWithHandler(instance.Ctx, new(proxyman.AlwaysOnInboundHandler))
-	handler, err := New(ctx, new(Config))
+	// No runtime instance: the handler keeps what it was given.
+	ctx := proxyman.ContextWithHandler(t.Context(), new(proxyman.AlwaysOnInboundHandler))
+	handler, err := New(ctx, new(Config), deps)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(handler.cancel)
-	if got := runtime.MustFromContext(handler.ctx).DNS; got != client {
+	if got := systemDNSDepsFromContext(handler.ctx).DNS; got != client {
 		t.Fatalf("startup DNS client = %v, want %v", got, client)
+	}
+}
+
+func TestNewRequiresPolicyAndDispatcher(t *testing.T) {
+	if _, err := New(t.Context(), new(Config), Deps{Dispatcher: &blockingDispatcher{}}); err == nil {
+		t.Fatal("a TUN inbound was built without a policy manager")
+	}
+	if _, err := New(t.Context(), new(Config), Deps{Policy: new(policy.Instance)}); err == nil {
+		t.Fatal("a TUN inbound was built without a dispatcher")
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/xtls/xray-core/app/policy"
 	proxyman "github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/app/stats"
@@ -22,7 +21,7 @@ import (
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/utils"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	xtun "github.com/xtls/xray-core/proxy/tun"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/stat"
@@ -34,7 +33,7 @@ import (
 type Server struct {
 	conf          *DeviceConfig
 	ctx           context.Context
-	policyManager *policy.Instance
+	policyManager proxy.PolicyManager
 	dispatcher    routing.Dispatcher
 
 	tag             string
@@ -52,9 +51,17 @@ type Server struct {
 	users *utils.TypedSyncMap[[32]byte, *protocol.MemoryUser]
 }
 
-func NewServer(ctx context.Context, conf *DeviceConfig) (*Server, error) {
+func NewServer(ctx context.Context, conf *DeviceConfig, deps Deps) (*Server, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("WireGuard inbound requires a policy manager")
+	}
+	if deps.Dispatcher == nil {
+		return nil, errors.New("WireGuard inbound requires a dispatcher")
+	}
 	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+	if parent == nil {
+		return nil, errors.New("WireGuard inbound requires an inbound handler")
+	}
 	streamSettings := parent.StreamSettings
 	tag := parent.Tag
 	uplinkCounter := parent.UplinkCounter
@@ -93,8 +100,8 @@ func NewServer(ctx context.Context, conf *DeviceConfig) (*Server, error) {
 	s := &Server{
 		conf:          conf,
 		ctx:           ctx,
-		policyManager: instance.Policy,
-		dispatcher:    instance.Dispatcher,
+		policyManager: deps.Policy,
+		dispatcher:    deps.Dispatcher,
 
 		tag:             tag,
 		src:             parent.Source,
