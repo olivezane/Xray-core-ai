@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
+	dns_feature "github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
-	dns_feature "github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/common/session"
 	"golang.org/x/net/dns/dnsmessage"
 )

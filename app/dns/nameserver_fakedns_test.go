@@ -7,8 +7,8 @@ import (
 
 	. "github.com/xtls/xray-core/app/dns"
 	"github.com/xtls/xray-core/app/dns/fakedns"
-	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/app/dns/types"
+	"github.com/xtls/xray-core/common"
 )
 
 func TestFakeDNSServerWithoutIPv6Pool(t *testing.T) {

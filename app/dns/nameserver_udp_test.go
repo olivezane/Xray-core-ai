@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	dns_feature "github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	udp_proto "github.com/xtls/xray-core/common/protocol/udp"
 	"github.com/xtls/xray-core/common/task"
-	dns_feature "github.com/xtls/xray-core/app/dns/types"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
