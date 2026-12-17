@@ -96,11 +96,12 @@ func NewHandler(ctx context.Context, config *configpb.OutboundHandlerConfig, pm 
 			return nil, errors.New("settings is not SenderConfig")
 		}
 	}
-	mss, err := internet.ToMemoryStreamConfig(streamSettings)
+	transports := internet.TransportTableFromContext(ctx)
+	mss, err := transports.ToMemoryStreamConfig(streamSettings)
 	if err != nil {
 		return nil, errors.New("failed to parse stream settings").Base(err)
 	}
-	transport := internet.Transports[mss.ProtocolName]
+	transport, _ := transports.Get(mss.ProtocolName)
 	if transport.NewDialer == nil {
 		return nil, errors.New(mss.ProtocolName, " dialer not registered")
 	}

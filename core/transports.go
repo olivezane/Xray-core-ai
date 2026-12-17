@@ -14,7 +14,8 @@ import (
 )
 
 // Transports provides the built-in transport table shared with internet.Transports.
-// Update entries before building transport configurations or starting connections.
+// Update entries before creating instances: each instance copies the table when it
+// is built. Prefer Builder.AddTransport, which leaves the table alone.
 var Transports = map[string]internet.Transport{
 	"raw":            {NewConfig: func() interface{} { return new(raw.Config) }, NewDialer: internet.DialerFromFunc(raw.Dial), Listen: raw.ListenTCP},
 	"websocket":      {NewConfig: func() interface{} { return new(websocket.Config) }, NewDialer: internet.DialerFromFunc(websocket.Dial), Listen: websocket.ListenWS},

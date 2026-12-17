@@ -2,7 +2,6 @@ package internet
 
 import (
 	"github.com/xtls/xray-core/common"
-	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
 )
@@ -17,7 +16,8 @@ type Transport struct {
 }
 
 // Transports maps protocol names to their implementations. Core installs the built-in transports.
-// Update entries before building transport configurations or starting connections.
+// Update entries before building transport configurations or creating an instance: an
+// instance built by core copies the table, see TransportTable.
 var Transports = map[string]Transport{}
 
 var strategy = [11][3]byte{
@@ -35,12 +35,10 @@ var strategy = [11][3]byte{
 	{2, 6, 4}, //   ForceIPv6v4 force,      6,      4
 }
 
+// CreateTransportConfig returns the default configuration of the transport
+// name, as registered in Transports.
 func CreateTransportConfig(name string) (interface{}, error) {
-	creator := Transports[name].NewConfig
-	if creator == nil {
-		return nil, errors.New("unknown transport protocol: ", name)
-	}
-	return creator(), nil
+	return (*TransportTable)(nil).NewConfig(name)
 }
 
 func (c *TransportConfig) GetTypedSettings() (interface{}, error) {
@@ -75,6 +73,10 @@ func (c *StreamConfig) GetEffectiveTransportSettings() (interface{}, error) {
 }
 
 func (c *StreamConfig) GetTransportSettingsFor(protocol string) (interface{}, error) {
+	return c.transportSettingsFor(protocol, nil)
+}
+
+func (c *StreamConfig) transportSettingsFor(protocol string, table *TransportTable) (interface{}, error) {
 	if c != nil {
 		for _, settings := range c.TransportSettings {
 			if settings.GetUnifiedProtocolName() == protocol {
@@ -83,7 +85,7 @@ func (c *StreamConfig) GetTransportSettingsFor(protocol string) (interface{}, er
 		}
 	}
 
-	return CreateTransportConfig(protocol)
+	return table.NewConfig(protocol)
 }
 
 func (c *StreamConfig) GetEffectiveSecuritySettings() (interface{}, error) {
@@ -168,7 +170,11 @@ type MemoryStreamConfig struct {
 
 // ToMemoryStreamConfig converts a StreamConfig to MemoryStreamConfig. It returns a default non-nil MemoryStreamConfig for nil input.
 func ToMemoryStreamConfig(s *StreamConfig) (*MemoryStreamConfig, error) {
-	ets, err := s.GetEffectiveTransportSettings()
+	return toMemoryStreamConfig(s, nil)
+}
+
+func toMemoryStreamConfig(s *StreamConfig, table *TransportTable) (*MemoryStreamConfig, error) {
+	ets, err := s.transportSettingsFor(s.GetEffectiveProtocol(), table)
 	if err != nil {
 		return nil, err
 	}

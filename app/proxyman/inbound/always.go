@@ -86,7 +86,8 @@ func NewAlwaysOnInboundHandler(ctx context.Context, tag string, receiverConfig *
 	if receiverConfig.PortList != nil && len(receiverConfig.PortList.Range) > 0 {
 		src.Port = net.Port(receiverConfig.PortList.Range[0].From)
 	}
-	mss, err := internet.ToMemoryStreamConfig(receiverConfig.StreamSettings)
+	transports := internet.TransportTableFromContext(ctx)
+	mss, err := transports.ToMemoryStreamConfig(receiverConfig.StreamSettings)
 	if err != nil {
 		return nil, errors.New("failed to parse stream config").Base(err)
 	}
@@ -139,7 +140,8 @@ func NewAlwaysOnInboundHandler(ctx context.Context, tag string, receiverConfig *
 		if !address.Family().IsDomain() || address.Domain() == "localhost" {
 			return fail(errors.New("unix socket requires a socket path listen address"))
 		}
-		listenFunc = internet.Transports[mss.ProtocolName].Listen
+		transport, _ := transports.Get(mss.ProtocolName)
+		listenFunc = transport.Listen
 		if listenFunc == nil {
 			return fail(errors.New(mss.ProtocolName, " listener not registered."))
 		}
@@ -159,7 +161,8 @@ func NewAlwaysOnInboundHandler(ctx context.Context, tag string, receiverConfig *
 		hasTCP := net.HasNetwork(nl, net.Network_TCP)
 		hasUDP := net.HasNetwork(nl, net.Network_UDP)
 		if hasTCP {
-			listenFunc = internet.Transports[mss.ProtocolName].Listen
+			transport, _ := transports.Get(mss.ProtocolName)
+			listenFunc = transport.Listen
 			if listenFunc == nil {
 				return fail(errors.New(mss.ProtocolName, " listener not registered."))
 			}

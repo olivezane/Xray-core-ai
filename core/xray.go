@@ -145,12 +145,14 @@ func New(config *Config) (*Instance, error) {
 	return NewWithContext(context.Background(), config)
 }
 
-// NewWithContext creates an Xray instance from config with a parent context.
-// The variables in config.Env are set in the process first, so that
-// components read them, and restored when the instance is closed, or at once
-// if it cannot be created. The process environment is shared: instances
-// that set the same variable should not overlap.
+// NewWithContext creates an Xray instance from config with a parent context,
+// with the protocols and transports registered in the package tables now.
+// See Builder.New.
 func NewWithContext(ctx context.Context, config *Config) (*Instance, error) {
+	return NewBuilder().New(ctx, config)
+}
+
+func newInstance(ctx context.Context, config *Config, reg *registry) (*Instance, error) {
 	env, err := applyEnv(config.GetEnv())
 	if err != nil {
 		return nil, errors.Combine(errors.New("failed to apply environment configuration").Base(err), env.Close())
@@ -163,7 +165,10 @@ func NewWithContext(ctx context.Context, config *Config) (*Instance, error) {
 		return nil, errors.Combine(err, env.Close())
 	}
 	dialScope := internet.NewDialScope()
-	s := xruntime.NewInstance(internet.ContextWithDialScope(ctx, dialScope))
+	ctx = internet.ContextWithDialScope(ctx, dialScope)
+	ctx = internet.ContextWithTransportTable(ctx, reg.transports)
+	ctx = context.WithValue(ctx, registryKey{}, reg)
+	s := xruntime.NewInstance(ctx)
 	// Added first, so closed last: components stop before the environment
 	// they read changes back, and the dial default is given back after
 	// everything that dials stopped.
@@ -288,7 +293,7 @@ func initInstanceWithConfig(s *Instance, apps appConfig, config *Config) error {
 	if apps.commander != nil {
 		services := make([]commander.Service, 0, len(apps.commander.Service))
 		for _, message := range apps.commander.Service {
-			build, config, err := decodeConfig(message, CommandServices, "command service")
+			build, config, err := decodeConfig(message, registryFromContext(ctx).commands, "command service")
 			if err != nil {
 				return err
 			}

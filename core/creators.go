@@ -45,22 +45,23 @@ type (
 	CommandServiceCreator = Creator[func(context.Context, proto.Message) (commander.Service, error)]
 )
 
-// ProxyInbounds maps protobuf message names to inbound creators. Update it before creating instances or handlers.
+// ProxyInbounds maps protobuf message names to inbound creators. Update it before creating instances:
+// each instance copies the table when it is built. Prefer Builder.AddInbound, which leaves the table alone.
 var ProxyInbounds = map[string]ProxyInboundCreator{
-	serial.GetMessageType((*dokodemo.Config)(nil)):                        inboundCreator(dokodemo.New),
-	serial.GetMessageType((*http.ServerConfig)(nil)):                      inboundCreator(http.NewServer),
-	serial.GetMessageType((*hysteria.ServerConfig)(nil)):                  inboundCreator(hysteria.NewServer),
-	serial.GetMessageType((*masque.ServerConfig)(nil)):                    inboundCreator(masque.NewServer),
-	serial.GetMessageType((*shadowsocks.ServerConfig)(nil)):               inboundCreator(shadowsocks.NewServer),
-	serial.GetMessageType((*shadowsocks_2022.ServerConfig)(nil)):          inboundCreator(shadowsocks_2022.NewServer),
-	serial.GetMessageType((*shadowsocks_2022.MultiUserServerConfig)(nil)): inboundCreator(shadowsocks_2022.NewMultiServer),
-	serial.GetMessageType((*shadowsocks_2022.RelayServerConfig)(nil)):     inboundCreator(shadowsocks_2022.NewRelayServer),
-	serial.GetMessageType((*socks.ServerConfig)(nil)):                     inboundCreator(socks.NewServer),
-	serial.GetMessageType((*trojan.ServerConfig)(nil)):                    inboundCreator(trojan.NewServer),
-	serial.GetMessageType((*tun.Config)(nil)):                             inboundCreator(tun.New),
-	serial.GetMessageType((*vlessinbound.Config)(nil)):                    inboundCreator(vlessinbound.New),
-	serial.GetMessageType((*vmessinbound.Config)(nil)):                    inboundCreator(vmessinbound.New),
-	serial.GetMessageType((*wireguard.DeviceConfig)(nil)): inboundCreator(func(ctx context.Context, cfg *wireguard.DeviceConfig) (*wireguard.Server, error) {
+	serial.GetMessageType((*dokodemo.Config)(nil)):                        NewInboundCreator(dokodemo.New),
+	serial.GetMessageType((*http.ServerConfig)(nil)):                      NewInboundCreator(http.NewServer),
+	serial.GetMessageType((*hysteria.ServerConfig)(nil)):                  NewInboundCreator(hysteria.NewServer),
+	serial.GetMessageType((*masque.ServerConfig)(nil)):                    NewInboundCreator(masque.NewServer),
+	serial.GetMessageType((*shadowsocks.ServerConfig)(nil)):               NewInboundCreator(shadowsocks.NewServer),
+	serial.GetMessageType((*shadowsocks_2022.ServerConfig)(nil)):          NewInboundCreator(shadowsocks_2022.NewServer),
+	serial.GetMessageType((*shadowsocks_2022.MultiUserServerConfig)(nil)): NewInboundCreator(shadowsocks_2022.NewMultiServer),
+	serial.GetMessageType((*shadowsocks_2022.RelayServerConfig)(nil)):     NewInboundCreator(shadowsocks_2022.NewRelayServer),
+	serial.GetMessageType((*socks.ServerConfig)(nil)):                     NewInboundCreator(socks.NewServer),
+	serial.GetMessageType((*trojan.ServerConfig)(nil)):                    NewInboundCreator(trojan.NewServer),
+	serial.GetMessageType((*tun.Config)(nil)):                             NewInboundCreator(tun.New),
+	serial.GetMessageType((*vlessinbound.Config)(nil)):                    NewInboundCreator(vlessinbound.New),
+	serial.GetMessageType((*vmessinbound.Config)(nil)):                    NewInboundCreator(vmessinbound.New),
+	serial.GetMessageType((*wireguard.DeviceConfig)(nil)): NewInboundCreator(func(ctx context.Context, cfg *wireguard.DeviceConfig) (*wireguard.Server, error) {
 		if cfg.IsClient {
 			return nil, errors.New("WireGuard inbound requires a server configuration")
 		}
@@ -68,22 +69,23 @@ var ProxyInbounds = map[string]ProxyInboundCreator{
 	}),
 }
 
-// ProxyOutbounds maps protobuf message names to outbound creators. Update it before creating instances or handlers.
+// ProxyOutbounds maps protobuf message names to outbound creators. Update it before creating instances:
+// each instance copies the table when it is built. Prefer Builder.AddOutbound, which leaves the table alone.
 var ProxyOutbounds = map[string]ProxyOutboundCreator{
-	serial.GetMessageType((*dns.Config)(nil)):                    outboundCreator(dns.New),
-	serial.GetMessageType((*freedom.Config)(nil)):                outboundCreator(freedom.New),
-	serial.GetMessageType((*http.ClientConfig)(nil)):             outboundCreator(http.NewClient),
-	serial.GetMessageType((*hysteria.ClientConfig)(nil)):         outboundCreator(hysteria.NewClient),
-	serial.GetMessageType((*loopback.Config)(nil)):               outboundCreator(loopback.New),
-	serial.GetMessageType((*masque.ClientConfig)(nil)):           outboundCreator(masque.NewClient),
-	serial.GetMessageType((*shadowsocks.ClientConfig)(nil)):      outboundCreator(shadowsocks.NewClient),
-	serial.GetMessageType((*shadowsocks_2022.ClientConfig)(nil)): outboundCreator(shadowsocks_2022.NewClient),
-	serial.GetMessageType((*socks.ClientConfig)(nil)):            outboundCreator(socks.NewClient),
-	serial.GetMessageType((*tailscale.Config)(nil)):              outboundCreator(tailscale.New),
-	serial.GetMessageType((*trojan.ClientConfig)(nil)):           outboundCreator(trojan.NewClient),
-	serial.GetMessageType((*vlessoutbound.Config)(nil)):          outboundCreator(vlessoutbound.New),
-	serial.GetMessageType((*vmessoutbound.Config)(nil)):          outboundCreator(vmessoutbound.New),
-	serial.GetMessageType((*wireguard.DeviceConfig)(nil)): outboundCreator(func(ctx context.Context, cfg *wireguard.DeviceConfig) (*wireguard.Handler, error) {
+	serial.GetMessageType((*dns.Config)(nil)):                    NewOutboundCreator(dns.New),
+	serial.GetMessageType((*freedom.Config)(nil)):                NewOutboundCreator(freedom.New),
+	serial.GetMessageType((*http.ClientConfig)(nil)):             NewOutboundCreator(http.NewClient),
+	serial.GetMessageType((*hysteria.ClientConfig)(nil)):         NewOutboundCreator(hysteria.NewClient),
+	serial.GetMessageType((*loopback.Config)(nil)):               NewOutboundCreator(loopback.New),
+	serial.GetMessageType((*masque.ClientConfig)(nil)):           NewOutboundCreator(masque.NewClient),
+	serial.GetMessageType((*shadowsocks.ClientConfig)(nil)):      NewOutboundCreator(shadowsocks.NewClient),
+	serial.GetMessageType((*shadowsocks_2022.ClientConfig)(nil)): NewOutboundCreator(shadowsocks_2022.NewClient),
+	serial.GetMessageType((*socks.ClientConfig)(nil)):            NewOutboundCreator(socks.NewClient),
+	serial.GetMessageType((*tailscale.Config)(nil)):              NewOutboundCreator(tailscale.New),
+	serial.GetMessageType((*trojan.ClientConfig)(nil)):           NewOutboundCreator(trojan.NewClient),
+	serial.GetMessageType((*vlessoutbound.Config)(nil)):          NewOutboundCreator(vlessoutbound.New),
+	serial.GetMessageType((*vmessoutbound.Config)(nil)):          NewOutboundCreator(vmessoutbound.New),
+	serial.GetMessageType((*wireguard.DeviceConfig)(nil)): NewOutboundCreator(func(ctx context.Context, cfg *wireguard.DeviceConfig) (*wireguard.Handler, error) {
 		if !cfg.IsClient {
 			return nil, errors.New("WireGuard outbound requires a client configuration")
 		}
@@ -91,17 +93,20 @@ var ProxyOutbounds = map[string]ProxyOutboundCreator{
 	}),
 }
 
-// CommandServices maps protobuf message names to gRPC service creators. Update it before creating instances.
+// CommandServices maps protobuf message names to gRPC service creators. Update it before creating instances:
+// each instance copies the table when it is built. Prefer Builder.AddCommandService, which leaves the table alone.
 var CommandServices = map[string]CommandServiceCreator{
-	serial.GetMessageType((*commander.ReflectionConfig)(nil)): commandCreator(commander.NewReflectionService),
-	serial.GetMessageType((*logcommand.Config)(nil)):          commandCreator(logcommand.NewService),
-	serial.GetMessageType((*observatorycommand.Config)(nil)):  commandCreator(observatorycommand.NewService),
-	serial.GetMessageType((*proxymancommand.Config)(nil)):     commandCreator(proxymancommand.NewService),
-	serial.GetMessageType((*routercommand.Config)(nil)):       commandCreator(routercommand.NewService),
-	serial.GetMessageType((*statscommand.Config)(nil)):        commandCreator(statscommand.NewService),
+	serial.GetMessageType((*commander.ReflectionConfig)(nil)): NewCommandServiceCreator(commander.NewReflectionService),
+	serial.GetMessageType((*logcommand.Config)(nil)):          NewCommandServiceCreator(logcommand.NewService),
+	serial.GetMessageType((*observatorycommand.Config)(nil)):  NewCommandServiceCreator(observatorycommand.NewService),
+	serial.GetMessageType((*proxymancommand.Config)(nil)):     NewCommandServiceCreator(proxymancommand.NewService),
+	serial.GetMessageType((*routercommand.Config)(nil)):       NewCommandServiceCreator(routercommand.NewService),
+	serial.GetMessageType((*statscommand.Config)(nil)):        NewCommandServiceCreator(statscommand.NewService),
 }
 
-func inboundCreator[T proxy.Inbound, C any, P interface {
+// NewInboundCreator returns the creator of an inbound proxy built by build
+// from its configuration type P.
+func NewInboundCreator[T proxy.Inbound, C any, P interface {
 	*C
 	proto.Message
 }](build func(context.Context, P) (T, error)) ProxyInboundCreator {
@@ -113,7 +118,9 @@ func inboundCreator[T proxy.Inbound, C any, P interface {
 	}
 }
 
-func outboundCreator[T proxy.Outbound, C any, P interface {
+// NewOutboundCreator returns the creator of an outbound proxy built by build
+// from its configuration type P.
+func NewOutboundCreator[T proxy.Outbound, C any, P interface {
 	*C
 	proto.Message
 }](build func(context.Context, P) (T, error)) ProxyOutboundCreator {
@@ -125,7 +132,9 @@ func outboundCreator[T proxy.Outbound, C any, P interface {
 	}
 }
 
-func commandCreator[T commander.Service, C any, P interface {
+// NewCommandServiceCreator returns the creator of a gRPC command service built
+// by build from its configuration type P.
+func NewCommandServiceCreator[T commander.Service, C any, P interface {
 	*C
 	proto.Message
 }](build func(context.Context, P) (T, error)) CommandServiceCreator {
@@ -153,9 +162,10 @@ func decodeConfig[F any](message *serial.TypedMessage, creators map[string]Creat
 	return creator.Build, config, nil
 }
 
-// NewInboundProxy builds the proxy and returns its decoded configuration.
+// NewInboundProxy builds the proxy and returns its decoded configuration. It
+// uses the creators of the instance ctx belongs to, or else ProxyInbounds.
 func NewInboundProxy(ctx context.Context, message *serial.TypedMessage) (proxy.Inbound, proto.Message, error) {
-	build, config, err := decodeConfig(message, ProxyInbounds, "inbound proxy")
+	build, config, err := decodeConfig(message, registryFromContext(ctx).inbounds, "inbound proxy")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -163,9 +173,10 @@ func NewInboundProxy(ctx context.Context, message *serial.TypedMessage) (proxy.I
 	return p, config, err
 }
 
-// NewOutboundProxy builds the proxy and returns its decoded configuration.
+// NewOutboundProxy builds the proxy and returns its decoded configuration. It
+// uses the creators of the instance ctx belongs to, or else ProxyOutbounds.
 func NewOutboundProxy(ctx context.Context, message *serial.TypedMessage) (proxy.Outbound, proto.Message, error) {
-	build, config, err := decodeConfig(message, ProxyOutbounds, "outbound proxy")
+	build, config, err := decodeConfig(message, registryFromContext(ctx).outbounds, "outbound proxy")
 	if err != nil {
 		return nil, nil, err
 	}
