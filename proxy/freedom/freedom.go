@@ -27,7 +27,6 @@ import (
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
 	"github.com/xtls/xray-core/common/utils"
-	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/stat"
@@ -62,16 +61,24 @@ func reloadEnvSettings() error {
 	return nil
 }
 
-func New(ctx context.Context, config *Config) (*Handler, error) {
-	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
-	streamSettings := parent.StreamSettings
-	h := &Handler{parent: parent}
-	if streamSettings != nil && streamSettings.SocketSettings != nil {
-		h.resolveStrategy = streamSettings.SocketSettings.DomainStrategy
-		h.usesDialerProxy = len(streamSettings.SocketSettings.DialerProxy) > 0
+// Deps are what a freedom outbound takes from the instance it runs in.
+type Deps struct {
+	// Policy gives the timeouts and buffer size of the outbound's user level.
+	Policy proxy.PolicyManager
+}
+
+// New creates a freedom outbound for the outbound handler ctx carries, if any.
+func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("freedom outbound requires a policy manager")
 	}
-	if err := h.Init(config, instance.Policy); err != nil {
+	parent := proxyman.FromContext(ctx)
+	h := &Handler{parent: parent}
+	if parent != nil && parent.StreamSettings != nil && parent.StreamSettings.SocketSettings != nil {
+		h.resolveStrategy = parent.StreamSettings.SocketSettings.DomainStrategy
+		h.usesDialerProxy = len(parent.StreamSettings.SocketSettings.DialerProxy) > 0
+	}
+	if err := h.Init(config, deps.Policy); err != nil {
 		return nil, err
 	}
 	return h, nil
@@ -111,7 +118,7 @@ type Firewall struct {
 // Handler handles Freedom connections.
 type Handler struct {
 	parent          *proxyman.Handler
-	policyManager   *policy.Instance
+	policyManager   proxy.PolicyManager
 	config          *Config
 	firewall        []*Firewall
 	resolveStrategy internet.DomainStrategy
@@ -267,7 +274,7 @@ func (h *Handler) matchRule(network net.Network, address net.Address, port net.P
 }
 
 // Init initializes the Handler with necessary parameters.
-func (h *Handler) Init(config *Config, pm *policy.Instance) error {
+func (h *Handler) Init(config *Config, pm proxy.PolicyManager) error {
 	h.config = config
 	h.policyManager = pm
 	if h.usesDialerProxy { // freedom is not the final outbound, firewall does not apply

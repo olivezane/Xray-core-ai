@@ -11,6 +11,7 @@ import (
 	statscommand "github.com/xtls/xray-core/app/stats/command"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/serial"
+	xruntime "github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/dns"
 	"github.com/xtls/xray-core/proxy/dokodemo"
@@ -48,7 +49,7 @@ type (
 // ProxyInbounds maps protobuf message names to inbound creators. Update it before creating instances:
 // each instance copies the table when it is built. Prefer Builder.AddInbound, which leaves the table alone.
 var ProxyInbounds = map[string]ProxyInboundCreator{
-	serial.GetMessageType((*dokodemo.Config)(nil)):                        NewInboundCreator(dokodemo.New),
+	serial.GetMessageType((*dokodemo.Config)(nil)):                        NewInboundCreator(withDeps(dokodemo.New, func(s *Instance) dokodemo.Deps { return dokodemo.Deps{Policy: policyOf(s)} })),
 	serial.GetMessageType((*http.ServerConfig)(nil)):                      NewInboundCreator(http.NewServer),
 	serial.GetMessageType((*hysteria.ServerConfig)(nil)):                  NewInboundCreator(hysteria.NewServer),
 	serial.GetMessageType((*masque.ServerConfig)(nil)):                    NewInboundCreator(masque.NewServer),
@@ -73,10 +74,10 @@ var ProxyInbounds = map[string]ProxyInboundCreator{
 // each instance copies the table when it is built. Prefer Builder.AddOutbound, which leaves the table alone.
 var ProxyOutbounds = map[string]ProxyOutboundCreator{
 	serial.GetMessageType((*dns.Config)(nil)):                    NewOutboundCreator(dns.New),
-	serial.GetMessageType((*freedom.Config)(nil)):                NewOutboundCreator(freedom.New),
+	serial.GetMessageType((*freedom.Config)(nil)):                NewOutboundCreator(withDeps(freedom.New, func(s *Instance) freedom.Deps { return freedom.Deps{Policy: policyOf(s)} })),
 	serial.GetMessageType((*http.ClientConfig)(nil)):             NewOutboundCreator(http.NewClient),
 	serial.GetMessageType((*hysteria.ClientConfig)(nil)):         NewOutboundCreator(hysteria.NewClient),
-	serial.GetMessageType((*loopback.Config)(nil)):               NewOutboundCreator(loopback.New),
+	serial.GetMessageType((*loopback.Config)(nil)):               NewOutboundCreator(withDeps(loopback.New, func(s *Instance) loopback.Deps { return loopback.Deps{Dispatcher: s.Dispatcher} })),
 	serial.GetMessageType((*masque.ClientConfig)(nil)):           NewOutboundCreator(masque.NewClient),
 	serial.GetMessageType((*shadowsocks.ClientConfig)(nil)):      NewOutboundCreator(shadowsocks.NewClient),
 	serial.GetMessageType((*shadowsocks_2022.ClientConfig)(nil)): NewOutboundCreator(shadowsocks_2022.NewClient),
@@ -144,6 +145,30 @@ func NewCommandServiceCreator[T commander.Service, C any, P interface {
 			return build(ctx, config.(P))
 		},
 	}
+}
+
+// withDeps adapts a constructor that takes its dependencies explicitly to
+// the creator form: deps picks them out of the instance the handler is built
+// for, found from the context the handler is created with. Static handlers
+// and handlers added at run time are built the same way.
+func withDeps[T, P, D any](build func(context.Context, P, D) (T, error), deps func(*Instance) D) func(context.Context, P) (T, error) {
+	return func(ctx context.Context, config P) (T, error) {
+		s := xruntime.FromContext(ctx)
+		if s == nil {
+			var zero T
+			return zero, errors.New("no Xray instance to build ", serial.GetMessageType(any(config).(proto.Message)), " for")
+		}
+		return build(ctx, config, deps(s))
+	}
+}
+
+// policyOf returns the instance's policy manager, or nil, not a typed nil,
+// so that a proxy reports it missing.
+func policyOf(s *Instance) proxy.PolicyManager {
+	if s.Policy == nil {
+		return nil
+	}
+	return s.Policy
 }
 
 func decodeConfig[F any](message *serial.TypedMessage, creators map[string]Creator[F], kind string) (F, proto.Message, error) {

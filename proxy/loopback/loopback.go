@@ -8,7 +8,6 @@ import (
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core/runtime"
 )
 
 type Loopback struct {
@@ -61,8 +60,17 @@ func (l *Loopback) init(config *Config, dispatcherInstance routing.Dispatcher) e
 	return nil
 }
 
-func New(ctx context.Context, config *Config) (*Loopback, error) {
-	instance := runtime.MustFromContext(ctx)
+// Deps are what a loopback outbound takes from the instance it runs in.
+type Deps struct {
+	// Dispatcher routes the traffic the outbound loops back.
+	Dispatcher routing.Dispatcher
+}
+
+// New creates a loopback outbound.
+func New(ctx context.Context, config *Config, deps Deps) (*Loopback, error) {
+	if deps.Dispatcher == nil {
+		return nil, errors.New("loopback outbound requires a dispatcher")
+	}
 	l := new(Loopback)
-	return l, l.init(config, instance.Dispatcher)
+	return l, l.init(config, deps.Dispatcher)
 }

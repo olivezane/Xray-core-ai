@@ -16,20 +16,33 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 	"github.com/xtls/xray-core/transport/internet/tls"
 )
 
-func New(ctx context.Context, config *Config) (*DokodemoDoor, error) {
-	parent := proxyman.FromContext(ctx)
-	instance := runtime.MustFromContext(ctx)
+// Deps are what a dokodemo-door inbound takes from the instance it runs in.
+type Deps struct {
+	// Policy gives the timeouts and buffer size of the inbound's user level.
+	Policy proxy.PolicyManager
+}
+
+// New creates a dokodemo-door inbound. The socket mark comes from the inbound
+// handler ctx carries, if any.
+func New(ctx context.Context, config *Config, deps Deps) (*DokodemoDoor, error) {
+	if deps.Policy == nil {
+		return nil, errors.New("dokodemo-door inbound requires a policy manager")
+	}
+	var mark int32
+	if parent := proxyman.FromContext(ctx); parent != nil && parent.StreamSettings != nil {
+		mark = parent.StreamSettings.SocketSettings.GetMark()
+	}
 	d := new(DokodemoDoor)
-	return d, d.Init(config, instance.Policy, parent.StreamSettings.SocketSettings.GetMark())
+	return d, d.Init(config, deps.Policy, mark)
 }
 
 type DokodemoDoor struct {
-	policyManager  *policy.Instance
+	policyManager  proxy.PolicyManager
 	config         *Config
 	rewriteAddress net.Address
 	rewritePort    net.Port
@@ -38,7 +51,7 @@ type DokodemoDoor struct {
 }
 
 // Init initializes the DokodemoDoor instance with necessary parameters.
-func (d *DokodemoDoor) Init(config *Config, pm *policy.Instance, mark int32) error {
+func (d *DokodemoDoor) Init(config *Config, pm proxy.PolicyManager, mark int32) error {
 	if len(config.AllowedNetworks) == 0 {
 		return errors.New("no network specified")
 	}

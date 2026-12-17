@@ -126,3 +126,10 @@ func TestInstanceKeepsItsRegistry(t *testing.T) {
 		t.Fatal("an outbound added to the builder after the instance was built reached it")
 	}
 }
+
+func TestCreatorOutsideInstanceFails(t *testing.T) {
+	_, _, err := core.NewOutboundProxy(context.Background(), serial.ToTypedMessage(&freedom.Config{}))
+	if err == nil || !strings.Contains(err.Error(), "no Xray instance") {
+		t.Fatalf("building a proxy with no instance: %v", err)
+	}
+}

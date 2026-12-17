@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pires/go-proxyproto"
+	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common/buf"
@@ -67,6 +68,12 @@ type Inbound interface {
 }
 
 // An Outbound process outbound connections.
+// PolicyManager gives the session policy of a user level. *policy.Instance
+// is one; a test can pass its own.
+type PolicyManager interface {
+	ForLevel(level uint32) policy.Session
+}
+
 type Outbound interface {
 	// Process processes the given connection.
 	Process(context.Context, *buf.Link) error
