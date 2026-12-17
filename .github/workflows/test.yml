@@ -112,5 +112,3 @@ jobs:
           enableCrossOsArchive: true
       - name: Test with the race detector
         run: go tool gotestsum --format testname -- -race -short -timeout 1h ./...
-      - name: Run the fuzz regression corpora
-        run: go test -run '^Fuzz' ./common/buf ./common/net ./common/protocol ./infra/conf/serial
