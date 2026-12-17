@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -111,12 +114,34 @@ end`
   },
   "outbounds": [{"protocol": "freedom", "tag": "direct"}]
 }`
+	dnsScript := filepath.Join(dir, "dns.lua")
+	dnsScriptBody := `function HandleDNSQuery(domain, ipv4, ipv6, fake)
+  return nil, 0, "answered by the script"
+end`
+	dnsScriptConfig := filepath.Join(dir, "dns-script.json")
+	dnsScriptConfigBody := `{
+  "dns": {"script": ` + mustMarshalString(dnsScript) + `, "servers": ["192.0.2.1"]},
+  "routing": {"script": ` + mustMarshalString(script) + `},
+  "outbounds": [{"protocol": "freedom", "tag": "direct"}, {"protocol": "blackhole", "tag": "block"}]
+}`
+	// A diagnosis routes no connection, so it must not notify the webhook.
+	var webhookEvents atomic.Int32
+	webhookServer := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		webhookEvents.Add(1)
+	}))
+	defer webhookServer.Close()
+	webhook := filepath.Join(dir, "webhook.json")
+	webhookBody := `{
+  "routing": {"rules": [{"type": "field", "domain": ["domain:cn"], "outboundTag": "direct", "webhook": {"url": ` + mustMarshalString(webhookServer.URL) + `}}]},
+  "outbounds": [{"protocol": "freedom", "tag": "direct"}]
+}`
 	list := filepath.Join(dir, "list.txt")
 	listBody := "# targets\nwww.baidu.cn\n\n10.1.2.3\n"
 	fixtures := map[string]string{
 		config: body, balancer: balancerBody, final: finalBody, server: serverBody, list: listBody,
 		script: scriptBody, scriptConfig: scriptConfigBody, untagged: untaggedBody, replace: replaceBody,
-		replaceServers: replaceServersBody,
+		replaceServers: replaceServersBody, dnsScript: dnsScriptBody, dnsScriptConfig: dnsScriptConfigBody,
+		webhook: webhookBody,
 	}
 	for path, payload := range fixtures {
 		if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
@@ -296,6 +321,20 @@ end`
 			wantsNone: []string{"192.0.2.1"},
 		},
 		{
+			name: "dns and routing scripts",
+			args: []string{"lookup", "-c", dnsScriptConfig, "-resolve", "www.example.com"},
+			wants: []string{
+				"outbound: block",
+				"answered by the script",
+			},
+			wantsNone: []string{"not initialized"},
+		},
+		{
+			name:  "webhook rule",
+			args:  []string{"lookup", "-c", webhook, "www.baidu.cn"},
+			wants: []string{"outbound: direct"},
+		},
+		{
 			name: "bad attribute",
 			args: []string{"lookup", "-c", config, "-attribute", "noequals", "www.baidu.cn"},
 			code: 2,
@@ -356,5 +395,9 @@ end`
 				}
 			}
 		})
+	}
+	// The lookup process has exited, so any event it sent has arrived.
+	if n := webhookEvents.Load(); n != 0 {
+		t.Errorf("lookup sent %d webhook event(s)", n)
 	}
 }

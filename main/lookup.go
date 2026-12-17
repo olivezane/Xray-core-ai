@@ -186,6 +186,21 @@ func executeLookup(cmd *base.Command, args []string) {
 			os.Exit(2)
 		}
 	}
+	// Scripts are compiled when their component starts. Start only those two:
+	// starting the instance would open listeners and schedule updates.
+	if dc := dnsConfig(c); dc != nil && dc.GetScript() != "" {
+		dnsClient, ok := inst.DNS.(*appdns.DNS)
+		if !ok {
+			inst.Close()
+			fmt.Println("Failed to initialize DNS script: no DNS")
+			os.Exit(1)
+		}
+		if err := dnsClient.Start(); err != nil {
+			inst.Close()
+			fmt.Println("Failed to initialize DNS script:", err)
+			os.Exit(1)
+		}
+	}
 	if rc := routerConfig(c); rc != nil && rc.GetScript() != "" {
 		// Router.Start only compiles the routing script, no listener is opened.
 		r := inst.Router
@@ -678,7 +693,8 @@ func pickRoute(inst *core.Instance, ctx *routercommand.RoutingContext) (routing.
 	if !r.Enabled() {
 		return nil, nil
 	}
-	route, err := r.PickRoute(routercommand.AsRoutingContext(ctx))
+	// Diagnose without acting: no webhook fires and balancers keep their turn.
+	route, err := r.EvaluateRoute(routercommand.AsRoutingContext(ctx))
 	if errors.Cause(err) == common.ErrNoClue {
 		return nil, nil
 	}

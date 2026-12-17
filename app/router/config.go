@@ -19,9 +19,17 @@ type Rule struct {
 	Webhook   *WebhookNotifier
 }
 
+// GetTag returns the outbound tag of the rule, picking it from the balancer
+// for a connection that is about to be sent.
 func (r *Rule) GetTag() (string, error) {
+	return r.pickTag(true)
+}
+
+// pickTag returns the outbound tag of the rule. Unless commit is set, a
+// balancer reports its pick without moving on to the next outbound.
+func (r *Rule) pickTag(commit bool) (string, error) {
 	if r.Balancer != nil {
-		return r.Balancer.PickOutbound()
+		return r.Balancer.pickOutbound(commit)
 	}
 	return r.Tag, nil
 }

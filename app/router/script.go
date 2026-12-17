@@ -59,11 +59,20 @@ func (e *scriptEngine) close() {
 	}
 }
 
-func (e *scriptEngine) pickRoute(ctx routing.Context) (routing.Route, error) {
+// luaEvaluateKey marks, in a state's registry, a HandleRoute call made for
+// diagnostics, whose balancer picks must not move on.
+const luaEvaluateKey = "xray.router.evaluate"
+
+func (e *scriptEngine) pickRoute(ctx routing.Context, commit bool) (routing.Route, error) {
 	var outboundTag, ruleTag string
 	var routeErr error
 
+	if e.pool == nil {
+		return nil, errors.New("routing script is not initialized")
+	}
 	if err := e.pool.WithState(nil, 0, func(L *lua.LState) error {
+		L.G.Registry.RawSetString(luaEvaluateKey, lua.LBool(!commit))
+		defer L.G.Registry.RawSetString(luaEvaluateKey, lua.LNil)
 		if err := callLuaRoute(L, ctx); err != nil {
 			return err
 		}

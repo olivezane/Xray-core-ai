@@ -72,7 +72,8 @@ var verifyDNSRouting = func(ctx context.Context, inboundTag, source, address str
 		Target: xnet.UDPDestination(xnet.IPAddress(ip.AsSlice()), 53),
 	}})
 
-	route, err := router.PickRoute(routingsession.AsRoutingContext(queryCtx))
+	// A probe, not a query: it must not fire webhooks or move balancers on.
+	route, err := router.EvaluateRoute(routingsession.AsRoutingContext(queryCtx))
 	if err != nil {
 		return errors.New("no route for ", address, ":53").Base(err)
 	}

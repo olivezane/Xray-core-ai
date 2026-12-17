@@ -59,6 +59,9 @@ func (e *scriptEngine) close() {
 }
 
 func (e *scriptEngine) query(ctx context.Context, domain string, option dns.IPOption) (ips []net.IP, ttl uint32, queryErr error) {
+	if e.pool == nil {
+		return nil, 0, errors.New("DNS script is not initialized")
+	}
 	if err := e.pool.WithState(ctx, 0, func(L *lua.LState) error {
 		if err := callLuaQuery(L, domain, option); err != nil {
 			return err

@@ -111,7 +111,7 @@ func TestRouterScriptProgramSnapshot(t *testing.T) {
 	if err := engine.start(&Router{ctx: context.Background()}); err != nil {
 		t.Fatal(err)
 	}
-	route, err := engine.pickRoute(newLuaRouteTestContext())
+	route, err := engine.pickRoute(newLuaRouteTestContext(), true)
 	if err != nil || route == nil || route.GetOutboundTag() != "compiled" || route.GetRuleTag() != "compiled-rule" {
 		t.Fatalf("route = %v, %v; want compiled, compiled-rule", route, err)
 	}

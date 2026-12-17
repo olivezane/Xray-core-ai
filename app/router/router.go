@@ -18,15 +18,24 @@ import (
 // Router selects an outbound handler for a request. Its zero value disables routing rules.
 type Router struct {
 	domainStrategy Config_DomainStrategy
-	rules          atomic.Pointer[[]*Rule]
-	script         *scriptEngine
-	balancers      atomic.Pointer[map[string]*Balancer]
-	dns            dns.Client
+	// routing holds the rules and balancers in effect. They are published
+	// together, so a route never sees rules of one config and balancers of
+	// another. It is nil while routing is not configured.
+	routing atomic.Pointer[routingSnapshot]
+	script  *scriptEngine
+	dns     dns.Client
 
 	ctx      context.Context
 	ohm      outbound.Manager
 	observer observatory.Observatory
 	mu       sync.Mutex
+}
+
+// routingSnapshot is a set of rules and balancers. It is never changed once
+// published: an update publishes a new one.
+type routingSnapshot struct {
+	rules     []*Rule
+	balancers map[string]*Balancer
 }
 
 // Route is an implementation of routing.Route.
@@ -54,17 +63,34 @@ func (r *Router) Init(ctx context.Context, config *Config, d dns.Client, ohm out
 		r.script = script
 	}
 
-	r.rules.Store(new([]*Rule))
-	r.balancers.Store(&map[string]*Balancer{})
+	r.routing.Store(&routingSnapshot{balancers: map[string]*Balancer{}})
 	return r.ReloadRules(config, false)
 }
 
+// PickRoute picks the route of a connection that is about to be sent. Besides
+// deciding, it acts on the decision: it fires the webhook of the matched rule
+// and moves balancing strategies that take turns, such as round robin, on to
+// the next outbound.
 func (r *Router) PickRoute(ctx routing.Context) (routing.Route, error) {
-	if r.rules.Load() == nil {
+	return r.pickRoute(ctx, true)
+}
+
+// EvaluateRoute reports the route PickRoute would pick for ctx, for
+// diagnostics, without acting on it: it fires no webhook and leaves balancing
+// strategies where they are, so the next connection is routed as if it had not
+// been called. For a balancer that picks at random, or a routing script, the
+// outbound it reports is one possible pick, not a promise.
+func (r *Router) EvaluateRoute(ctx routing.Context) (routing.Route, error) {
+	return r.pickRoute(ctx, false)
+}
+
+// pickRoute picks the route of ctx, and acts on it when commit is set.
+func (r *Router) pickRoute(ctx routing.Context, commit bool) (routing.Route, error) {
+	if r.routing.Load() == nil {
 		return nil, common.ErrNoClue
 	}
 	if r.script != nil {
-		return r.script.pickRoute(ctx)
+		return r.script.pickRoute(ctx, commit)
 	}
 
 	originalCtx := ctx
@@ -72,18 +98,18 @@ func (r *Router) PickRoute(ctx routing.Context) (routing.Route, error) {
 	if err != nil {
 		return nil, err
 	}
-	tag, err := rule.GetTag()
+	tag, err := rule.pickTag(commit)
 	if err != nil {
 		return nil, err
 	}
-	if rule.Webhook != nil {
+	if commit && rule.Webhook != nil {
 		rule.Webhook.Fire(originalCtx, tag)
 	}
 	return &Route{Context: ctx, outboundTag: tag, ruleTag: rule.RuleTag, ruleIndex: index}, nil
 }
 
 func (r *Router) AddRule(config *serial.TypedMessage, shouldAppend bool) error {
-	if r.rules.Load() == nil {
+	if r.routing.Load() == nil {
 		return common.ErrNoClue
 	}
 	inst, err := config.GetInstance()
@@ -96,17 +122,29 @@ func (r *Router) AddRule(config *serial.TypedMessage, shouldAppend bool) error {
 	return errors.New("AddRule: config type error")
 }
 
-func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
-	if r.rules.Load() == nil {
+// ReloadRules replaces the rules and balancers with those of config, or adds
+// them to the current ones when shouldAppend is set. The update is all or
+// nothing: if any rule or balancer fails to build, the routing in effect is
+// left as it was.
+func (r *Router) ReloadRules(config *Config, shouldAppend bool) (err error) {
+	if r.routing.Load() == nil {
 		return common.ErrNoClue
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	oldRules := *r.rules.Load()
-	oldBalancers := *r.balancers.Load()
+	old := r.routing.Load()
+	oldRules := old.rules
+	oldBalancers := old.balancers
 
 	var newRules []*Rule
+	// Webhooks of the rules built here, closed again if the update fails.
+	var built []*Rule
+	defer func() {
+		if err != nil {
+			closeWebhooks(built)
+		}
+	}()
 	newBalancers := make(map[string]*Balancer)
 	existTags := make(map[string]bool, len(oldRules)+len(config.Rule))
 	if shouldAppend {
@@ -138,6 +176,7 @@ func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
 			Tag:       rule.GetTag(),
 			RuleTag:   rule.GetRuleTag(),
 		}
+		built = append(built, rr)
 		if rr.RuleTag != "" && existTags[rr.RuleTag] {
 			return errors.New("duplicate ruleTag ", rr.RuleTag)
 		}
@@ -159,8 +198,7 @@ func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
 		newRules = append(newRules, rr)
 	}
 
-	r.balancers.Store(&newBalancers)
-	r.rules.Store(&newRules)
+	r.routing.Store(&routingSnapshot{rules: newRules, balancers: newBalancers})
 	if !shouldAppend {
 		closeWebhooks(oldRules)
 	}
@@ -168,7 +206,7 @@ func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
 }
 
 func (r *Router) RemoveRule(tag string) error {
-	if r.rules.Load() == nil {
+	if r.routing.Load() == nil {
 		return common.ErrNoClue
 	}
 	if tag == "" {
@@ -178,7 +216,8 @@ func (r *Router) RemoveRule(tag string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	oldRules := *r.rules.Load()
+	old := r.routing.Load()
+	oldRules := old.rules
 	newRules := make([]*Rule, 0, len(oldRules))
 	var removed []*Rule
 	for _, rule := range oldRules {
@@ -188,16 +227,17 @@ func (r *Router) RemoveRule(tag string) error {
 			removed = append(removed, rule)
 		}
 	}
-	r.rules.Store(&newRules)
+	r.routing.Store(&routingSnapshot{rules: newRules, balancers: old.balancers})
 	closeWebhooks(removed)
 	return nil
 }
 
 func (r *Router) ListRule() []routing.Route {
-	if r.rules.Load() == nil {
+	snapshot := r.routing.Load()
+	if snapshot == nil {
 		return nil
 	}
-	rules := *r.rules.Load()
+	rules := snapshot.rules
 	ruleList := make([]routing.Route, 0, len(rules))
 	for _, rule := range rules {
 		ruleList = append(ruleList, &Route{
@@ -219,7 +259,7 @@ func (r *Router) pickRouteInternal(ctx routing.Context) (*Rule, routing.Context,
 		ctx = contextWithDNSClient(r.ctx, ctx, r.dns)
 	}
 
-	rules := *r.rules.Load()
+	rules := r.routing.Load().rules
 
 	for i, rule := range rules {
 		if rule.Apply(ctx) {
@@ -269,8 +309,8 @@ func (r *Router) Close() error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if rules := r.rules.Load(); rules != nil {
-		closeWebhooks(*rules)
+	if snapshot := r.routing.Load(); snapshot != nil {
+		closeWebhooks(snapshot.rules)
 	}
 	return nil
 }
@@ -297,5 +337,5 @@ func (r *Route) GetRuleIndex() int {
 
 // Enabled reports whether routing was configured.
 func (r *Router) Enabled() bool {
-	return r != nil && r.rules.Load() != nil
+	return r != nil && r.routing.Load() != nil
 }

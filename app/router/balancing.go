@@ -17,6 +17,13 @@ type BalancingPrincipleTarget interface {
 	GetPrincipleTarget([]string) []string
 }
 
+// balancingPeeker is a strategy whose picks depend on the picks before, such
+// as one taking turns. PeekOutbound returns what PickOutbound would return,
+// without moving on.
+type balancingPeeker interface {
+	PeekOutbound([]string) string
+}
+
 type RoundRobinStrategy struct {
 	ctx         context.Context
 	observatory observatory.Observatory
@@ -29,6 +36,16 @@ func (s *RoundRobinStrategy) GetPrincipleTarget(strings []string) []string {
 }
 
 func (s *RoundRobinStrategy) PickOutbound(tags []string) string {
+	return s.pick(tags, true)
+}
+
+// PeekOutbound returns the outbound PickOutbound would pick, and leaves the
+// turn where it is.
+func (s *RoundRobinStrategy) PeekOutbound(tags []string) string {
+	return s.pick(tags, false)
+}
+
+func (s *RoundRobinStrategy) pick(tags []string, advance bool) string {
 	if s.observatory != nil {
 		observeReport, err := s.observatory.GetObservation(s.ctx)
 		if err == nil {
@@ -63,7 +80,9 @@ func (s *RoundRobinStrategy) PickOutbound(tags []string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tag := tags[s.index%n]
-	s.index = (s.index + 1) % n
+	if advance {
+		s.index = (s.index + 1) % n
+	}
 	return tag
 }
 
@@ -78,6 +97,12 @@ type Balancer struct {
 
 // PickOutbound picks the tag of a outbound
 func (b *Balancer) PickOutbound() (string, error) {
+	return b.pickOutbound(true)
+}
+
+// pickOutbound picks the tag of an outbound. Unless commit is set, a strategy
+// that takes turns reports its pick without moving on.
+func (b *Balancer) pickOutbound(commit bool) (string, error) {
 	candidates, err := b.SelectOutbounds()
 	if err != nil {
 		if b.fallbackTag != "" {
@@ -89,6 +114,8 @@ func (b *Balancer) PickOutbound() (string, error) {
 	var tag string
 	if o := b.override.Get(); o != "" {
 		tag = o
+	} else if peeker, ok := b.strategy.(balancingPeeker); ok && !commit {
+		tag = peeker.PeekOutbound(candidates)
 	} else {
 		tag = b.strategy.PickOutbound(candidates)
 	}
@@ -141,10 +168,10 @@ func (r *Router) GetOverrideTarget(tag string) (string, error) {
 }
 
 func (r *Router) balancer(tag string) (*Balancer, bool) {
-	balancers := r.balancers.Load()
-	if balancers == nil {
+	snapshot := r.routing.Load()
+	if snapshot == nil {
 		return nil, false
 	}
-	balancer, ok := (*balancers)[tag]
+	balancer, ok := snapshot.balancers[tag]
 	return balancer, ok
 }

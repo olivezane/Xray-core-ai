@@ -76,7 +76,8 @@ func (s *routingServer) TestRoute(ctx context.Context, request *TestRouteRequest
 	if request.RoutingContext == nil {
 		return nil, errors.New("Invalid routing request.")
 	}
-	route, err := s.router.PickRoute(AsRoutingContext(request.RoutingContext))
+	// A test routes no connection: no webhook, and balancers keep their turn.
+	route, err := s.router.EvaluateRoute(AsRoutingContext(request.RoutingContext))
 	if err != nil {
 		return nil, err
 	}
