@@ -586,8 +586,56 @@ func (c *Config) Override(o *Config, fn string) {
 	}
 }
 
-// Build implements Buildable.
+// Build implements Buildable. The "env" settings, and any other environment
+// variable a setting sets, are applied to the process while building, as
+// settings read them. If the build fails, the environment is put back as it
+// was, so a rejected config leaves no trace in the process.
 func (c *Config) Build() (*configpb.Config, error) {
+	saved := snapshotEnv()
+	config, err := c.build()
+	if err != nil {
+		if restoreErr := saved.restore(); restoreErr != nil {
+			return nil, errors.Combine(err, errors.New("failed to restore the environment").Base(restoreErr))
+		}
+		return nil, err
+	}
+	return config, nil
+}
+
+// envSnapshot is the process environment at one time.
+type envSnapshot map[string]string
+
+func snapshotEnv() envSnapshot {
+	env := make(envSnapshot)
+	for _, kv := range os.Environ() {
+		key, value, _ := strings.Cut(kv, "=")
+		// Windows keeps per-drive directories in variables named "=C:" and
+		// alike, which Setenv cannot set: they are not ours to restore.
+		if key != "" {
+			env[key] = value
+		}
+	}
+	return env
+}
+
+// restore sets every variable back to its value in the snapshot: one that did
+// not exist is unset, and one that existed empty is set empty again.
+func (s envSnapshot) restore() error {
+	var errs []error
+	for key := range snapshotEnv() {
+		if _, existed := s[key]; !existed {
+			errs = append(errs, os.Unsetenv(key))
+		}
+	}
+	for key, value := range s {
+		if current, ok := os.LookupEnv(key); !ok || current != value {
+			errs = append(errs, os.Setenv(key, value))
+		}
+	}
+	return errors.Combine(errs...)
+}
+
+func (c *Config) build() (*configpb.Config, error) {
 	for key, value := range c.Env {
 		if err := os.Setenv(key, value); err != nil {
 			return nil, errors.New("failed to apply environment configuration").Base(err)
