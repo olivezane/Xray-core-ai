@@ -20,10 +20,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// maxConcurrentProbes bounds the probes one round runs at once when
+// concurrency is enabled.
+const maxConcurrentProbes = 32
+
 type Observer struct {
 	config *Config
 	ctx    context.Context
 	cancel context.CancelFunc
+	// background is closed when the probing loop has returned, nil if it never ran.
+	background chan struct{}
 
 	statusLock sync.Mutex
 	status     []*OutboundStatus
@@ -32,19 +38,45 @@ type Observer struct {
 	dispatcher routing.Dispatcher
 }
 
+// GetObservation returns a snapshot of the probe results. The caller owns it:
+// later probes do not change it, and changing it does not affect the observer.
 func (o *Observer) GetObservation(ctx context.Context) (proto.Message, error) {
-	return &ObservationResult{Status: o.status}, nil
+	o.statusLock.Lock()
+	defer o.statusLock.Unlock()
+	// One allocation for the copies: balancers read this for every connection.
+	copies := make([]OutboundStatus, len(o.status))
+	status := make([]*OutboundStatus, len(o.status))
+	for i, s := range o.status {
+		// Every field this observer sets; it never sets HealthPing.
+		c := &copies[i]
+		c.Alive = s.Alive
+		c.Delay = s.Delay
+		c.LastErrorReason = s.LastErrorReason
+		c.OutboundTag = s.OutboundTag
+		c.LastSeenTime = s.LastSeenTime
+		c.LastTryTime = s.LastTryTime
+		status[i] = c
+	}
+	return &ObservationResult{Status: status}, nil
 }
 
 func (o *Observer) Start() error {
-	if o.config != nil && len(o.config.SubjectSelector) != 0 {
-		go o.background()
+	if o.config != nil && len(o.config.SubjectSelector) != 0 && o.background == nil {
+		o.background = make(chan struct{})
+		go func() {
+			defer close(o.background)
+			o.probeLoop()
+		}()
 	}
 	return nil
 }
 
+// Close stops probing and returns once every probe has finished.
 func (o *Observer) Close() error {
 	o.cancel()
+	if o.background != nil {
+		<-o.background
+	}
 	return nil
 }
 
@@ -59,7 +91,7 @@ func (o *Observer) sleep(d time.Duration) bool {
 	}
 }
 
-func (o *Observer) background() {
+func (o *Observer) probeLoop() {
 	for o.ctx.Err() == nil {
 		outbounds := o.ohm.Select(o.config.SubjectSelector)
 
@@ -90,26 +122,32 @@ func (o *Observer) background() {
 			continue
 		}
 
-		ch := make(chan struct{}, len(outbounds))
-
-		for _, v := range outbounds {
-			go func(v string) {
-				result := o.probe(v)
-				o.updateStatusForResult(v, &result)
-				ch <- struct{}{}
-			}(v)
-		}
-
-		for range outbounds {
-			select {
-			case <-ch:
-			case <-o.ctx.Done():
-				return
-			}
-		}
+		o.probeConcurrently(outbounds)
 		if !o.sleep(sleepTime) {
 			return
 		}
+	}
+}
+
+// probeConcurrently probes the outbounds, at most maxConcurrentProbes at a
+// time, and returns when all of them are done or the observer is closed.
+func (o *Observer) probeConcurrently(outbounds []string) {
+	slots := make(chan struct{}, maxConcurrentProbes)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for _, v := range outbounds {
+		select {
+		case slots <- struct{}{}:
+		case <-o.ctx.Done():
+			return
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			result := o.probe(v)
+			o.updateStatusForResult(v, &result)
+		}()
 	}
 }
 
