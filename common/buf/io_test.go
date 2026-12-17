@@ -132,3 +132,25 @@ func TestTimeoutWrapperReaderLeavesNoGoroutine(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+type writeFunc func([]byte) (int, error)
+
+func (f writeFunc) Write(p []byte) (int, error) { return f(p) }
+
+// A writer that takes nothing and reports no error ends the write instead of
+// being asked again forever.
+func TestWriteAllBytesNoProgress(t *testing.T) {
+	var calls int
+	w := writeFunc(func([]byte) (int, error) {
+		calls++
+		if calls > 2 {
+			t.Fatal("retried a write that made no progress")
+		}
+		return 2 - calls, nil
+	})
+	c := new(testCounter)
+	err := WriteAllBytes(w, []byte("ab"), c)
+	if !errors.Is(err, io.ErrShortWrite) || c.Value() != 1 {
+		t.Fatalf("wrote %d bytes, error %v", c.Value(), err)
+	}
+}

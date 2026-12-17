@@ -106,6 +106,9 @@ func WriteAllBytes(writer io.Writer, payload []byte, c stats.Counter) error {
 		if err != nil {
 			return err
 		}
+		if n == 0 {
+			return io.ErrShortWrite
+		}
 		payload = payload[n:]
 	}
 	return nil
