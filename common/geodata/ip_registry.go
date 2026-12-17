@@ -31,10 +31,24 @@ func (r *IPRegistry) BuildIPMatcher(rules []*IPRule) (IPMatcher, error) {
 	return d, nil
 }
 
+// Reload rebuilds every IP matcher from the current GeoIP data. If any fails to
+// build, every matcher keeps its data.
 func (r *IPRegistry) Reload() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	commit, err := r.prepareLocked()
+	if err != nil {
+		return err
+	}
+	commit()
+	return nil
+}
+
+// prepareLocked builds new data for every IP matcher without using it, and
+// returns the commit that swaps it in, which cannot fail. r.mu must be held
+// until the commit has run, so that no matcher is added in between.
+func (r *IPRegistry) prepareLocked() (commit func(), err error) {
 	var matchers []*DynamicIPMatcher
 	r.matchers.Range(func(_ uuid.UUID, matcher *DynamicIPMatcher) bool {
 		matchers = append(matchers, matcher)
@@ -52,16 +66,17 @@ func (r *IPRegistry) Reload() error {
 		m, err := buildOptimizedIPMatcher(factory, d.rules)
 		if err != nil {
 			errors.LogErrorInner(context.Background(), err, "failed to reload GeoIP data for IP matcher ", i)
-			return err
+			return nil, err
 		}
 		reloaded[i] = reloadEntry{dynamic: d, matcher: m}
 	}
-	for _, entry := range reloaded {
-		entry.dynamic.Reload(entry.matcher)
-	}
-	r.factory = factory
-	errors.LogInfo(context.Background(), "reloaded GeoIP data for ", len(matchers), " IP matcher(s)")
-	return nil
+	return func() {
+		for _, entry := range reloaded {
+			entry.dynamic.Reload(entry.matcher)
+		}
+		r.factory = factory
+		errors.LogInfo(context.Background(), "reloaded GeoIP data for ", len(matchers), " IP matcher(s)")
+	}, nil
 }
 
 func newIPRegistry() *IPRegistry {

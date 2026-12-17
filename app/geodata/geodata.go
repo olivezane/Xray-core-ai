@@ -97,17 +97,22 @@ func (g *Instance) reloadWithUpdate() error {
 		return err
 	}
 
+	// Nothing in memory changes unless every matcher builds from the new files,
+	// so restoring the old files keeps disk and memory on the same data.
 	if err := reload(); err != nil {
 		errors.LogErrorInner(context.Background(), err, "failed to reload geodata after downloading assets, rolling back")
 		rollbackErr := tx.rollback()
 		return errors.Combine(err, rollbackErr)
 	}
 
-	return tx.commit()
+	if err := tx.commit(); err != nil {
+		return errors.New("geodata updated, but failed to remove the backups of the old files").Base(err)
+	}
+	return nil
 }
 
 func reload() error {
-	return errors.Combine(commongeodata.IPReg.Reload(), commongeodata.DomainReg.Reload())
+	return commongeodata.ReloadAll()
 }
 
 func (g *Instance) Start() error {

@@ -30,10 +30,24 @@ func (r *DomainRegistry) BuildDomainMatcher(rules []*DomainRule) (DomainMatcher,
 	return d, nil
 }
 
+// Reload rebuilds every domain matcher from the current GeoSite data. If any
+// fails to build, every matcher keeps its data.
 func (r *DomainRegistry) Reload() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	commit, err := r.prepareLocked()
+	if err != nil {
+		return err
+	}
+	commit()
+	return nil
+}
+
+// prepareLocked builds new data for every domain matcher without using it, and
+// returns the commit that swaps it in, which cannot fail. r.mu must be held
+// until the commit has run, so that no matcher is added in between.
+func (r *DomainRegistry) prepareLocked() (commit func(), err error) {
 	var matchers []*DynamicDomainMatcher
 	r.matchers.Range(func(_ uuid.UUID, matcher *DynamicDomainMatcher) bool {
 		matchers = append(matchers, matcher)
@@ -51,16 +65,17 @@ func (r *DomainRegistry) Reload() error {
 		m, err := factory.BuildMatcher(d.rules)
 		if err != nil {
 			errors.LogErrorInner(context.Background(), err, "failed to reload GeoSite data for domain matcher ", i)
-			return err
+			return nil, err
 		}
 		reloaded[i] = reloadEntry{dynamic: d, matcher: m}
 	}
-	for _, entry := range reloaded {
-		entry.dynamic.Reload(entry.matcher)
-	}
-	r.factory = factory
-	errors.LogInfo(context.Background(), "reloaded GeoSite data for ", len(matchers), " domain matcher(s)")
-	return nil
+	return func() {
+		for _, entry := range reloaded {
+			entry.dynamic.Reload(entry.matcher)
+		}
+		r.factory = factory
+		errors.LogInfo(context.Background(), "reloaded GeoSite data for ", len(matchers), " domain matcher(s)")
+	}, nil
 }
 
 func newDomainRegistry() *DomainRegistry {
