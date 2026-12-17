@@ -625,19 +625,21 @@ func detourContext(kind string, i int, tag, source string) string {
 }
 
 // Build implements Buildable. The "env" settings, and any other environment
-// variable a setting sets, are applied to the process while building, as
-// settings read them. If the build fails, the environment is put back as it
-// was, so a rejected config leaves no trace in the process.
+// variable a setting sets, apply to the process only while building, as
+// settings read them: the environment is put back as it was afterwards,
+// whether the build succeeds or fails. The variables building set are
+// recorded in the built config's Env, which core.New applies to the process
+// for as long as the instance exists.
 func (c *Config) Build() (*configpb.Config, error) {
 	saved := snapshotEnv()
 	config, err := c.build()
-	if err != nil {
-		if restoreErr := saved.restore(); restoreErr != nil {
-			return nil, errors.Combine(err, errors.New("failed to restore the environment").Base(restoreErr))
-		}
-		return nil, err
+	if err == nil {
+		config.Env = saved.changes()
 	}
-	return config, nil
+	if restoreErr := saved.restore(); restoreErr != nil {
+		return nil, errors.Combine(err, errors.New("failed to restore the environment").Base(restoreErr))
+	}
+	return config, err
 }
 
 // envSnapshot is the process environment at one time.
@@ -654,6 +656,21 @@ func snapshotEnv() envSnapshot {
 		}
 	}
 	return env
+}
+
+// changes returns the variables set since the snapshot, with their values,
+// or nil when there are none.
+func (s envSnapshot) changes() map[string]string {
+	var changed map[string]string
+	for key, value := range snapshotEnv() {
+		if old, existed := s[key]; !existed || old != value {
+			if changed == nil {
+				changed = make(map[string]string)
+			}
+			changed[key] = value
+		}
+	}
+	return changed
 }
 
 // restore sets every variable back to its value in the snapshot: one that did

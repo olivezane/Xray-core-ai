@@ -145,15 +145,27 @@ func New(config *Config) (*Instance, error) {
 	return NewWithContext(context.Background(), config)
 }
 
+// NewWithContext creates an Xray instance from config with a parent context.
+// The variables in config.Env are set in the process first, so that
+// components read them, and restored when the instance is closed, or at once
+// if it cannot be created. The process environment is shared: instances
+// that set the same variable should not overlap.
 func NewWithContext(ctx context.Context, config *Config) (*Instance, error) {
+	env, err := applyEnv(config.GetEnv())
+	if err != nil {
+		return nil, errors.Combine(errors.New("failed to apply environment configuration").Base(err), env.Close())
+	}
 	if err := platform.ReloadEnvSettings(); err != nil {
-		return nil, errors.New("failed to reload environment settings").Base(err)
+		return nil, errors.Combine(errors.New("failed to reload environment settings").Base(err), env.Close())
 	}
 	apps, err := decodeApps(config)
 	if err != nil {
-		return nil, err
+		return nil, errors.Combine(err, env.Close())
 	}
 	s := xruntime.NewInstance(ctx)
+	// Added first, so closed last: components stop before the environment
+	// they read changes back.
+	s.AddComponents(env, &browserDialerComponent{})
 	if err := initInstanceWithConfig(s, apps, config); err != nil {
 		if closeErr := s.Close(); closeErr != nil {
 			return nil, errors.Combine(err, closeErr)

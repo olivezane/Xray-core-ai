@@ -30,7 +30,12 @@ var (
 	conns       chan *websocket.Conn
 	server      *http.Server
 	currentAddr string
-	mu          sync.Mutex
+	// configuredAddr is the address set by the environment. The server runs
+	// on it while an instance holds the dialer (Acquire), or after Reload.
+	configuredAddr string
+	users          int
+	reloaded       bool
+	mu             sync.Mutex
 )
 
 var upgrader = &websocket.Upgrader{
@@ -42,12 +47,56 @@ var upgrader = &websocket.Upgrader{
 	},
 }
 
-// Used by external projects when using xray as a go module
+// Reload reads the address from the environment and runs the server on it
+// now, as external projects using Xray as a Go module expect. Instances use
+// Acquire and Release instead.
 func Reload() {
-	addr := platform.NewEnvFlag(platform.BrowserDialerAddress).GetValue(func() string { return "" })
 	mu.Lock()
 	defer mu.Unlock()
+	configuredAddr = readAddress()
+	reloaded = true
+	serveLocked(configuredAddr)
+}
 
+// Acquire runs the server on the configured address for an instance that
+// starts, until the matching Release.
+func Acquire() {
+	mu.Lock()
+	defer mu.Unlock()
+	users++
+	serveLocked(configuredAddr)
+}
+
+// Release ends an instance's hold on the server, and stops the server when
+// no instance holds it and Reload did not start it.
+func Release() {
+	mu.Lock()
+	defer mu.Unlock()
+	if users > 0 {
+		users--
+	}
+	if users == 0 && !reloaded {
+		serveLocked("")
+	}
+}
+
+func readAddress() string {
+	return platform.NewEnvFlag(platform.BrowserDialerAddress).GetValue(func() string { return "" })
+}
+
+// refreshAddress picks up a changed environment. A running server moves to
+// the new address; none is started.
+func refreshAddress() {
+	mu.Lock()
+	defer mu.Unlock()
+	configuredAddr = readAddress()
+	if server != nil || (configuredAddr == "" && conns != nil) {
+		serveLocked(configuredAddr)
+	}
+}
+
+// serveLocked runs the server on addr, or stops it if addr is empty.
+func serveLocked(addr string) {
 	if addr == currentAddr && (addr == "" || server != nil) {
 		return
 	}
@@ -56,7 +105,7 @@ func Reload() {
 		server.Close()
 		server = nil
 	}
-	if HasBrowserDialer() {
+	if conns != nil {
 		for len(conns) > 0 {
 			select {
 			case c := <-conns:
@@ -71,14 +120,15 @@ func Reload() {
 		token := uuid.New()
 		csrfToken := token.String()
 		webpage := bytes.ReplaceAll(webpage, []byte("csrfToken"), []byte(csrfToken))
-		conns = make(chan *websocket.Conn, 256)
+		pending := make(chan *websocket.Conn, 256)
+		conns = pending
 		server = &http.Server{
 			Addr: addr,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/websocket" {
 					if r.URL.Query().Get("token") == csrfToken {
 						if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
-							conns <- conn
+							pending <- conn
 						} else {
 							errors.LogError(context.Background(), "Browser dialer http upgrade unexpected error")
 						}
@@ -93,7 +143,10 @@ func Reload() {
 	}
 }
 
+// HasBrowserDialer reports whether the server runs.
 func HasBrowserDialer() bool {
+	mu.Lock()
+	defer mu.Unlock()
 	return conns != nil
 }
 
@@ -197,9 +250,15 @@ func dialTask(task task) (*websocket.Conn, error) {
 		return nil, err
 	}
 
+	mu.Lock()
+	pending := conns
+	mu.Unlock()
+	if pending == nil {
+		return nil, errors.New("browser dialer is not running")
+	}
 	var conn *websocket.Conn
 	for {
-		conn = <-conns
+		conn = <-pending
 		if conn.WriteMessage(websocket.TextMessage, data) != nil {
 			conn.Close()
 		} else {
@@ -227,8 +286,10 @@ func CheckOK(conn *websocket.Conn) error {
 }
 
 func init() {
+	// Reading the address must not start a server: the environment is
+	// reloaded when an instance is created, also to check a config.
 	platform.RegisterEnvReload(func() error {
-		Reload()
+		refreshAddress()
 		return nil
 	})
 }

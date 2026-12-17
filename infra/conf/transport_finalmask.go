@@ -1510,6 +1510,9 @@ func (config *QuicParamsConfig) Build() (proto.Message, error) {
 		return nil, errors.New("MaxIncomingStreams must be at least 8")
 	}
 
+	// Hysteria reads these when it creates a congestion controller.
+	// Config.Build records them in the built config's Env, and the instance
+	// sets them while it exists.
 	if config.Debug {
 		os.Setenv("HYSTERIA_BBR_DEBUG", "true")
 		os.Setenv("HYSTERIA_BRUTAL_DEBUG", "true")

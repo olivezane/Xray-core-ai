@@ -27,6 +27,13 @@ message Config {
   // extension is not loaded into Xray. Xray will ignore such config during
   // initialization.
   repeated xray.common.serial.TypedMessage extension = 6;
+
+  // Environment variables the instance sets in the process while it exists:
+  // when it is created, before its components read their settings, until it
+  // is closed, when their earlier values come back. Building a JSON, YAML or
+  // TOML config puts its "env" settings here, with any other variable that
+  // building set.
+  map<string, string> env = 7;
 }
 
 // InboundHandlerConfig is the configuration for inbound handler.

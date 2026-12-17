@@ -6,7 +6,9 @@ import (
 	"testing"
 )
 
-func TestRootEnvAppliesArbitraryValues(t *testing.T) {
+// Building records the env settings in the built config, for the instance to
+// apply, and leaves the process environment as it was.
+func TestRootEnvIsRecordedNotLeftInProcess(t *testing.T) {
 	const (
 		valueKey = "XRAY_TEST_CONFIG_ENV"
 		emptyKey = "XRAY_TEST_CONFIG_EMPTY"
@@ -23,15 +25,43 @@ func TestRootEnvAppliesArbitraryValues(t *testing.T) {
 	}`), config); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := config.Build(); err != nil {
+	built, err := config.Build()
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := os.Getenv(valueKey); got != "configured" {
-		t.Fatalf("env %q = %q, want %q", valueKey, got, "configured")
+	for _, key := range []string{valueKey, emptyKey} {
+		if got := os.Getenv(key); got != "before" {
+			t.Fatalf("env %q = %q after Build, want it unchanged", key, got)
+		}
 	}
-	if got := os.Getenv(emptyKey); got != "" {
-		t.Fatalf("env %q = %q, want empty", emptyKey, got)
+	if built.Env[valueKey] != "configured" {
+		t.Fatalf("built Env[%q] = %q, want %q", valueKey, built.Env[valueKey], "configured")
+	}
+	if got, ok := built.Env[emptyKey]; !ok || got != "" {
+		t.Fatalf("built Env[%q] = %q (present %v), want present and empty", emptyKey, got, ok)
+	}
+}
+
+// Variables a setting sets while building, such as the Hysteria debug flags
+// of finalmask, are recorded as well.
+func TestEnvSetWhileBuildingIsRecorded(t *testing.T) {
+	const key = "XRAY_TEST_CONFIG_SET_BY_BUILD"
+	t.Setenv(key, "")
+	os.Unsetenv(key)
+	config := new(Config)
+	if err := json.Unmarshal([]byte(`{"env": {"`+key+`": "1"}}`), config); err != nil {
+		t.Fatal(err)
+	}
+	built, err := config.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := os.LookupEnv(key); ok {
+		t.Fatal("Build left a new variable set")
+	}
+	if built.Env[key] != "1" {
+		t.Fatalf("built Env = %v", built.Env)
 	}
 }
 

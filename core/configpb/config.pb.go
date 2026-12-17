@@ -36,7 +36,13 @@ type Config struct {
 	// Configuration for extensions. The config may not work if corresponding
 	// extension is not loaded into Xray. Xray will ignore such config during
 	// initialization.
-	Extension     []*serial.TypedMessage `protobuf:"bytes,6,rep,name=extension,proto3" json:"extension,omitempty"`
+	Extension []*serial.TypedMessage `protobuf:"bytes,6,rep,name=extension,proto3" json:"extension,omitempty"`
+	// Environment variables the instance sets in the process while it exists:
+	// when it is created, before its components read their settings, until it
+	// is closed, when their earlier values come back. Building a JSON, YAML or
+	// TOML config puts its "env" settings here, with any other variable that
+	// building set.
+	Env           map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -95,6 +101,13 @@ func (x *Config) GetApp() []*serial.TypedMessage {
 func (x *Config) GetExtension() []*serial.TypedMessage {
 	if x != nil {
 		return x.Extension
+	}
+	return nil
+}
+
+func (x *Config) GetEnv() map[string]string {
+	if x != nil {
+		return x.Env
 	}
 	return nil
 }
@@ -250,12 +263,16 @@ var File_core_configpb_config_proto protoreflect.FileDescriptor
 
 const file_core_configpb_config_proto_rawDesc = "" +
 	"\n" +
-	"\x1acore/configpb/config.proto\x12\txray.core\x1a!common/serial/typed_message.proto\"\xfb\x01\n" +
+	"\x1acore/configpb/config.proto\x12\txray.core\x1a!common/serial/typed_message.proto\"\xe1\x02\n" +
 	"\x06Config\x129\n" +
 	"\ainbound\x18\x01 \x03(\v2\x1f.xray.core.InboundHandlerConfigR\ainbound\x12<\n" +
 	"\boutbound\x18\x02 \x03(\v2 .xray.core.OutboundHandlerConfigR\boutbound\x122\n" +
 	"\x03app\x18\x04 \x03(\v2 .xray.common.serial.TypedMessageR\x03app\x12>\n" +
-	"\textension\x18\x06 \x03(\v2 .xray.common.serial.TypedMessageR\textensionJ\x04\b\x03\x10\x04\"\xc0\x01\n" +
+	"\textension\x18\x06 \x03(\v2 .xray.common.serial.TypedMessageR\textension\x12,\n" +
+	"\x03env\x18\a \x03(\v2\x1a.xray.core.Config.EnvEntryR\x03env\x1a6\n" +
+	"\bEnvEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x03\x10\x04\"\xc0\x01\n" +
 	"\x14InboundHandlerConfig\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\tR\x03tag\x12M\n" +
 	"\x11receiver_settings\x18\x02 \x01(\v2 .xray.common.serial.TypedMessageR\x10receiverSettings\x12G\n" +
@@ -280,27 +297,29 @@ func file_core_configpb_config_proto_rawDescGZIP() []byte {
 	return file_core_configpb_config_proto_rawDescData
 }
 
-var file_core_configpb_config_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_core_configpb_config_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_core_configpb_config_proto_goTypes = []any{
 	(*Config)(nil),                // 0: xray.core.Config
 	(*InboundHandlerConfig)(nil),  // 1: xray.core.InboundHandlerConfig
 	(*OutboundHandlerConfig)(nil), // 2: xray.core.OutboundHandlerConfig
-	(*serial.TypedMessage)(nil),   // 3: xray.common.serial.TypedMessage
+	nil,                           // 3: xray.core.Config.EnvEntry
+	(*serial.TypedMessage)(nil),   // 4: xray.common.serial.TypedMessage
 }
 var file_core_configpb_config_proto_depIdxs = []int32{
 	1, // 0: xray.core.Config.inbound:type_name -> xray.core.InboundHandlerConfig
 	2, // 1: xray.core.Config.outbound:type_name -> xray.core.OutboundHandlerConfig
-	3, // 2: xray.core.Config.app:type_name -> xray.common.serial.TypedMessage
-	3, // 3: xray.core.Config.extension:type_name -> xray.common.serial.TypedMessage
-	3, // 4: xray.core.InboundHandlerConfig.receiver_settings:type_name -> xray.common.serial.TypedMessage
-	3, // 5: xray.core.InboundHandlerConfig.proxy_settings:type_name -> xray.common.serial.TypedMessage
-	3, // 6: xray.core.OutboundHandlerConfig.sender_settings:type_name -> xray.common.serial.TypedMessage
-	3, // 7: xray.core.OutboundHandlerConfig.proxy_settings:type_name -> xray.common.serial.TypedMessage
-	8, // [8:8] is the sub-list for method output_type
-	8, // [8:8] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	4, // 2: xray.core.Config.app:type_name -> xray.common.serial.TypedMessage
+	4, // 3: xray.core.Config.extension:type_name -> xray.common.serial.TypedMessage
+	3, // 4: xray.core.Config.env:type_name -> xray.core.Config.EnvEntry
+	4, // 5: xray.core.InboundHandlerConfig.receiver_settings:type_name -> xray.common.serial.TypedMessage
+	4, // 6: xray.core.InboundHandlerConfig.proxy_settings:type_name -> xray.common.serial.TypedMessage
+	4, // 7: xray.core.OutboundHandlerConfig.sender_settings:type_name -> xray.common.serial.TypedMessage
+	4, // 8: xray.core.OutboundHandlerConfig.proxy_settings:type_name -> xray.common.serial.TypedMessage
+	9, // [9:9] is the sub-list for method output_type
+	9, // [9:9] is the sub-list for method input_type
+	9, // [9:9] is the sub-list for extension type_name
+	9, // [9:9] is the sub-list for extension extendee
+	0, // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_core_configpb_config_proto_init() }
@@ -314,7 +333,7 @@ func file_core_configpb_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_configpb_config_proto_rawDesc), len(file_core_configpb_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
