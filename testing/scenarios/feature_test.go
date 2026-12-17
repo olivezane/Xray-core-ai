@@ -455,12 +455,9 @@ func TestSTUNSniffing(t *testing.T) {
 		Inbound: []*core.InboundHandlerConfig{
 			{
 				ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
-					PortList: &net.PortList{Range: []*net.PortRange{net.SinglePortRange(port)}},
-					Listen:   net.NewIPOrDomain(net.LocalHostIP),
-					SniffingSettings: &proxyman.SniffingConfig{
-						Enabled:             true,
-						DestinationOverride: []string{"stun"},
-					},
+					PortList:         &net.PortList{Range: []*net.PortRange{net.SinglePortRange(port)}},
+					Listen:           net.NewIPOrDomain(net.LocalHostIP),
+					SniffingSettings: &proxyman.SniffingConfig{Enabled: true},
 				}),
 				ProxySettings: serial.ToTypedMessage(&dokodemo.Config{
 					RewriteAddress:  net.NewIPOrDomain(dest.Address),
@@ -472,11 +469,11 @@ func TestSTUNSniffing(t *testing.T) {
 		Outbound: []*core.OutboundHandlerConfig{
 			{
 				Tag:           "blocked",
-				ProxySettings: serial.ToTypedMessage(&blackhole.Config{}),
+				ProxySettings: serial.ToTypedMessage(&freedom.Config{Firewall: []*freedom.FirewallConfig{{Action: freedom.RuleAction_Block, Delay: &freedom.Range{}}}}),
 			},
 			{
 				Tag:           "direct",
-				ProxySettings: serial.ToTypedMessage(&freedom.Config{FinalRules: []*freedom.FinalRuleConfig{{Action: freedom.RuleAction_Allow}}}),
+				ProxySettings: serial.ToTypedMessage(&freedom.Config{Firewall: []*freedom.FirewallConfig{{Action: freedom.RuleAction_Allow}}}),
 			},
 		},
 		App: []*serial.TypedMessage{
