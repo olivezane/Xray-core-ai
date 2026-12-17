@@ -15,54 +15,78 @@ import (
 )
 
 // Manager manages all inbound handlers.
+//
+// The access lock guards only the handler tables: handlers start and close
+// outside it, so a slow listener never blocks lookups or other changes.
 type Manager struct {
 	access           sync.RWMutex
 	untaggedHandlers []*AlwaysOnInboundHandler
 	taggedHandlers   map[string]*AlwaysOnInboundHandler
-	running          bool
+	// reserved holds tags of handlers being added, so that two concurrent
+	// AddHandler calls cannot both claim a tag while one starts unlocked.
+	reserved map[string]struct{}
+	running  bool
 }
 
 // New returns a new Manager for inbound handlers.
 func New(ctx context.Context, config *proxyman.InboundConfig) (*Manager, error) {
 	m := &Manager{
 		taggedHandlers: make(map[string]*AlwaysOnInboundHandler),
+		reserved:       make(map[string]struct{}),
 	}
 	return m, nil
 }
 
-// AddHandler registers an inbound handler and starts it if the manager is already running.
+// AddHandler registers an inbound handler, starting it first if the manager
+// is already running. A handler that fails to start, or whose tag is taken,
+// is closed and never visible.
 func (m *Manager) AddHandler(ctx context.Context, handler *AlwaysOnInboundHandler) error {
 	tag := handler.Tag
-	m.access.Lock()
-	if existing := m.taggedHandlers[tag]; existing != nil {
-		m.access.Unlock()
-		if existing != handler {
-			if err := handler.Close(); err != nil {
-				errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
-			}
+	closeHandler := func() {
+		if err := handler.Close(); err != nil {
+			errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
 		}
-		return errors.New("existing tag found: " + tag)
+	}
+	m.access.Lock()
+	if len(tag) > 0 {
+		existing := m.taggedHandlers[tag]
+		if _, pending := m.reserved[tag]; pending || existing != nil {
+			m.access.Unlock()
+			if existing != handler {
+				closeHandler()
+			}
+			return errors.New("existing tag found: " + tag)
+		}
+		m.reserved[tag] = struct{}{}
+	}
+	// Start or close the handler outside the lock until its state matches
+	// the manager's, which Start or Close may change meanwhile.
+	for started := false; started != m.running; {
+		running := m.running
+		m.access.Unlock()
+		var err error
+		if running {
+			if err = handler.Start(); err != nil {
+				closeHandler()
+			}
+		} else {
+			err = handler.Close()
+		}
+		m.access.Lock()
+		if err != nil {
+			delete(m.reserved, tag)
+			m.access.Unlock()
+			return err
+		}
+		started = running
 	}
 	defer m.access.Unlock()
+	delete(m.reserved, tag)
 
 	if len(tag) > 0 {
 		m.taggedHandlers[tag] = handler
 	} else {
 		m.untaggedHandlers = append(m.untaggedHandlers, handler)
-	}
-
-	if m.running {
-		if err := handler.Start(); err != nil {
-			if len(tag) > 0 {
-				delete(m.taggedHandlers, tag)
-			} else {
-				m.untaggedHandlers = m.untaggedHandlers[:len(m.untaggedHandlers)-1]
-			}
-			if err := handler.Close(); err != nil {
-				errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
-			}
-			return err
-		}
 	}
 
 	return nil
@@ -87,17 +111,17 @@ func (m *Manager) RemoveHandler(ctx context.Context, tag string) error {
 	}
 
 	m.access.Lock()
-	defer m.access.Unlock()
+	handler, found := m.taggedHandlers[tag]
+	delete(m.taggedHandlers, tag)
+	m.access.Unlock()
 
-	if handler, found := m.taggedHandlers[tag]; found {
-		if err := handler.Close(); err != nil {
-			errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
-		}
-		delete(m.taggedHandlers, tag)
-		return nil
+	if !found {
+		return common.ErrNoClue
 	}
-
-	return common.ErrNoClue
+	if err := handler.Close(); err != nil {
+		errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
+	}
+	return nil
 }
 
 // ListHandlers returns all registered inbound handlers.
@@ -115,20 +139,24 @@ func (m *Manager) ListHandlers(ctx context.Context) []*AlwaysOnInboundHandler {
 	return response
 }
 
-// Start implements common.Runnable.
+// handlersLocked returns the registered handlers. Caller holds access.
+func (m *Manager) handlersLocked() []*AlwaysOnInboundHandler {
+	handlers := make([]*AlwaysOnInboundHandler, 0, len(m.taggedHandlers)+len(m.untaggedHandlers))
+	for _, handler := range m.taggedHandlers {
+		handlers = append(handlers, handler)
+	}
+	return append(handlers, m.untaggedHandlers...)
+}
+
+// Start implements common.Runnable. Handlers added from now on start as they
+// are added; those already registered start here, outside the lock.
 func (m *Manager) Start() error {
 	m.access.Lock()
-	defer m.access.Unlock()
-
 	m.running = true
+	handlers := m.handlersLocked()
+	m.access.Unlock()
 
-	for _, handler := range m.taggedHandlers {
-		if err := handler.Start(); err != nil {
-			return err
-		}
-	}
-
-	for _, handler := range m.untaggedHandlers {
+	for _, handler := range handlers {
 		if err := handler.Start(); err != nil {
 			return err
 		}
@@ -139,17 +167,12 @@ func (m *Manager) Start() error {
 // Close implements common.Closable.
 func (m *Manager) Close() error {
 	m.access.Lock()
-	defer m.access.Unlock()
-
 	m.running = false
+	handlers := m.handlersLocked()
+	m.access.Unlock()
 
 	var errs []interface{}
-	for _, handler := range m.taggedHandlers {
-		if err := handler.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	for _, handler := range m.untaggedHandlers {
+	for _, handler := range handlers {
 		if err := handler.Close(); err != nil {
 			errs = append(errs, err)
 		}

@@ -15,38 +15,49 @@ import (
 )
 
 // Manager is to manage all outbound handlers.
+//
+// The access lock guards only the handler tables: handlers start and close
+// outside it, so a slow handler never blocks routing lookups.
 type Manager struct {
 	access           sync.RWMutex
 	defaultHandler   outbound.Handler
 	taggedHandler    map[string]outbound.Handler
 	untaggedHandlers []outbound.Handler
-	running          bool
-	tagsCache        *sync.Map
+	// reserved holds tags of handlers being added, so that two concurrent
+	// AddHandler calls cannot both claim a tag while one starts unlocked.
+	reserved  map[string]struct{}
+	running   bool
+	tagsCache *sync.Map
 }
 
 // New creates a new Manager.
 func New(ctx context.Context, config *proxyman.OutboundConfig) (*Manager, error) {
 	m := &Manager{
 		taggedHandler: make(map[string]outbound.Handler),
+		reserved:      make(map[string]struct{}),
 		tagsCache:     &sync.Map{},
 	}
 	return m, nil
 }
 
-// Start implements common.Runnable
+// handlersLocked returns the registered handlers. Caller holds access.
+func (m *Manager) handlersLocked() []outbound.Handler {
+	handlers := make([]outbound.Handler, 0, len(m.taggedHandler)+len(m.untaggedHandlers))
+	for _, h := range m.taggedHandler {
+		handlers = append(handlers, h)
+	}
+	return append(handlers, m.untaggedHandlers...)
+}
+
+// Start implements common.Runnable. Handlers added from now on start as they
+// are added; those already registered start here, outside the lock.
 func (m *Manager) Start() error {
 	m.access.Lock()
-	defer m.access.Unlock()
-
 	m.running = true
+	handlers := m.handlersLocked()
+	m.access.Unlock()
 
-	for _, h := range m.taggedHandler {
-		if err := h.Start(); err != nil {
-			return err
-		}
-	}
-
-	for _, h := range m.untaggedHandlers {
+	for _, h := range handlers {
 		if err := h.Start(); err != nil {
 			return err
 		}
@@ -58,16 +69,12 @@ func (m *Manager) Start() error {
 // Close implements common.Closable.
 func (m *Manager) Close() error {
 	m.access.Lock()
-	defer m.access.Unlock()
-
 	m.running = false
+	handlers := m.handlersLocked()
+	m.access.Unlock()
 
 	var errs []error
-	for _, h := range m.taggedHandler {
-		errs = append(errs, h.Close())
-	}
-
-	for _, h := range m.untaggedHandlers {
+	for _, h := range handlers {
 		errs = append(errs, h.Close())
 	}
 
@@ -93,19 +100,42 @@ func (m *Manager) GetHandler(tag string) outbound.Handler {
 	return nil
 }
 
+// AddHandler registers handler, starting it first if the manager is running.
+// A handler that fails to start is never visible; the caller still owns it
+// and must close it. The first handler added while there is no default
+// handler becomes the default, including after the default was removed.
 func (m *Manager) AddHandler(ctx context.Context, handler outbound.Handler) error {
-	m.access.Lock()
-	defer m.access.Unlock()
-
 	tag := handler.Tag()
-	if tag != "" && m.taggedHandler[tag] != nil {
-		return errors.New("existing tag found: " + tag)
+	m.access.Lock()
+	if tag != "" {
+		if _, pending := m.reserved[tag]; pending || m.taggedHandler[tag] != nil {
+			m.access.Unlock()
+			return errors.New("existing tag found: " + tag)
+		}
+		m.reserved[tag] = struct{}{}
 	}
-	if m.running {
-		if err := handler.Start(); err != nil {
+	// Start or close the handler outside the lock until its state matches
+	// the manager's, which Start or Close may change meanwhile.
+	for started := false; started != m.running; {
+		running := m.running
+		m.access.Unlock()
+		var err error
+		if running {
+			err = handler.Start()
+		} else {
+			err = handler.Close()
+		}
+		m.access.Lock()
+		if err != nil {
+			delete(m.reserved, tag)
+			m.access.Unlock()
 			return err
 		}
+		started = running
 	}
+	defer m.access.Unlock()
+	delete(m.reserved, tag)
+
 	m.tagsCache = &sync.Map{}
 	if m.defaultHandler == nil {
 		m.defaultHandler = handler
