@@ -272,6 +272,11 @@ func (m *HostsWrapper) Build() ([]*dns.Config_HostMapping, error) {
 
 // Build implements Buildable
 func (c *DNSConfig) Build() (*dns.Config, error) {
+	for i, server := range c.Servers {
+		if server == nil {
+			return nil, errors.New("DNS server ", i, " is null")
+		}
+	}
 	if c.Script != "" {
 		if c.DisableFallback || c.DisableFallbackIfMatch || c.EnableParallelQuery {
 			return nil, errors.New("DNS script cannot be used with disableFallback, disableFallbackIfMatch or enableParallelQuery")

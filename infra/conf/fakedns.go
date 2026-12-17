@@ -78,7 +78,8 @@ func (FakeDNSPostProcessingStage) Process(config *Config) error {
 
 	if config.DNSConfig != nil {
 		for _, v := range config.DNSConfig.Servers {
-			if v.Address.Family().IsDomain() && strings.EqualFold(v.Address.Domain(), "fakedns") {
+			// Servers without an address are refused when the DNS config builds.
+			if v != nil && v.Address != nil && v.Address.Family().IsDomain() && strings.EqualFold(v.Address.Domain(), "fakedns") {
 				fakeDNSInUse = true
 			}
 		}

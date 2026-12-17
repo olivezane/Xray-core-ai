@@ -138,6 +138,26 @@ func TestDNSNameServerID(t *testing.T) {
 	}
 }
 
+// Found by FuzzLoadJSONConfig: these used to panic in the FakeDNS stage that
+// runs before the DNS config builds.
+func TestDNSServerWithoutAddressIsAnError(t *testing.T) {
+	for input, want := range map[string]string{
+		`{"dns": {"servers": [{}]}}`:                             "nameserver address is not specified",
+		`{"dns": {"servers": [{"port": 53}]}}`:                   "nameserver address is not specified",
+		`{"dns": {"servers": [null]}}`:                           "DNS server 0 is null",
+		`{"dns": {"servers": ["1.1.1.1", null], "script": "x"}}`: "DNS server 1 is null",
+	} {
+		var config Config
+		if err := json.Unmarshal([]byte(input), &config); err != nil {
+			t.Fatalf("%s: %v", input, err)
+		}
+		_, err := config.Build()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: Build() error = %v, want %q", input, err, want)
+		}
+	}
+}
+
 func TestDNSScriptConfig(t *testing.T) {
 	for _, test := range []struct {
 		name      string
