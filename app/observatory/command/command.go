@@ -6,7 +6,6 @@ import (
 	"github.com/xtls/xray-core/app/commander"
 	"github.com/xtls/xray-core/app/observatory"
 	"github.com/xtls/xray-core/common/errors"
-	"github.com/xtls/xray-core/core/runtime"
 	"google.golang.org/grpc"
 )
 
@@ -31,10 +30,9 @@ func (s *service) Register(server *grpc.Server) {
 	RegisterObservatoryServiceServer(server, s)
 }
 
-func NewService(ctx context.Context, _ *Config) (commander.Service, error) {
-	observer := runtime.MustFromContext(ctx).Observatory
-	if observer == nil {
+func NewService(_ context.Context, _ *Config, deps Deps) (commander.Service, error) {
+	if deps.Observatory == nil {
 		return nil, errors.New("observatory service requires an observatory")
 	}
-	return &service{observatory: observer}, nil
+	return &service{observatory: deps.Observatory}, nil
 }

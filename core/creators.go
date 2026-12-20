@@ -108,11 +108,11 @@ var ProxyOutbounds = map[string]ProxyOutboundCreator{
 // each instance copies the table when it is built. Prefer Builder.AddCommandService, which leaves the table alone.
 var CommandServices = map[string]CommandServiceCreator{
 	serial.GetMessageType((*commander.ReflectionConfig)(nil)): NewCommandServiceCreator(commander.NewReflectionService),
-	serial.GetMessageType((*logcommand.Config)(nil)):          NewCommandServiceCreator(logcommand.NewService),
-	serial.GetMessageType((*observatorycommand.Config)(nil)):  NewCommandServiceCreator(observatorycommand.NewService),
+	serial.GetMessageType((*logcommand.Config)(nil)):          NewCommandServiceCreator(withDeps(logcommand.NewService, logCommandDeps)),
+	serial.GetMessageType((*observatorycommand.Config)(nil)):  NewCommandServiceCreator(withDeps(observatorycommand.NewService, observatoryCommandDeps)),
 	serial.GetMessageType((*proxymancommand.Config)(nil)):     NewCommandServiceCreator(proxymancommand.NewService),
-	serial.GetMessageType((*routercommand.Config)(nil)):       NewCommandServiceCreator(routercommand.NewService),
-	serial.GetMessageType((*statscommand.Config)(nil)):        NewCommandServiceCreator(statscommand.NewService),
+	serial.GetMessageType((*routercommand.Config)(nil)):       NewCommandServiceCreator(withDeps(routercommand.NewService, routerCommandDeps)),
+	serial.GetMessageType((*statscommand.Config)(nil)):        NewCommandServiceCreator(withDeps(statscommand.NewService, statsCommandDeps)),
 }
 
 // NewInboundCreator returns the creator of an inbound proxy built by build
@@ -216,6 +216,18 @@ func wireguardDeps(ctx context.Context) wireguard.Deps {
 		return wireguard.Deps{}
 	}
 	return wireguard.Deps{Policy: policyOf(s), DNS: s.DNS, Dispatcher: s.Dispatcher}
+}
+
+func logCommandDeps(s *Instance) logcommand.Deps { return logcommand.Deps{Logger: s.Logger} }
+
+func statsCommandDeps(s *Instance) statscommand.Deps { return statscommand.Deps{Stats: s.Stats} }
+
+func routerCommandDeps(s *Instance) routercommand.Deps {
+	return routercommand.Deps{Router: s.Router}
+}
+
+func observatoryCommandDeps(s *Instance) observatorycommand.Deps {
+	return observatorycommand.Deps{Observatory: s.Observatory}
 }
 
 // policyOf returns the instance's policy manager, or nil, not a typed nil,

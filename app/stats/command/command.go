@@ -8,7 +8,7 @@ import (
 
 	"github.com/xtls/xray-core/app/commander"
 	feature_stats "github.com/xtls/xray-core/app/stats"
-	xruntime "github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/common/errors"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -221,6 +221,9 @@ func (s *service) Register(server *grpc.Server) {
 	server.RegisterService(&vCoreDesc, ss)
 }
 
-func NewService(ctx context.Context, _ *Config) (commander.Service, error) {
-	return &service{statsManager: xruntime.MustFromContext(ctx).Stats}, nil
+func NewService(_ context.Context, _ *Config, deps Deps) (commander.Service, error) {
+	if deps.Stats == nil {
+		return nil, errors.New("stats service requires a stats manager")
+	}
+	return &service{statsManager: deps.Stats}, nil
 }

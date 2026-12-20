@@ -6,7 +6,6 @@ import (
 	"github.com/xtls/xray-core/app/commander"
 	"github.com/xtls/xray-core/app/log"
 	"github.com/xtls/xray-core/common/errors"
-	"github.com/xtls/xray-core/core/runtime"
 	grpc "google.golang.org/grpc"
 )
 
@@ -44,6 +43,9 @@ func (s *service) Register(server *grpc.Server) {
 	server.RegisterService(&vCoreDesc, ls)
 }
 
-func NewService(ctx context.Context, _ *Config) (commander.Service, error) {
-	return &service{logger: runtime.MustFromContext(ctx).Logger}, nil
+func NewService(_ context.Context, _ *Config, deps Deps) (commander.Service, error) {
+	if deps.Logger == nil {
+		return nil, errors.New("logger service requires a logger")
+	}
+	return &service{logger: deps.Logger}, nil
 }
