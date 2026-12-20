@@ -4,6 +4,8 @@ import (
 	"io"
 	"log"
 	"os"
+	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/xtls/xray-core/common/platform"
@@ -25,6 +27,9 @@ type generalLogger struct {
 	buffer  chan Message
 	access  *semaphore.Instance
 	done    *done.Instance
+	// dropped counts messages dropped because buffer was full, since the
+	// last report.
+	dropped atomic.Uint64
 }
 
 type serverityLogger struct {
@@ -88,9 +93,10 @@ func (l *generalLogger) run() {
 	for {
 		select {
 		case <-l.done.Wait():
+			l.drain(logger)
 			return
 		case msg := <-l.buffer:
-			logger.Write(msg.String() + platform.LineSeparator())
+			l.write(logger, msg)
 			dataWritten = true
 		case <-ticker.C:
 			if !dataWritten {
@@ -101,10 +107,37 @@ func (l *generalLogger) run() {
 	}
 }
 
+// write writes msg, after reporting the messages dropped since the last
+// report, if any.
+func (l *generalLogger) write(logger Writer, msg Message) {
+	l.reportDropped(logger)
+	logger.Write(msg.String() + platform.LineSeparator())
+}
+
+func (l *generalLogger) reportDropped(logger Writer) {
+	if n := l.dropped.Swap(0); n > 0 {
+		logger.Write("[Warning] " + strconv.FormatUint(n, 10) + " log messages dropped: logging cannot keep up" + platform.LineSeparator())
+	}
+}
+
+// drain writes what is left in the buffer, without waiting for more.
+func (l *generalLogger) drain(logger Writer) {
+	for {
+		select {
+		case msg := <-l.buffer:
+			l.write(logger, msg)
+		default:
+			l.reportDropped(logger)
+			return
+		}
+	}
+}
+
 func (l *generalLogger) Handle(msg Message) {
 	select {
 	case l.buffer <- msg:
 	default:
+		l.dropped.Add(1)
 	}
 
 	select {
@@ -114,8 +147,22 @@ func (l *generalLogger) Handle(msg Message) {
 	}
 }
 
+// Close stops the logger. It waits, at most a second, for what is buffered
+// to be written.
 func (l *generalLogger) Close() error {
-	return l.done.Close()
+	err := l.done.Close()
+	select {
+	case <-l.access.Wait():
+		if len(l.buffer) > 0 {
+			// Nothing is writing, but messages are left: write them here.
+			// run gives the permit back.
+			l.run()
+		} else {
+			l.access.Signal()
+		}
+	case <-time.After(time.Second):
+	}
+	return err
 }
 
 type consoleLogWriter struct {
