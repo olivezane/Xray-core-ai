@@ -59,34 +59,39 @@ type Decision struct {
 	outboundTag, ruleTag                     string
 }
 
-// Snapshot copies route as decided via v. The rule index comes from a
-// route that has one (the router's own), and is -1 otherwise or when v is
-// not ByRule.
-func Snapshot(route routing.Route, v Via) *Decision {
+// Snapshot copies a decision to send conn to outboundTag via v. The
+// connection is read from conn only: the router's route may wrap it in a
+// context that resolves the target on demand, and a watcher must not make
+// the decision query DNS. rule, the route a rule or the script chose (nil
+// otherwise), gives the rule tag, the rule index if it has one, and the
+// outbound group tags.
+func Snapshot(conn routing.Context, v Via, outboundTag string, rule routing.Route) *Decision {
 	d := &Decision{
-		Time:              time.Now(),
-		Via:               v,
-		RuleIndex:         -1,
-		inboundTag:        route.GetInboundTag(),
-		targetDomain:      route.GetTargetDomain(),
-		protocol:          route.GetProtocol(),
-		user:              route.GetUser(),
-		sourceIPs:         cloneIPs(route.GetSourceIPs()),
-		targetIPs:         cloneIPs(route.GetTargetIPs()),
-		localIPs:          cloneIPs(route.GetLocalIPs()),
-		sourcePort:        route.GetSourcePort(),
-		targetPort:        route.GetTargetPort(),
-		localPort:         route.GetLocalPort(),
-		vlessRoute:        route.GetVlessRoute(),
-		network:           route.GetNetwork(),
-		attributes:        maps.Clone(route.GetAttributes()),
-		skipDNSResolve:    route.GetSkipDNSResolve(),
-		outboundGroupTags: slices.Clone(route.GetOutboundGroupTags()),
-		outboundTag:       route.GetOutboundTag(),
-		ruleTag:           route.GetRuleTag(),
+		Time:           time.Now(),
+		Via:            v,
+		RuleIndex:      -1,
+		inboundTag:     conn.GetInboundTag(),
+		targetDomain:   conn.GetTargetDomain(),
+		protocol:       conn.GetProtocol(),
+		user:           conn.GetUser(),
+		sourceIPs:      cloneIPs(conn.GetSourceIPs()),
+		targetIPs:      cloneIPs(conn.GetTargetIPs()),
+		localIPs:       cloneIPs(conn.GetLocalIPs()),
+		sourcePort:     conn.GetSourcePort(),
+		targetPort:     conn.GetTargetPort(),
+		localPort:      conn.GetLocalPort(),
+		vlessRoute:     conn.GetVlessRoute(),
+		network:        conn.GetNetwork(),
+		attributes:     maps.Clone(conn.GetAttributes()),
+		skipDNSResolve: conn.GetSkipDNSResolve(),
+		outboundTag:    outboundTag,
 	}
-	if indexed, ok := route.(interface{ GetRuleIndex() int }); ok && v == ByRule {
-		d.RuleIndex = indexed.GetRuleIndex()
+	if rule != nil {
+		d.ruleTag = rule.GetRuleTag()
+		d.outboundGroupTags = slices.Clone(rule.GetOutboundGroupTags())
+		if indexed, ok := rule.(interface{ GetRuleIndex() int }); ok {
+			d.RuleIndex = indexed.GetRuleIndex()
+		}
 	}
 	return d
 }

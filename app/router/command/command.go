@@ -85,7 +85,7 @@ func (s *routingServer) TestRoute(ctx context.Context, request *TestRouteRequest
 		return nil, err
 	}
 	if request.PublishResult && s.feed != nil {
-		s.feed.Publish(decisions.Snapshot(route, decisions.ByRule))
+		s.feed.Publish(decisions.Snapshot(AsRoutingContext(request.RoutingContext), decisions.ByRule, route.GetOutboundTag(), route))
 	} else if request.PublishResult && s.routingStats != nil {
 		publishCtx, _ := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
 		s.routingStats.Publish(publishCtx, route)

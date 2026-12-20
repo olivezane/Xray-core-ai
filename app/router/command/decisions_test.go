@@ -66,8 +66,8 @@ func TestSubscribeRoutingStatsStreamsTheDecisionFeed(t *testing.T) {
 	waitFor(t, "the stream to subscribe", feed.Active)
 
 	ruled := AsRoutingRoute(&RoutingContext{InboundTag: "socks", TargetDomain: "example.com", TargetPort: 443, OutboundTag: "proxy"})
-	feed.Publish(decisions.Snapshot(indexedRoute{ruled, 2}, decisions.ByRule))
-	feed.Publish(decisions.Snapshot(AsRoutingRoute(&RoutingContext{TargetPort: 80, OutboundTag: "direct"}), decisions.ByDefault))
+	feed.Publish(decisions.Snapshot(ruled, decisions.ByRule, "proxy", indexedRoute{ruled, 2}))
+	feed.Publish(decisions.Snapshot(AsRoutingRoute(&RoutingContext{TargetPort: 80}), decisions.ByDefault, "direct", nil))
 
 	msg, err := stream.Recv()
 	if err != nil {

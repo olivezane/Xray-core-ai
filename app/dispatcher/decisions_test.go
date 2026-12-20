@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	routingsession "github.com/xtls/xray-core/app/router/session"
 	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
@@ -56,5 +57,18 @@ func TestDispatchPublishesDecisions(t *testing.T) {
 				t.Fatal("no decision published")
 			}
 		})
+	}
+}
+
+func TestPublishDecisionWithoutWatchersDoesNotAllocate(t *testing.T) {
+	ctx := session.ContextWithInbound(context.Background(), &session.Inbound{Tag: "socks"})
+	link := routingsession.AsRoutingContext(session.ContextWithOutbounds(ctx, []*session.Outbound{{}}))
+	for name, feed := range map[string]*decisions.Feed{"nil feed": nil, "no watcher": new(decisions.Feed)} {
+		d := &DefaultDispatcher{feed: feed}
+		if allocs := testing.AllocsPerRun(100, func() {
+			d.publishDecision(link, decisions.ByDefault, "direct", nil)
+		}); allocs != 0 {
+			t.Errorf("%s: %v allocations per unwatched decision", name, allocs)
+		}
 	}
 }

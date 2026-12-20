@@ -43,7 +43,7 @@ type indexedRoute struct {
 func (r indexedRoute) GetRuleIndex() int { return r.index }
 
 func decision(domain string) *decisions.Decision {
-	return decisions.Snapshot(&fakeRoute{domain: domain, outbound: "direct"}, decisions.ByRule)
+	return decisions.Snapshot(&fakeRoute{domain: domain}, decisions.ByDefault, "direct", nil)
 }
 
 func TestFeedWithoutSubscribersIsInactive(t *testing.T) {
@@ -122,7 +122,7 @@ func TestSnapshotKeepsValuesAfterSourceChanges(t *testing.T) {
 		targetIPs: []net.IP{net.ParseIP("1.2.3.4")}, attrs: map[string]string{":method": "GET"},
 		groups: []string{"balancer"},
 	}
-	d := decisions.Snapshot(indexedRoute{route, 3}, decisions.ByRule)
+	d := decisions.Snapshot(route, decisions.ByRule, "proxy", indexedRoute{route, 3})
 	route.domain, route.outbound = "changed.example", "direct"
 	route.targetIPs[0] = net.ParseIP("9.9.9.9")
 	route.attrs[":method"] = "POST"
@@ -143,7 +143,27 @@ func TestSnapshotKeepsValuesAfterSourceChanges(t *testing.T) {
 	if d.Time.IsZero() {
 		t.Error("snapshot has no time")
 	}
-	if got := decisions.Snapshot(route, decisions.ByDefault).RuleIndex; got != -1 {
+	if got := decisions.Snapshot(route, decisions.ByDefault, "direct", nil).RuleIndex; got != -1 {
 		t.Errorf("rule index without a matched rule = %d, want -1", got)
+	}
+}
+
+// lazyRoute stands for a route whose context resolves the target on demand
+// (IPOnDemand): reading its connection fields could query DNS.
+type lazyRoute struct{ *fakeRoute }
+
+func (lazyRoute) GetTargetIPs() []net.IP  { panic("the snapshot read the rule route's target IPs") }
+func (lazyRoute) GetTargetDomain() string { panic("the snapshot read the rule route's connection") }
+
+func TestSnapshotTakesTheConnectionFromConnNotFromTheRule(t *testing.T) {
+	conn := &fakeRoute{inbound: "socks", domain: "example.com"}
+	rule := indexedRoute{&fakeRoute{ruleTag: "proxied", groups: []string{"balancer"}}, 1}
+	d := decisions.Snapshot(conn, decisions.ByRule, "proxy", lazyRoute{rule.fakeRoute})
+	if d.GetTargetDomain() != "example.com" || d.GetTargetIPs() != nil || d.GetOutboundTag() != "proxy" {
+		t.Errorf("snapshot = domain %q, ips %v, outbound %q", d.GetTargetDomain(), d.GetTargetIPs(), d.GetOutboundTag())
+	}
+	d = decisions.Snapshot(conn, decisions.ByRule, "proxy", rule)
+	if d.GetRuleTag() != "proxied" || d.RuleIndex != 1 || d.GetOutboundGroupTags()[0] != "balancer" {
+		t.Errorf("rule = %q #%d groups %v", d.GetRuleTag(), d.RuleIndex, d.GetOutboundGroupTags())
 	}
 }
