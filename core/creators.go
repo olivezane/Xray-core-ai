@@ -224,7 +224,7 @@ func logCommandDeps(s *Instance) logcommand.Deps { return logcommand.Deps{Logger
 func statsCommandDeps(s *Instance) statscommand.Deps { return statscommand.Deps{Stats: s.Stats} }
 
 func routerCommandDeps(s *Instance) routercommand.Deps {
-	return routercommand.Deps{Router: s.Router}
+	return routercommand.Deps{Router: s.Router, Decisions: s.Decisions}
 }
 
 func observatoryCommandDeps(s *Instance) observatorycommand.Deps {

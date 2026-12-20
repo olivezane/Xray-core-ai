@@ -18,6 +18,7 @@ import (
 	"github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/app/router"
+	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/app/version"
 	"github.com/xtls/xray-core/common"
@@ -242,6 +243,7 @@ func initInstanceWithConfig(s *Instance, apps appConfig, config *Config) error {
 	if err != nil {
 		return err
 	}
+	s.Decisions = new(decisions.Feed)
 	var dispatch *dispatcher.DefaultDispatcher
 	if apps.dispatcher != nil {
 		dispatch = new(dispatcher.DefaultDispatcher)
@@ -285,7 +287,7 @@ func initInstanceWithConfig(s *Instance, apps appConfig, config *Config) error {
 		}
 	}
 	if dispatch != nil {
-		dispatch.Init(s.Outbound, s.Router, s.Policy, s.Stats, s.FakeDNS, nil)
+		dispatch.Init(s.Outbound, s.Router, s.Policy, s.Stats, s.FakeDNS, s.Decisions)
 		s.AddComponents(dispatch)
 	}
 

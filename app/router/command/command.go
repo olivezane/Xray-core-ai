@@ -7,6 +7,7 @@ import (
 	"github.com/xtls/xray-core/app/commander"
 	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/app/routing"
+	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common/errors"
 	"google.golang.org/grpc"
@@ -16,6 +17,9 @@ import (
 type routingServer struct {
 	router       *router.Router
 	routingStats stats.Channel
+	// feed, when set, replaces routingStats: it carries the instance's
+	// routing decisions.
+	feed *decisions.Feed
 }
 
 func (s *routingServer) GetBalancerInfo(ctx context.Context, request *GetBalancerInfoRequest) (*GetBalancerInfoResponse, error) {
@@ -80,14 +84,23 @@ func (s *routingServer) TestRoute(ctx context.Context, request *TestRouteRequest
 	if err != nil {
 		return nil, err
 	}
-	if request.PublishResult && s.routingStats != nil {
+	if request.PublishResult && s.feed != nil {
+		s.feed.Publish(decisions.Snapshot(route, decisions.ByRule))
+	} else if request.PublishResult && s.routingStats != nil {
 		publishCtx, _ := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
 		s.routingStats.Publish(publishCtx, route)
 	}
 	return AsProtobufMessage(request.FieldSelectors)(route), nil
 }
 
+// decisionBuffer is how many decisions a watcher may fall behind before it
+// loses some.
+const decisionBuffer = 1024
+
 func (s *routingServer) SubscribeRoutingStats(request *SubscribeRoutingStatsRequest, stream RoutingService_SubscribeRoutingStatsServer) error {
+	if s.feed != nil {
+		return s.streamDecisions(request, stream)
+	}
 	if s.routingStats == nil {
 		return errors.New("Routing statistics not enabled.")
 	}
@@ -117,14 +130,33 @@ func (s *routingServer) SubscribeRoutingStats(request *SubscribeRoutingStatsRequ
 	}
 }
 
+// streamDecisions sends the instance's routing decisions until the client
+// goes away.
+func (s *routingServer) streamDecisions(request *SubscribeRoutingStatsRequest, stream RoutingService_SubscribeRoutingStatsServer) error {
+	genMessage := AsProtobufMessage(request.FieldSelectors)
+	sub := s.feed.Subscribe(decisionBuffer)
+	defer sub.Close()
+	for {
+		select {
+		case d := <-sub.C():
+			if err := stream.Send(genMessage(d)); err != nil {
+				return err
+			}
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		}
+	}
+}
+
 func (s *routingServer) mustEmbedUnimplementedRoutingServiceServer() {}
 
 type service struct {
 	router *router.Router
+	feed   *decisions.Feed
 }
 
 func (s *service) Register(server *grpc.Server) {
-	rs := NewRoutingServer(s.router, nil)
+	rs := &routingServer{router: s.router, feed: s.feed}
 	RegisterRoutingServiceServer(server, rs)
 
 	// For compatibility purposes
@@ -137,5 +169,5 @@ func NewService(_ context.Context, _ *Config, deps Deps) (commander.Service, err
 	if deps.Router == nil {
 		return nil, errors.New("routing service requires a router")
 	}
-	return &service{router: deps.Router}, nil
+	return &service{router: deps.Router, feed: deps.Decisions}, nil
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/xtls/xray-core/app/routing"
+	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/common/net"
 )
 
@@ -75,6 +76,22 @@ var fieldMap = map[string]func(*RoutingContext, routing.Route){
 	"attributes":     func(s *RoutingContext, r routing.Route) { s.Attributes = r.GetAttributes() },
 	"outbound_group": func(s *RoutingContext, r routing.Route) { s.OutboundGroupTags = r.GetOutboundGroupTags() },
 	"outbound":       func(s *RoutingContext, r routing.Route) { s.OutboundTag = r.GetOutboundTag() },
+	"rule":           ruleFields,
+}
+
+// ruleFields fills in which rule matched and how the outbound was chosen,
+// as far as the route knows it.
+func ruleFields(s *RoutingContext, r routing.Route) {
+	s.RuleTag = r.GetRuleTag()
+	if indexed, ok := r.(interface{ GetRuleIndex() int }); ok {
+		if i := indexed.GetRuleIndex(); i >= 0 {
+			index := int32(i)
+			s.RuleIndex = &index
+		}
+	}
+	if d, ok := r.(*decisions.Decision); ok {
+		s.Via = d.Via.String()
+	}
 }
 
 // AsProtobufMessage takes selectors of fields and returns a function to convert routing.Route to protobuf RoutingContext.

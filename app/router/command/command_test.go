@@ -363,7 +363,7 @@ func TestServiceTestRoute(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if r := cmp.Diff(route, tc, cmpopts.IgnoreUnexported(RoutingContext{})); r != "" {
+				if r := cmp.Diff(route, tc, cmpopts.IgnoreUnexported(RoutingContext{}), cmpopts.IgnoreFields(RoutingContext{}, "RuleIndex")); r != "" {
 					t.Error(r)
 				}
 			}
@@ -400,7 +400,7 @@ func TestServiceTestRoute(t *testing.T) {
 				select { // Check that routing result has been published to statistics channel
 				case msg, received := <-sub:
 					if route, ok := msg.(routing.Route); received && ok {
-						if r := cmp.Diff(AsProtobufMessage(nil)(route), tc, cmpopts.IgnoreUnexported(RoutingContext{})); r != "" {
+						if r := cmp.Diff(AsProtobufMessage(nil)(route), tc, cmpopts.IgnoreUnexported(RoutingContext{}), cmpopts.IgnoreFields(RoutingContext{}, "RuleIndex")); r != "" {
 							t.Error(r)
 						}
 					} else {

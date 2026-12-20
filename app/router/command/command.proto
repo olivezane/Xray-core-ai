@@ -28,6 +28,14 @@ message RoutingContext {
   repeated bytes LocalIPs = 13;
   uint32 LocalPort = 14;
   uint32 VlessRoute = 15;
+  // RuleTag is the tag of the matched routing rule, if it has one.
+  string RuleTag = 16;
+  // RuleIndex is the position of the matched rule in the router's rule list
+  // at the time; unset when no rule matched or it is not known.
+  optional int32 RuleIndex = 17;
+  // Via says how a watched decision chose its outbound: "rule", "default"
+  // (no rule matched) or "forced" (by the platform); empty otherwise.
+  string Via = 18;
 }
 
 // SubscribeRoutingStatsRequest subscribes to routing statistics channel if

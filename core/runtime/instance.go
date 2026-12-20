@@ -14,6 +14,7 @@ import (
 	"github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/app/routing"
+	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"
@@ -84,6 +85,9 @@ type Instance struct {
 	FakeDNS     dnstypes.FakeDNSEngine
 	Observatory observatory.Observatory
 	Logger      *log.Instance
+	// Decisions carries the routing decisions of the instance's dispatcher
+	// to whoever watches them.
+	Decisions   *decisions.Feed
 	AddInbound  func(*configpb.InboundHandlerConfig) error
 	AddOutbound func(*configpb.OutboundHandlerConfig) error
 }
