@@ -2,6 +2,7 @@ package log
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/xtls/xray-core/common/serial"
@@ -21,19 +22,39 @@ const (
 )
 
 type AccessMessage struct {
+	// ID is the connection ID, as the error log prints it; 0 means none.
+	ID     uint32
 	From   interface{}
 	To     interface{}
 	Status AccessStatus
 	Reason interface{}
 	Email  string
+	// Detour is what the brackets show: "inbound -> outbound".
 	Detour string
+	// Route says why the outbound was chosen: "default", "forced",
+	// "rule #0", `rule "tag" (#0)`.
+	Route string
+}
+
+// netAddrer is net.Destination, which this package cannot import.
+type netAddrer interface {
+	NetAddr() string
 }
 
 func (m *AccessMessage) String() string {
 	builder := strings.Builder{}
+	if m.ID != 0 {
+		builder.WriteByte('[')
+		builder.WriteString(strconv.FormatUint(uint64(m.ID), 10))
+		builder.WriteString("] ")
+	}
 	builder.WriteString("from")
 	builder.WriteByte(' ')
-	builder.WriteString(serial.ToString(m.From))
+	if from, ok := m.From.(netAddrer); ok {
+		builder.WriteString(from.NetAddr())
+	} else {
+		builder.WriteString(serial.ToString(m.From))
+	}
 	builder.WriteByte(' ')
 	builder.WriteString(string(m.Status))
 	builder.WriteByte(' ')
@@ -43,6 +64,10 @@ func (m *AccessMessage) String() string {
 		builder.WriteString(" [")
 		builder.WriteString(m.Detour)
 		builder.WriteByte(']')
+	}
+	if len(m.Route) > 0 {
+		builder.WriteByte(' ')
+		builder.WriteString(m.Route)
 	}
 
 	if reason := serial.ToString(m.Reason); len(reason) > 0 {
