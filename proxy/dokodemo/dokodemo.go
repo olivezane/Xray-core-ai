@@ -259,7 +259,7 @@ func (w *PacketWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 					w.mark,
 				)
 				if err != nil {
-					errors.LogInfo(context.Background(), err.Error())
+					errors.LogInfo(context.Background(), err)
 					b.Release()
 					continue
 				}
@@ -267,7 +267,7 @@ func (w *PacketWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 			}
 			_, err = conn.WriteTo(b.Bytes(), w.back)
 			if err != nil {
-				errors.LogInfo(context.Background(), err.Error())
+				errors.LogInfo(context.Background(), err)
 				w.conns[*b.UDP] = nil
 				conn.Close()
 			}

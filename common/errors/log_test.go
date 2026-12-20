@@ -1,0 +1,62 @@
+package errors_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+
+	c "github.com/xtls/xray-core/common/ctx"
+	. "github.com/xtls/xray-core/common/errors"
+	"github.com/xtls/xray-core/common/log"
+	"github.com/xtls/xray-core/common/serial"
+)
+
+type captureHandler struct {
+	sync.Mutex
+	lines []string
+}
+
+func (h *captureHandler) Handle(msg log.Message) {
+	if m, ok := msg.(*log.GeneralMessage); ok {
+		h.Lock()
+		h.lines = append(h.lines, serial.ToString(m.Content))
+		h.Unlock()
+	}
+}
+
+func capture(t *testing.T) *captureHandler {
+	h := &captureHandler{}
+	t.Cleanup(log.PushHandler(h))
+	return h
+}
+
+func TestLogLoneErrorHasOneCaller(t *testing.T) {
+	h := capture(t)
+	LogInfo(c.ContextWithID(context.Background(), 5), New("a").Base(New("b")))
+	want := "[5] common/errors_test: a > common/errors_test: b"
+	if len(h.lines) != 1 || h.lines[0] != want {
+		t.Errorf("logged %q, want [%q]", h.lines, want)
+	}
+}
+
+func TestLogLoneErrorDoesNotMutate(t *testing.T) {
+	h := capture(t)
+	err := New("a")
+	LogInfo(c.ContextWithID(context.Background(), 5), err)
+	LogInfo(c.ContextWithID(context.Background(), 6), err)
+	if got := err.Error(); got != "common/errors_test: a" {
+		t.Errorf("logged error now prints %q", got)
+	}
+	if len(h.lines) != 2 || h.lines[1] != "[6] common/errors_test: a" {
+		t.Errorf("logged %q", h.lines)
+	}
+}
+
+func TestDeprecatedFeatureWarningCaller(t *testing.T) {
+	h := capture(t)
+	PrintDeprecatedFeatureWarning("x", "")
+	if len(h.lines) != 1 || !strings.HasPrefix(h.lines[0], "common/errors_test: This feature x is deprecated") {
+		t.Errorf("logged %q", h.lines)
+	}
+}

@@ -216,7 +216,7 @@ func (h *Handler) Dispatch(ctx context.Context, link *buf.Link) {
 		// Ensure outbound ray is properly closed.
 		err := errors.New("failed to process outbound traffic").Base(err)
 		session.SubmitOutboundErrorToOriginator(ctx, err)
-		errors.LogInfo(ctx, err.Error())
+		errors.LogInfo(ctx, err)
 		common.Interrupt(writer)
 	} else {
 		if errC != nil && goerrors.Is(errC, io.ErrClosedPipe) {

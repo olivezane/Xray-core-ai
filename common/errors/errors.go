@@ -128,6 +128,16 @@ func doLog(ctx context.Context, inner error, severity log.Severity, msg ...inter
 	if log.GetSeverity() < severity {
 		return
 	}
+	if inner == nil && len(msg) == 1 {
+		if e, ok := msg[0].(*Error); ok {
+			// Log the error as it is, so its caller is not repeated under
+			// ours. A copy, since the prefix is ours to add.
+			cp := *e
+			cp.prefix = append([]interface{}(nil), e.prefix...)
+			recordWithID(ctx, severity, &cp)
+			return
+		}
+	}
 	pc, _, _, _ := runtime.Caller(2)
 	details := runtime.FuncForPC(pc).Name()
 	if len(details) >= trim {
@@ -142,6 +152,11 @@ func doLog(ctx context.Context, inner error, severity log.Severity, msg ...inter
 		caller:  details,
 		inner:   inner,
 	}
+	recordWithID(ctx, severity, err)
+}
+
+// recordWithID records err, prefixed with the connection ID ctx carries.
+func recordWithID(ctx context.Context, severity log.Severity, err *Error) {
 	if ctx != nil && ctx != context.Background() {
 		id := uint32(c.IDFromContext(ctx))
 		if id > 0 {

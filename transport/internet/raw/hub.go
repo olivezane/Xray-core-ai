@@ -113,7 +113,7 @@ func (v *Listener) handle(conn net.Conn) {
 		realityConn, err := reality.Server(ctx, conn, v.realityConfig)
 		if err != nil {
 			_ = closeRaw()
-			errors.LogInfo(ctx, err.Error())
+			errors.LogInfo(ctx, err)
 			return
 		}
 		conn = realityConn
