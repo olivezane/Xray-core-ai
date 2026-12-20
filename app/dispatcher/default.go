@@ -462,7 +462,11 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 		routeDesc = describeRoute(decisions.ByDefault, "", -1)
 		d.publishDecision(routingLink, decisions.ByDefault, handler.Tag(), nil, false)
 	}
-	errors.LogInfo(ctx, "routing ", destination, " to [", handler.Tag(), "]: ", routeDesc)
+	if tag := handler.Tag(); tag != "" {
+		errors.LogInfo(ctx, "routing ", destination, " to [", tag, "]: ", routeDesc)
+	} else {
+		errors.LogInfo(ctx, "routing ", destination, " to the untagged outbound: ", routeDesc)
+	}
 
 	ob.Tag = handler.Tag()
 	if accessMessage := log.AccessMessageFromContext(ctx); accessMessage != nil {

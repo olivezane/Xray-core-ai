@@ -2,11 +2,14 @@ package dispatcher
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"testing"
 
 	c "github.com/xtls/xray-core/common/ctx"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
 )
 
@@ -46,5 +49,38 @@ func TestDispatchAccessMessage(t *testing.T) {
 					msg.ID, msg.Detour, msg.Route, tc.wantDetour, tc.wantRoute)
 			}
 		})
+	}
+}
+
+type routingLineCapture struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (h *routingLineCapture) Handle(msg log.Message) {
+	if m, ok := msg.(*log.GeneralMessage); ok {
+		if s := serial.ToString(m.Content); strings.Contains(s, "routing ") {
+			h.mu.Lock()
+			h.lines = append(h.lines, s)
+			h.mu.Unlock()
+		}
+	}
+}
+
+func TestRoutingLineUntaggedOutbound(t *testing.T) {
+	h := &routingLineCapture{}
+	t.Cleanup(log.PushHandler(h))
+	f := newDispatcherFixture(t)
+	f.handlers["a"].tag = ""
+	dest := net.TCPDestination(net.IPAddress([]byte{1, 2, 3, 4}), 80)
+	ctx := session.ContextWithInbound(context.Background(), &session.Inbound{Tag: "socks"})
+	if record, _ := dispatchEntries["Dispatch"](t, f, ctx, dest, []byte("hello")); record == nil {
+		t.Fatal("no handler took the connection")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	want := "app/dispatcher: routing tcp:1.2.3.4:80 to the untagged outbound: default"
+	if len(h.lines) != 1 || h.lines[0] != want {
+		t.Errorf("routing lines %q, want [%q]", h.lines, want)
 	}
 }
