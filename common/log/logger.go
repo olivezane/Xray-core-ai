@@ -151,16 +151,25 @@ func (l *generalLogger) Handle(msg Message) {
 // to be written.
 func (l *generalLogger) Close() error {
 	err := l.done.Close()
+	timeout := time.After(time.Second)
 	select {
 	case <-l.access.Wait():
-		if len(l.buffer) > 0 {
-			// Nothing is writing, but messages are left: write them here.
-			// run gives the permit back.
-			l.run()
-		} else {
+		if len(l.buffer) == 0 {
 			l.access.Signal()
+			break
 		}
-	case <-time.After(time.Second):
+		// Nothing is writing, but messages are left: write them, within
+		// the same bound. run gives the permit back.
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			l.run()
+		}()
+		select {
+		case <-finished:
+		case <-timeout:
+		}
+	case <-timeout:
 	}
 	return err
 }
