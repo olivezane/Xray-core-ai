@@ -1,6 +1,7 @@
 package retry_test
 
 import (
+	goerrors "errors"
 	"testing"
 	"time"
 
@@ -69,7 +70,7 @@ func TestRetryExhausted(t *testing.T) {
 	})
 	duration := time.Since(startTime)
 
-	if errors.Cause(err) != ErrRetryFailed {
+	if !goerrors.Is(err, ErrRetryFailed) {
 		t.Error("cause: ", err)
 	}
 
@@ -87,10 +88,46 @@ func TestExponentialBackoff(t *testing.T) {
 	})
 	duration := time.Since(startTime)
 
-	if errors.Cause(err) != ErrRetryFailed {
+	if !goerrors.Is(err, ErrRetryFailed) {
 		t.Error("cause: ", err)
 	}
 	if v := int64(duration / time.Millisecond); v < 4000 {
 		t.Error("duration: ", v)
+	}
+}
+
+func TestRetryErrorText(t *testing.T) {
+	err := Timed(3, 0).On(func() error {
+		return errorTestOnly
+	})
+	if want := "common/retry: failed after 3 attempts > " + errorTestOnly.Error(); err.Error() != want {
+		t.Errorf("error = %q, want %q", err.Error(), want)
+	}
+	if errors.Cause(err) != errorTestOnly {
+		t.Errorf("cause = %v, want the last attempt's error", errors.Cause(err))
+	}
+}
+
+func TestRetryErrorKeepsEarlier(t *testing.T) {
+	e1, e2 := errors.New("first"), errors.New("second")
+	attempt := 0
+	err := Timed(3, 0).On(func() error {
+		attempt++
+		if attempt == 1 {
+			return e1
+		}
+		return e2
+	})
+	if want := "common/retry: failed after 3 attempts (earlier: " + e1.Error() + ") > " + e2.Error(); err.Error() != want {
+		t.Errorf("error = %q, want %q", err.Error(), want)
+	}
+}
+
+func TestRetryErrorIsThroughWrap(t *testing.T) {
+	err := Timed(2, 0).On(func() error {
+		return errorTestOnly
+	})
+	if !goerrors.Is(errors.New("outer").Base(err), ErrRetryFailed) {
+		t.Error("a wrapped retry error does not match ErrRetryFailed")
 	}
 }

@@ -1,6 +1,7 @@
 package retry // import "github.com/xtls/xray-core/common/retry"
 
 import (
+	"strings"
 	"time"
 
 	"github.com/xtls/xray-core/common/errors"
@@ -36,7 +37,34 @@ func (r *retryer) On(method func() error) error {
 		time.Sleep(time.Duration(delay) * time.Millisecond)
 		attempt++
 	}
-	return errors.New(accumulatedError).Base(ErrRetryFailed)
+	last := accumulatedError[len(accumulatedError)-1]
+	var earlier strings.Builder
+	for i, err := range accumulatedError[:len(accumulatedError)-1] {
+		if i == 0 {
+			earlier.WriteString(" (earlier: ")
+		} else {
+			earlier.WriteString("; ")
+		}
+		earlier.WriteString(err.Error())
+	}
+	if earlier.Len() > 0 {
+		earlier.WriteByte(')')
+	}
+	return retryError{errors.New("failed after ", r.totalAttempt, " attempts", earlier.String()).Base(last)}
+}
+
+// retryError reads "failed after N attempts > <last attempt's error>" and
+// matches ErrRetryFailed.
+type retryError struct {
+	err *errors.Error
+}
+
+func (e retryError) Error() string { return e.err.Error() }
+
+func (e retryError) Unwrap() error { return e.err.Unwrap() }
+
+func (retryError) Is(target error) bool {
+	return target == ErrRetryFailed
 }
 
 // Timed returns a retry strategy with fixed interval.
