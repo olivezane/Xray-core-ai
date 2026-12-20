@@ -195,7 +195,13 @@ func (p *Pool) Acquire(ctx context.Context) (*glua.LState, error) {
 		select {
 		case <-freed:
 		case <-ctx.Done():
-			err = ctx.Err()
+			// Without a context of its own the caller waits on the pool
+			// context, so this case and the next fire together on Close.
+			if p.ctx.Err() != nil {
+				err = ErrPoolClosed
+			} else {
+				err = ctx.Err()
+			}
 		case <-p.ctx.Done():
 			err = ErrPoolClosed
 		case <-timer.C:

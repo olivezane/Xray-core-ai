@@ -206,3 +206,37 @@ func TestPropagateCall(t *testing.T) {
 		t.Error("PropagateCall carried the call's cancellation")
 	}
 }
+
+// A waiter without a context of its own waits on the pool context, which
+// Close cancels: it must still report ErrPoolClosed, not context.Canceled.
+func TestPoolCloseReportsErrPoolClosedToWaitersWithoutContext(t *testing.T) {
+	for i := 0; i < 100; i++ {
+		pool := newBudgetPool(t, 10*time.Second, WithMaxActive(1))
+		state, err := pool.Acquire(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := pool.Acquire(nil)
+			done <- err
+		}()
+		waitForWaiters(t, pool, 1)
+		closed := make(chan struct{})
+		go func() {
+			pool.Close()
+			close(closed)
+		}()
+		var got error
+		select {
+		case got = <-done:
+		case <-time.After(2 * time.Second):
+			got = errors.New("Acquire is still waiting")
+		}
+		pool.Release(state, true)
+		<-closed
+		if !errors.Is(got, ErrPoolClosed) {
+			t.Fatalf("run %d: error = %v, want ErrPoolClosed", i, got)
+		}
+	}
+}
