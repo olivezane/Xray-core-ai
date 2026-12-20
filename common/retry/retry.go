@@ -54,14 +54,14 @@ func (r *retryer) On(method func() error) error {
 }
 
 // retryError reads "failed after N attempts > <last attempt's error>" and
-// matches ErrRetryFailed.
+// matches ErrRetryFailed. It is its own root cause, as before: callers treat
+// a root cause of io.EOF or io.ErrClosedPipe as a normal close, and a dial
+// that failed that way every time is still a failure.
 type retryError struct {
 	err *errors.Error
 }
 
 func (e retryError) Error() string { return e.err.Error() }
-
-func (e retryError) Unwrap() error { return e.err.Unwrap() }
 
 func (retryError) Is(target error) bool {
 	return target == ErrRetryFailed

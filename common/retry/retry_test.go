@@ -2,6 +2,7 @@ package retry_test
 
 import (
 	goerrors "errors"
+	"io"
 	"testing"
 	"time"
 
@@ -103,9 +104,6 @@ func TestRetryErrorText(t *testing.T) {
 	if want := "common/retry: failed after 3 attempts > " + errorTestOnly.Error(); err.Error() != want {
 		t.Errorf("error = %q, want %q", err.Error(), want)
 	}
-	if errors.Cause(err) != errorTestOnly {
-		t.Errorf("cause = %v, want the last attempt's error", errors.Cause(err))
-	}
 }
 
 func TestRetryErrorKeepsEarlier(t *testing.T) {
@@ -129,5 +127,17 @@ func TestRetryErrorIsThroughWrap(t *testing.T) {
 	})
 	if !goerrors.Is(errors.New("outer").Base(err), ErrRetryFailed) {
 		t.Error("a wrapped retry error does not match ErrRetryFailed")
+	}
+}
+
+// Callers treat a root cause of io.EOF as a normal close, so the attempts'
+// errors must not become the retry error's root cause: a dial that failed
+// with EOF five times is still a failure.
+func TestRetryCauseIsNotAttemptError(t *testing.T) {
+	err := Timed(2, 0).On(func() error {
+		return io.EOF
+	})
+	if cause := errors.Cause(err); cause == io.EOF || !goerrors.Is(cause, ErrRetryFailed) {
+		t.Errorf("cause = %v, want the retry error itself", cause)
 	}
 }
