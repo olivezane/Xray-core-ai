@@ -96,14 +96,20 @@ type textMessage string
 
 func (m textMessage) String() string { return string(m) }
 
-func TestMaskAddressWholeOnly(t *testing.T) {
+func TestMaskAddressShapes(t *testing.T) {
 	for _, tc := range []struct {
 		mask, in, want string
 	}{
-		{"half", "version 1.2.3.4.5", "version 1.2.3.4.5"},
 		{"half", "from 11.45.1.4:443 accepted", "from 11.45.*.*:443 accepted"},
-		{"full", "to [2001:db8::1]:443", "to [[Masked IPv6]]:443"},
 		{"full", "from 11.45.1.4:443", "from [Masked IPv4]:443"},
+		// A longer dotted run may be an address followed by more digits:
+		// mask the address, as privacy needs.
+		{"half", "dns 10.0.0.1.5353", "dns 10.0.*.*.5353"},
+		{"half", "010.001.001.001", "010.001.*.*"},
+		{"half", "Xray 26.11.9 started", "Xray 26.11.9 started"},
+		{"half", "999.1.2.3", "999.1.2.3"},
+		{"full", "to [2001:db8::1]:443", "to [Masked IPv6]:443"},
+		{"full", "to 2001:db8::1 now", "to [Masked IPv6] now"},
 	} {
 		m4, m6, err := log.ParseMaskAddress(tc.mask)
 		if err != nil {

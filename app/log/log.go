@@ -233,45 +233,70 @@ type MaskedMsgWrapper struct {
 }
 
 var (
-	// ipv4Regex finds runs of digits and dots; only runs that are a whole
-	// IPv4 address are masked, so "1.2.3.4.5" or a version stays as it is.
+	// ipv4Regex finds runs of digits and dots; maskIPv4 decides which hold
+	// an address.
 	ipv4Regex = regexp.MustCompile(`\d[\d.]*\d`)
 	ipv6Regex = regexp.MustCompile(`(?:[\da-fA-F]{0,4}:[\da-fA-F]{0,4}){2,7}`)
 )
 
 func (m *MaskedMsgWrapper) String() string {
-	str := m.Message.String()
+	masked := m.Message.String()
+	if m.Mask4 != 32 {
+		masked = ipv4Regex.ReplaceAllStringFunc(masked, m.maskIPv4)
+	}
+	if m.Mask6 != 128 {
+		masked = m.maskIPv6(masked)
+	}
+	return masked
+}
 
-	// Process ipv4
-	maskedMsg := ipv4Regex.ReplaceAllStringFunc(str, func(s string) string {
-		if m.Mask4 == 32 || strings.Count(s, ".") != 3 || net.ParseIP(s) == nil {
-			return s
+// maskIPv4 masks run, a run of digits and dots, when it starts with an IPv4
+// address (four parts of up to three digits, each at most 255, leading
+// zeros allowed); what follows the address, such as ".5353", is kept.
+func (m *MaskedMsgWrapper) maskIPv4(run string) string {
+	parts := strings.SplitN(run, ".", 5)
+	if len(parts) < 4 {
+		return run
+	}
+	for _, part := range parts[:4] {
+		if n, err := strconv.Atoi(part); err != nil || len(part) > 3 || n > 255 {
+			return run
 		}
-		if m.Mask4 == 0 {
-			return "[Masked IPv4]"
-		}
+	}
+	rest := ""
+	if len(parts) == 5 {
+		rest = "." + parts[4]
+	}
+	if m.Mask4 == 0 {
+		return "[Masked IPv4]" + rest
+	}
+	for i := m.Mask4 / 8; i < 4; i++ {
+		parts[i] = "*"
+	}
+	return strings.Join(parts[:4], ".") + rest
+}
 
-		parts := strings.Split(s, ".")
-		for i := m.Mask4 / 8; i < 4; i++ {
-			parts[i] = "*"
-		}
-		return strings.Join(parts, ".")
-	})
-
-	// process ipv6
-	maskedMsg = ipv6Regex.ReplaceAllStringFunc(maskedMsg, func(s string) string {
-		if m.Mask6 == 128 {
-			return s
-		}
+// maskIPv6 masks the IPv6 addresses in s. A fully masked address already in
+// brackets, as in "[2001:db8::1]:443", gets no second pair.
+func (m *MaskedMsgWrapper) maskIPv6(s string) string {
+	var b strings.Builder
+	last := 0
+	for _, loc := range ipv6Regex.FindAllStringIndex(s, -1) {
+		start, end := loc[0], loc[1]
+		repl := s[start:end]
 		if m.Mask6 == 0 {
-			return "[Masked IPv6]"
+			if start > 0 && s[start-1] == '[' && end < len(s) && s[end] == ']' {
+				repl = "Masked IPv6"
+			} else {
+				repl = "[Masked IPv6]"
+			}
+		} else if ip := net.ParseIP(repl); ip != nil {
+			repl = ip.Mask(net.CIDRMask(m.Mask6, 128)).String() + "/" + strconv.Itoa(m.Mask6)
 		}
-		ip := net.ParseIP(s)
-		if ip == nil {
-			return s
-		}
-		return ip.Mask(net.CIDRMask(m.Mask6, 128)).String() + "/" + strconv.Itoa(m.Mask6)
-	})
-
-	return maskedMsg
+		b.WriteString(s[last:start])
+		b.WriteString(repl)
+		last = end
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }
