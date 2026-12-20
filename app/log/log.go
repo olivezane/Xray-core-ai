@@ -233,7 +233,9 @@ type MaskedMsgWrapper struct {
 }
 
 var (
-	ipv4Regex = regexp.MustCompile(`(\d{1,3}\.){3}\d{1,3}`)
+	// ipv4Regex finds runs of digits and dots; only runs that are a whole
+	// IPv4 address are masked, so "1.2.3.4.5" or a version stays as it is.
+	ipv4Regex = regexp.MustCompile(`\d[\d.]*\d`)
 	ipv6Regex = regexp.MustCompile(`(?:[\da-fA-F]{0,4}:[\da-fA-F]{0,4}){2,7}`)
 )
 
@@ -242,7 +244,7 @@ func (m *MaskedMsgWrapper) String() string {
 
 	// Process ipv4
 	maskedMsg := ipv4Regex.ReplaceAllStringFunc(str, func(s string) string {
-		if m.Mask4 == 32 {
+		if m.Mask4 == 32 || strings.Count(s, ".") != 3 || net.ParseIP(s) == nil {
 			return s
 		}
 		if m.Mask4 == 0 {
@@ -262,7 +264,7 @@ func (m *MaskedMsgWrapper) String() string {
 			return s
 		}
 		if m.Mask6 == 0 {
-			return "Masked IPv6"
+			return "[Masked IPv6]"
 		}
 		ip := net.ParseIP(s)
 		if ip == nil {

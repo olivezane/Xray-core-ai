@@ -91,3 +91,27 @@ func TestMaskAddress(t *testing.T) {
 		t.Fatal("expected '11:45:14:19::/64', but actually", maskedAddr.String())
 	}
 }
+
+type textMessage string
+
+func (m textMessage) String() string { return string(m) }
+
+func TestMaskAddressWholeOnly(t *testing.T) {
+	for _, tc := range []struct {
+		mask, in, want string
+	}{
+		{"half", "version 1.2.3.4.5", "version 1.2.3.4.5"},
+		{"half", "from 11.45.1.4:443 accepted", "from 11.45.*.*:443 accepted"},
+		{"full", "to [2001:db8::1]:443", "to [[Masked IPv6]]:443"},
+		{"full", "from 11.45.1.4:443", "from [Masked IPv4]:443"},
+	} {
+		m4, m6, err := log.ParseMaskAddress(tc.mask)
+		if err != nil {
+			t.Fatal(err)
+		}
+		masked := log.MaskedMsgWrapper{Message: textMessage(tc.in), Mask4: m4, Mask6: m6}
+		if got := masked.String(); got != tc.want {
+			t.Errorf("mask %s of %q = %q, want %q", tc.mask, tc.in, got, tc.want)
+		}
+	}
+}
