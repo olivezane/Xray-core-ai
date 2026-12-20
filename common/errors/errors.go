@@ -135,11 +135,10 @@ func doLog(ctx context.Context, inner error, severity log.Severity, msg ...inter
 	}
 	if inner == nil && len(msg) == 1 {
 		if e, ok := msg[0].(*Error); ok {
-			// Log the error as it is, so its caller is not repeated under
-			// ours. A copy, since the prefix is ours to add.
-			cp := *e
-			cp.prefix = append([]interface{}(nil), e.prefix...)
-			recordWithID(ctx, severity, &cp)
+			// Log the error as it reads now, so its caller is not repeated
+			// under ours and later changes to it do not show in the line,
+			// which the writer formats on its own goroutine.
+			recordWithID(ctx, severity, &Error{message: []interface{}{e.Error()}})
 			return
 		}
 	}

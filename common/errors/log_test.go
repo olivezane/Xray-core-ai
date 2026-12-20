@@ -2,6 +2,7 @@ package errors_test
 
 import (
 	"context"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -65,5 +66,23 @@ func TestRemovedFeatureErrorCaller(t *testing.T) {
 	err := PrintRemovedFeatureError("x", "")
 	if !strings.HasPrefix(err.Error(), "common/errors_test: The feature x has been removed") {
 		t.Errorf("error = %q", err.Error())
+	}
+}
+
+type keepHandler struct{ msgs []log.Message }
+
+func (h *keepHandler) Handle(msg log.Message) { h.msgs = append(h.msgs, msg) }
+
+// The writer turns messages into text later, on its own goroutine; a logged
+// error reads as it did when it was logged.
+func TestLogLoneErrorTextAtLogTime(t *testing.T) {
+	h := &keepHandler{}
+	t.Cleanup(log.PushHandler(h))
+	inner := New("b")
+	LogInfo(c.ContextWithID(context.Background(), 5), New("a").Base(inner))
+	inner.Base(io.EOF)
+	want := "[5] common/errors_test: a > common/errors_test: b"
+	if len(h.msgs) != 1 || h.msgs[0].String() != "[Info] "+want {
+		t.Errorf("logged %v, want %q", h.msgs, want)
 	}
 }
