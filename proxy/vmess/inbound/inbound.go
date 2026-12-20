@@ -204,6 +204,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 			log.Record(&log.AccessMessage{
 				From:   connection.RemoteAddr(),
 				To:     "",
+				ID:     uint32(c.IDFromContext(ctx)),
 				Status: log.AccessRejected,
 				Reason: err,
 			})

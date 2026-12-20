@@ -173,6 +173,7 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 		log.Record(&log.AccessMessage{
 			From:   conn.RemoteAddr(),
 			To:     "",
+			ID:     uint32(c.IDFromContext(ctx)),
 			Status: log.AccessRejected,
 			Reason: err,
 		})
@@ -186,6 +187,7 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 			log.Record(&log.AccessMessage{
 				From:   conn.RemoteAddr(),
 				To:     "",
+				ID:     uint32(c.IDFromContext(ctx)),
 				Status: log.AccessRejected,
 				Reason: err,
 			})
@@ -205,6 +207,7 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 		log.Record(&log.AccessMessage{
 			From:   conn.RemoteAddr(),
 			To:     "",
+			ID:     uint32(c.IDFromContext(ctx)),
 			Status: log.AccessRejected,
 			Reason: err,
 		})

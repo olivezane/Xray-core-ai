@@ -16,6 +16,7 @@ import (
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
+	c "github.com/xtls/xray-core/common/ctx"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
@@ -407,14 +408,15 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 
 	routingLink := routing_session.AsRoutingContext(ctx)
 	inTag := routingLink.GetInboundTag()
-	isPickRoute := 0
+	// routeDesc says why handler was chosen, for the routing line and the
+	// access log; empty until a route is picked.
+	var routeDesc string
 	if forcedOutboundTag := session.GetForcedOutboundTagFromContext(ctx); forcedOutboundTag != "" {
 		ctx = session.SetForcedOutboundTagToContext(ctx, "")
 		h := d.ohm.GetHandler(forcedOutboundTag)
 		d.publishDecision(routingLink, decisions.ByForced, forcedOutboundTag, nil, h == nil)
 		if h != nil {
-			isPickRoute = 1
-			errors.LogInfo(ctx, "taking platform initialized detour [", forcedOutboundTag, "] for [", destination, "]")
+			routeDesc = describeRoute(decisions.ByForced, "", -1)
 			handler = h
 		} else {
 			errors.LogError(ctx, "non existing tag for platform initialized detour: ", forcedOutboundTag)
@@ -428,12 +430,11 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 			h := d.ohm.GetHandler(outTag)
 			d.publishDecision(routingLink, decisions.ByRule, outTag, route, h == nil)
 			if h != nil {
-				isPickRoute = 2
-				if route.GetRuleTag() == "" {
-					errors.LogInfo(ctx, "taking detour [", outTag, "] for [", destination, "]")
-				} else {
-					errors.LogInfo(ctx, "Hit route rule: [", route.GetRuleTag(), "] so taking detour [", outTag, "] for [", destination, "]")
+				ruleIndex := -1
+				if indexed, ok := route.(interface{ GetRuleIndex() int }); ok {
+					ruleIndex = indexed.GetRuleIndex()
 				}
+				routeDesc = describeRoute(decisions.ByRule, route.GetRuleTag(), ruleIndex)
 				handler = h
 			} else {
 				errors.LogWarning(ctx, "non existing outTag: ", outTag)
@@ -441,11 +442,8 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 				common.Interrupt(link.Reader)
 				return // DO NOT CHANGE: the traffic shouldn't be processed by default outbound if the specified outbound tag doesn't exist (yet), e.g., VLESS Reverse Proxy
 			}
-		} else {
-			if err != common.ErrNoClue {
-				errors.LogErrorInner(ctx, err, "failed to pick route for ", destination)
-			}
-			errors.LogInfo(ctx, "default route for ", destination)
+		} else if err != common.ErrNoClue {
+			errors.LogErrorInner(ctx, err, "failed to pick route for ", destination)
 		}
 	}
 
@@ -460,23 +458,23 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 		common.Interrupt(link.Reader)
 		return
 	}
-	if isPickRoute == 0 {
+	if routeDesc == "" {
+		routeDesc = describeRoute(decisions.ByDefault, "", -1)
 		d.publishDecision(routingLink, decisions.ByDefault, handler.Tag(), nil, false)
 	}
+	errors.LogInfo(ctx, "routing ", destination, " to [", handler.Tag(), "]: ", routeDesc)
 
 	ob.Tag = handler.Tag()
 	if accessMessage := log.AccessMessageFromContext(ctx); accessMessage != nil {
+		accessMessage.ID = uint32(c.IDFromContext(ctx))
 		if tag := handler.Tag(); tag != "" {
 			if inTag == "" {
 				accessMessage.Detour = tag
-			} else if isPickRoute == 1 {
-				accessMessage.Detour = inTag + " ==> " + tag
-			} else if isPickRoute == 2 {
-				accessMessage.Detour = inTag + " -> " + tag
 			} else {
-				accessMessage.Detour = inTag + " >> " + tag
+				accessMessage.Detour = inTag + " -> " + tag
 			}
 		}
+		accessMessage.Route = routeDesc
 		log.Record(accessMessage)
 	}
 

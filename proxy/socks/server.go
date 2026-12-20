@@ -11,6 +11,7 @@ import (
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
+	c "github.com/xtls/xray-core/common/ctx"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
@@ -123,6 +124,7 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 			log.Record(&log.AccessMessage{
 				From:   inbound.Source,
 				To:     "",
+				ID:     uint32(c.IDFromContext(ctx)),
 				Status: log.AccessRejected,
 				Reason: err,
 			})

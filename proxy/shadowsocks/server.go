@@ -168,6 +168,7 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 					log.Record(&log.AccessMessage{
 						From:   inbound.Source,
 						To:     "",
+						ID:     uint32(c.IDFromContext(ctx)),
 						Status: log.AccessRejected,
 						Reason: err,
 					})
@@ -216,6 +217,7 @@ func (s *Server) handleConnection(ctx context.Context, conn stat.Connection, dis
 		log.Record(&log.AccessMessage{
 			From:   conn.RemoteAddr(),
 			To:     "",
+			ID:     uint32(c.IDFromContext(ctx)),
 			Status: log.AccessRejected,
 			Reason: err,
 		})
