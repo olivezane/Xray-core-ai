@@ -6,6 +6,7 @@ import (
 	"github.com/xtls/xray-core/app/commander"
 	logcommand "github.com/xtls/xray-core/app/log/command"
 	observatorycommand "github.com/xtls/xray-core/app/observatory/command"
+	"github.com/xtls/xray-core/app/outbound"
 	proxymancommand "github.com/xtls/xray-core/app/proxyman/command"
 	routercommand "github.com/xtls/xray-core/app/router/command"
 	statscommand "github.com/xtls/xray-core/app/stats/command"
@@ -110,7 +111,7 @@ var CommandServices = map[string]CommandServiceCreator{
 	serial.GetMessageType((*commander.ReflectionConfig)(nil)): NewCommandServiceCreator(commander.NewReflectionService),
 	serial.GetMessageType((*logcommand.Config)(nil)):          NewCommandServiceCreator(withDeps(logcommand.NewService, logCommandDeps)),
 	serial.GetMessageType((*observatorycommand.Config)(nil)):  NewCommandServiceCreator(withDeps(observatorycommand.NewService, observatoryCommandDeps)),
-	serial.GetMessageType((*proxymancommand.Config)(nil)):     NewCommandServiceCreator(proxymancommand.NewService),
+	serial.GetMessageType((*proxymancommand.Config)(nil)):     NewCommandServiceCreator(withDeps(proxymancommand.NewService, proxymanCommandDeps)),
 	serial.GetMessageType((*routercommand.Config)(nil)):       NewCommandServiceCreator(withDeps(routercommand.NewService, routerCommandDeps)),
 	serial.GetMessageType((*statscommand.Config)(nil)):        NewCommandServiceCreator(withDeps(statscommand.NewService, statsCommandDeps)),
 }
@@ -228,6 +229,24 @@ func routerCommandDeps(s *Instance) routercommand.Deps {
 
 func observatoryCommandDeps(s *Instance) observatorycommand.Deps {
 	return observatorycommand.Deps{Observatory: s.Observatory}
+}
+
+func proxymanCommandDeps(s *Instance) proxymancommand.Deps {
+	return proxymancommand.Deps{
+		Inbound:     s.Inbound,
+		Outbound:    outboundOf(s),
+		AddInbound:  s.AddInbound,
+		AddOutbound: s.AddOutbound,
+	}
+}
+
+// outboundOf returns the instance's outbound manager, or nil, not a typed
+// nil, so that a component reports it missing.
+func outboundOf(s *Instance) outbound.Manager {
+	if s.Outbound == nil {
+		return nil
+	}
+	return s.Outbound
 }
 
 // policyOf returns the instance's policy manager, or nil, not a typed nil,

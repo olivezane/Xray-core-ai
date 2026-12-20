@@ -9,7 +9,6 @@ import (
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/core/configpb"
-	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy"
 	grpc "google.golang.org/grpc"
 )
@@ -201,12 +200,21 @@ func (s *service) Register(server *grpc.Server) {
 	server.RegisterService(&vCoreDesc, hs)
 }
 
-func NewService(ctx context.Context, _ *Config) (commander.Service, error) {
-	instance := runtime.MustFromContext(ctx)
+func NewService(_ context.Context, _ *Config, deps Deps) (commander.Service, error) {
+	switch {
+	case deps.Inbound == nil:
+		return nil, errors.New("handler service requires an inbound manager")
+	case deps.Outbound == nil:
+		return nil, errors.New("handler service requires an outbound manager")
+	case deps.AddInbound == nil:
+		return nil, errors.New("handler service requires a way to add inbounds")
+	case deps.AddOutbound == nil:
+		return nil, errors.New("handler service requires a way to add outbounds")
+	}
 	return &service{handlers: &handlerServer{
-		ihm:         instance.Inbound,
-		ohm:         instance.Outbound,
-		addInbound:  instance.AddInbound,
-		addOutbound: instance.AddOutbound,
+		ihm:         deps.Inbound,
+		ohm:         deps.Outbound,
+		addInbound:  deps.AddInbound,
+		addOutbound: deps.AddOutbound,
 	}}, nil
 }
