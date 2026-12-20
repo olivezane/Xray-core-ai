@@ -37,6 +37,9 @@ func (r *retryer) On(method func() error) error {
 		time.Sleep(time.Duration(delay) * time.Millisecond)
 		attempt++
 	}
+	if len(accumulatedError) == 0 {
+		return retryError{errors.New("failed after 0 attempts")}
+	}
 	last := accumulatedError[len(accumulatedError)-1]
 	var earlier strings.Builder
 	for i, err := range accumulatedError[:len(accumulatedError)-1] {

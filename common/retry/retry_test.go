@@ -141,3 +141,14 @@ func TestRetryCauseIsNotAttemptError(t *testing.T) {
 		t.Errorf("cause = %v, want the retry error itself", cause)
 	}
 }
+
+func TestRetryZeroAttempts(t *testing.T) {
+	called := false
+	err := Timed(0, 0).On(func() error {
+		called = true
+		return nil
+	})
+	if called || !goerrors.Is(err, ErrRetryFailed) || err.Error() != "common/retry: failed after 0 attempts" {
+		t.Errorf("called %v, error %v", called, err)
+	}
+}
