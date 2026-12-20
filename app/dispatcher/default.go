@@ -11,6 +11,8 @@ import (
 	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/app/router"
 	routing_session "github.com/xtls/xray-core/app/router/session"
+	"github.com/xtls/xray-core/app/routing"
+	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
@@ -101,15 +103,35 @@ type DefaultDispatcher struct {
 	policy *policy.Instance
 	stats  *stats.Instance
 	fdns   dns.FakeDNSEngine
+	feed   *decisions.Feed
 }
 
-// Init initializes DefaultDispatcher.
-func (d *DefaultDispatcher) Init(om outbound.Manager, router *router.Router, pm *policy.Instance, sm *stats.Instance, fakeDNS dns.FakeDNSEngine) {
+// Init initializes DefaultDispatcher. Routing decisions are published to
+// feed, which may be nil.
+func (d *DefaultDispatcher) Init(om outbound.Manager, router *router.Router, pm *policy.Instance, sm *stats.Instance, fakeDNS dns.FakeDNSEngine, feed *decisions.Feed) {
 	d.ohm = om
 	d.router = router
 	d.policy = pm
 	d.stats = sm
 	d.fdns = fakeDNS
+	d.feed = feed
+}
+
+// chosenRoute is the route of a connection whose outbound no rule chose.
+type chosenRoute struct {
+	routing.Context
+	outboundTag string
+}
+
+func (chosenRoute) GetOutboundGroupTags() []string { return nil }
+func (r chosenRoute) GetOutboundTag() string       { return r.outboundTag }
+func (chosenRoute) GetRuleTag() string             { return "" }
+
+// publishDecision hands the decision to its watchers, if there are any.
+func (d *DefaultDispatcher) publishDecision(route routing.Route, via decisions.Via) {
+	if d.feed.Active() {
+		d.feed.Publish(decisions.Snapshot(route, via))
+	}
 }
 
 // Start implements common.Runnable.
@@ -393,6 +415,7 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 	isPickRoute := 0
 	if forcedOutboundTag := session.GetForcedOutboundTagFromContext(ctx); forcedOutboundTag != "" {
 		ctx = session.SetForcedOutboundTagToContext(ctx, "")
+		d.publishDecision(chosenRoute{routingLink, forcedOutboundTag}, decisions.ByForced)
 		if h := d.ohm.GetHandler(forcedOutboundTag); h != nil {
 			isPickRoute = 1
 			errors.LogInfo(ctx, "taking platform initialized detour [", forcedOutboundTag, "] for [", destination, "]")
@@ -405,6 +428,7 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 		}
 	} else if d.router != nil {
 		if route, err := d.router.PickRoute(routingLink); err == nil {
+			d.publishDecision(route, decisions.ByRule)
 			outTag := route.GetOutboundTag()
 			if h := d.ohm.GetHandler(outTag); h != nil {
 				isPickRoute = 2
@@ -437,6 +461,9 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 		common.Close(link.Writer)
 		common.Interrupt(link.Reader)
 		return
+	}
+	if isPickRoute == 0 {
+		d.publishDecision(chosenRoute{routingLink, handler.Tag()}, decisions.ByDefault)
 	}
 
 	ob.Tag = handler.Tag()

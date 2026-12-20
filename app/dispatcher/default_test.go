@@ -11,6 +11,7 @@ import (
 	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/app/router"
+	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/geodata"
@@ -101,6 +102,7 @@ type dispatcherFixture struct {
 	handlers   map[string]*recordingHandler
 	stats      *stats.Instance
 	fakeDNS    *fakedns.Holder
+	decisions  *decisions.Feed
 }
 
 func newDispatcherFixture(t *testing.T) *dispatcherFixture {
@@ -146,9 +148,10 @@ func newDispatcherFixture(t *testing.T) *dispatcherFixture {
 	}
 	t.Cleanup(func() { holder.Close() })
 
+	feed := new(decisions.Feed)
 	d := new(DefaultDispatcher)
-	d.Init(ohm, r, pm, sm, holder)
-	return &dispatcherFixture{dispatcher: d, handlers: handlers, stats: sm, fakeDNS: holder}
+	d.Init(ohm, r, pm, sm, holder, feed)
+	return &dispatcherFixture{dispatcher: d, handlers: handlers, stats: sm, fakeDNS: holder, decisions: feed}
 }
 
 // dispatchEntry runs one connection through an entry point of the
@@ -496,7 +499,7 @@ func BenchmarkDispatchLink(b *testing.B) {
 		b.Fatal(err)
 	}
 	d := new(DefaultDispatcher)
-	d.Init(ohm, r, new(policy.Instance), new(stats.Instance), nil)
+	d.Init(ohm, r, new(policy.Instance), new(stats.Instance), nil, nil)
 	dest := net.TCPDestination(net.IPAddress([]byte{1, 2, 3, 4}), 80)
 	b.ReportAllocs()
 	for b.Loop() {

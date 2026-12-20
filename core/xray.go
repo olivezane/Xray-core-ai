@@ -285,7 +285,7 @@ func initInstanceWithConfig(s *Instance, apps appConfig, config *Config) error {
 		}
 	}
 	if dispatch != nil {
-		dispatch.Init(s.Outbound, s.Router, s.Policy, s.Stats, s.FakeDNS)
+		dispatch.Init(s.Outbound, s.Router, s.Policy, s.Stats, s.FakeDNS, nil)
 		s.AddComponents(dispatch)
 	}
 
