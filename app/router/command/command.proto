@@ -36,6 +36,9 @@ message RoutingContext {
   // Via says how a watched decision chose its outbound: "rule", "default"
   // (no rule matched) or "forced" (by the platform); empty otherwise.
   string Via = 18;
+  // Dropped tells that the chosen outbound does not exist, or there is no
+  // default outbound, so the connection was closed.
+  bool Dropped = 19;
 }
 
 // SubscribeRoutingStatsRequest subscribes to routing statistics channel if

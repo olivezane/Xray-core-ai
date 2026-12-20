@@ -118,11 +118,14 @@ func (d *DefaultDispatcher) Init(om outbound.Manager, router *router.Router, pm 
 }
 
 // publishDecision hands the decision to send conn to outboundTag to its
-// watchers, if there are any; rule is the route a rule chose, or nil. It
-// takes no snapshot and allocates nothing while nobody watches.
-func (d *DefaultDispatcher) publishDecision(conn routing.Context, via decisions.Via, outboundTag string, rule routing.Route) {
+// watchers, if there are any; rule is the route a rule chose, or nil, and
+// dropped tells that no such outbound exists. It takes no snapshot and
+// allocates nothing while nobody watches.
+func (d *DefaultDispatcher) publishDecision(conn routing.Context, via decisions.Via, outboundTag string, rule routing.Route, dropped bool) {
 	if d.feed.Active() {
-		d.feed.Publish(decisions.Snapshot(conn, via, outboundTag, rule))
+		decision := decisions.Snapshot(conn, via, outboundTag, rule)
+		decision.Dropped = dropped
+		d.feed.Publish(decision)
 	}
 }
 
@@ -407,8 +410,9 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 	isPickRoute := 0
 	if forcedOutboundTag := session.GetForcedOutboundTagFromContext(ctx); forcedOutboundTag != "" {
 		ctx = session.SetForcedOutboundTagToContext(ctx, "")
-		d.publishDecision(routingLink, decisions.ByForced, forcedOutboundTag, nil)
-		if h := d.ohm.GetHandler(forcedOutboundTag); h != nil {
+		h := d.ohm.GetHandler(forcedOutboundTag)
+		d.publishDecision(routingLink, decisions.ByForced, forcedOutboundTag, nil, h == nil)
+		if h != nil {
 			isPickRoute = 1
 			errors.LogInfo(ctx, "taking platform initialized detour [", forcedOutboundTag, "] for [", destination, "]")
 			handler = h
@@ -420,9 +424,10 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 		}
 	} else if d.router != nil {
 		if route, err := d.router.PickRoute(routingLink); err == nil {
-			d.publishDecision(routingLink, decisions.ByRule, route.GetOutboundTag(), route)
 			outTag := route.GetOutboundTag()
-			if h := d.ohm.GetHandler(outTag); h != nil {
+			h := d.ohm.GetHandler(outTag)
+			d.publishDecision(routingLink, decisions.ByRule, outTag, route, h == nil)
+			if h != nil {
 				isPickRoute = 2
 				if route.GetRuleTag() == "" {
 					errors.LogInfo(ctx, "taking detour [", outTag, "] for [", destination, "]")
@@ -449,13 +454,14 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 	}
 
 	if handler == nil {
+		d.publishDecision(routingLink, decisions.ByDefault, "", nil, true)
 		errors.LogInfo(ctx, "default outbound handler not exist")
 		common.Close(link.Writer)
 		common.Interrupt(link.Reader)
 		return
 	}
 	if isPickRoute == 0 {
-		d.publishDecision(routingLink, decisions.ByDefault, handler.Tag(), nil)
+		d.publishDecision(routingLink, decisions.ByDefault, handler.Tag(), nil, false)
 	}
 
 	ob.Tag = handler.Tag()

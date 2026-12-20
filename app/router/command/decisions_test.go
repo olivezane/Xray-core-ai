@@ -136,3 +136,14 @@ func TestTestRouteReportsTheMatchedRule(t *testing.T) {
 		t.Errorf("TestRoute = outbound %q, rule tag %q, rule index %v; want b, second, 1", got.OutboundTag, got.RuleTag, got.RuleIndex)
 	}
 }
+
+func TestDroppedDecisionIsMarked(t *testing.T) {
+	d := decisions.Snapshot(AsRoutingRoute(&RoutingContext{TargetPort: 80}), decisions.ByRule, "missing", nil)
+	d.Dropped = true
+	if msg := AsProtobufMessage(nil)(d); !msg.Dropped || msg.OutboundTag != "missing" {
+		t.Errorf("message = dropped %v, outbound %q", msg.Dropped, msg.OutboundTag)
+	}
+	if msg := AsProtobufMessage([]string{"rule"})(d); !msg.Dropped {
+		t.Error("the rule selector leaves out Dropped")
+	}
+}

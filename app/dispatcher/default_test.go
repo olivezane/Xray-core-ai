@@ -89,7 +89,10 @@ func (m *fakeOutboundManager) GetHandler(tag string) outbound.Handler {
 }
 
 func (m *fakeOutboundManager) GetDefaultHandler() outbound.Handler {
-	return m.handlers["a"]
+	if h, ok := m.handlers["a"]; ok {
+		return h
+	}
+	return nil
 }
 
 const (

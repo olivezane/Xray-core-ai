@@ -46,6 +46,22 @@ func TestFormatDecision(t *testing.T) {
 			want: "12:00:05  tcp  - -> a  example.com:80  forced  user alice@example.com",
 		},
 		{
+			name: "rule to a missing outbound",
+			msg: &routerService.RoutingContext{
+				Network: net.Network_TCP, InboundTag: "in", OutboundTag: "gone", TargetDomain: "example.com", TargetPort: 443,
+				RuleIndex: ruleIndex(1), Via: "rule", Dropped: true,
+			},
+			want: "12:00:05  tcp  in -> gone  example.com:443  rule #1  dropped: no such outbound",
+		},
+		{
+			name: "no default outbound",
+			msg: &routerService.RoutingContext{
+				Network: net.Network_TCP, InboundTag: "in", TargetIPs: [][]byte{{1, 2, 3, 4}}, TargetPort: 80,
+				Via: "default", Dropped: true,
+			},
+			want: "12:00:05  tcp  in -> -  1.2.3.4:80  default  dropped: no such outbound",
+		},
+		{
 			name: "routing script",
 			msg: &routerService.RoutingContext{
 				Network: net.Network_TCP, InboundTag: "in", OutboundTag: "b", TargetDomain: "example.com", TargetPort: 443, Via: "rule",
@@ -111,6 +127,11 @@ func TestDecisionJSONIsOneReadableLine(t *testing.T) {
 	if got["domain"] != "example.com" || got["ips"].([]any)[0] != "1.2.3.4" || got["rule"] != float64(0) ||
 		got["via"] != "rule" || got["outbound"] != "proxy" || got["network"] != "tcp" || got["port"] != float64(443) {
 		t.Errorf("decoded = %v", got)
+	}
+	var dropped map[string]any
+	json.Unmarshal([]byte(decisionJSON(watchTime, &routerService.RoutingContext{Via: "rule", Dropped: true})), &dropped)
+	if dropped["dropped"] != true {
+		t.Errorf("a dropped decision decodes as %v", dropped)
 	}
 	var noRule map[string]any
 	json.Unmarshal([]byte(decisionJSON(watchTime, &routerService.RoutingContext{Via: "default"})), &noRule)

@@ -132,16 +132,15 @@ func (f decisionFilter) match(msg *routerService.RoutingContext) bool {
 //
 //	12:00:05  tcp  socks -> proxy  example.com:443 (1.2.3.4)  rule #3 [ads]  tls
 func formatDecision(at time.Time, msg *routerService.RoutingContext) string {
-	inbound := msg.InboundTag
-	if inbound == "" {
-		inbound = "-"
-	}
 	fields := []string{
 		at.Format("15:04:05"),
 		strings.ToLower(msg.Network.String()),
-		inbound + " -> " + msg.OutboundTag,
+		orDash(msg.InboundTag) + " -> " + orDash(msg.OutboundTag),
 		decisionTarget(msg),
 		decisionReason(msg),
+	}
+	if msg.Dropped {
+		fields = append(fields, "dropped: no such outbound")
 	}
 	if msg.Protocol != "" {
 		fields = append(fields, msg.Protocol)
@@ -150,6 +149,13 @@ func formatDecision(at time.Time, msg *routerService.RoutingContext) string {
 		fields = append(fields, "user "+msg.User)
 	}
 	return strings.Join(fields, "  ")
+}
+
+func orDash(tag string) string {
+	if tag == "" {
+		return "-"
+	}
+	return tag
 }
 
 func decisionIPs(msg *routerService.RoutingContext) []string {
@@ -204,6 +210,7 @@ func decisionJSON(at time.Time, msg *routerService.RoutingContext) string {
 		RuleTag  string   `json:"ruleTag,omitempty"`
 		Protocol string   `json:"protocol,omitempty"`
 		User     string   `json:"user,omitempty"`
+		Dropped  bool     `json:"dropped,omitempty"`
 	}{
 		Time:     at.Format(time.RFC3339Nano),
 		Network:  strings.ToLower(msg.Network.String()),
@@ -217,6 +224,7 @@ func decisionJSON(at time.Time, msg *routerService.RoutingContext) string {
 		RuleTag:  msg.RuleTag,
 		Protocol: msg.Protocol,
 		User:     msg.User,
+		Dropped:  msg.Dropped,
 	}
 	if len(out.IPs) == 0 {
 		out.IPs = nil

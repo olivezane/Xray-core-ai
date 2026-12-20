@@ -50,7 +50,10 @@ type RoutingContext struct {
 	RuleIndex *int32 `protobuf:"varint,17,opt,name=RuleIndex,proto3,oneof" json:"RuleIndex,omitempty"`
 	// Via says how a watched decision chose its outbound: "rule", "default"
 	// (no rule matched) or "forced" (by the platform); empty otherwise.
-	Via           string `protobuf:"bytes,18,opt,name=Via,proto3" json:"Via,omitempty"`
+	Via string `protobuf:"bytes,18,opt,name=Via,proto3" json:"Via,omitempty"`
+	// Dropped tells that the chosen outbound does not exist, or there is no
+	// default outbound, so the connection was closed.
+	Dropped       bool `protobuf:"varint,19,opt,name=Dropped,proto3" json:"Dropped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -209,6 +212,13 @@ func (x *RoutingContext) GetVia() string {
 		return x.Via
 	}
 	return ""
+}
+
+func (x *RoutingContext) GetDropped() bool {
+	if x != nil {
+		return x.Dropped
+	}
+	return false
 }
 
 // SubscribeRoutingStatsRequest subscribes to routing statistics channel if
@@ -996,7 +1006,7 @@ var File_app_router_command_command_proto protoreflect.FileDescriptor
 
 const file_app_router_command_command_proto_rawDesc = "" +
 	"\n" +
-	" app/router/command/command.proto\x12\x17xray.app.router.command\x1a\x18common/net/network.proto\x1a!common/serial/typed_message.proto\"\xd3\x05\n" +
+	" app/router/command/command.proto\x12\x17xray.app.router.command\x1a\x18common/net/network.proto\x1a!common/serial/typed_message.proto\"\xed\x05\n" +
 	"\x0eRoutingContext\x12\x1e\n" +
 	"\n" +
 	"InboundTag\x18\x01 \x01(\tR\n" +
@@ -1026,7 +1036,8 @@ const file_app_router_command_command_proto_rawDesc = "" +
 	"VlessRoute\x12\x18\n" +
 	"\aRuleTag\x18\x10 \x01(\tR\aRuleTag\x12!\n" +
 	"\tRuleIndex\x18\x11 \x01(\x05H\x00R\tRuleIndex\x88\x01\x01\x12\x10\n" +
-	"\x03Via\x18\x12 \x01(\tR\x03Via\x1a=\n" +
+	"\x03Via\x18\x12 \x01(\tR\x03Via\x12\x18\n" +
+	"\aDropped\x18\x13 \x01(\bR\aDropped\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\f\n" +

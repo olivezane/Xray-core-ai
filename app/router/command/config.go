@@ -91,6 +91,7 @@ func ruleFields(s *RoutingContext, r routing.Route) {
 	}
 	if d, ok := r.(*decisions.Decision); ok {
 		s.Via = d.Via.String()
+		s.Dropped = d.Dropped
 	}
 }
 

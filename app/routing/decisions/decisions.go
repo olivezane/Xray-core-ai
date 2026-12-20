@@ -47,6 +47,9 @@ type Decision struct {
 	// RuleIndex is the position of the matched rule in the router's rule
 	// list at the time, or -1 when no rule matched.
 	RuleIndex int
+	// Dropped tells that the chosen outbound does not exist (or there is no
+	// default outbound), so the connection was closed.
+	Dropped bool
 
 	inboundTag, targetDomain, protocol, user string
 	sourceIPs, targetIPs, localIPs           []net.IP
