@@ -77,7 +77,12 @@ type ExportOption func(*ExportOptionHolder)
 
 // New returns a new error object with message formed from given arguments.
 func New(msg ...interface{}) *Error {
-	pc, _, _, _ := runtime.Caller(1)
+	return newAt(2, msg...)
+}
+
+// newAt is New with the caller taken skip frames up from newAt.
+func newAt(skip int, msg ...interface{}) *Error {
+	pc, _, _, _ := runtime.Caller(skip)
 	details := runtime.FuncForPC(pc).Name()
 	if len(details) >= trim {
 		details = details[trim:]

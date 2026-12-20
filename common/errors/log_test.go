@@ -60,3 +60,10 @@ func TestDeprecatedFeatureWarningCaller(t *testing.T) {
 		t.Errorf("logged %q", h.lines)
 	}
 }
+
+func TestRemovedFeatureErrorCaller(t *testing.T) {
+	err := PrintRemovedFeatureError("x", "")
+	if !strings.HasPrefix(err.Error(), "common/errors_test: The feature x has been removed") {
+		t.Errorf("error = %q", err.Error())
+	}
+}
