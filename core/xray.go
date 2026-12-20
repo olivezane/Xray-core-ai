@@ -303,7 +303,11 @@ func initInstanceWithConfig(s *Instance, apps appConfig, config *Config) error {
 			}
 			services = append(services, service)
 		}
-		s.AddComponents(commander.New(ctx, apps.commander, services))
+		api, err := commander.New(ctx, apps.commander, outboundOf(s), services)
+		if err != nil {
+			return err
+		}
+		s.AddComponents(api)
 	}
 	if apps.metrics != nil {
 		handler := metrics.NewMetricsHandler(ctx, apps.metrics, s.Outbound, s.Stats, s.Observatory)

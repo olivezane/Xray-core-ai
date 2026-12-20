@@ -9,7 +9,6 @@ import (
 	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/signal/done"
-	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/transport/internet"
 	"google.golang.org/grpc"
 )
@@ -25,15 +24,20 @@ type Commander struct {
 	listen   string
 }
 
-// New creates a Commander with the configured gRPC services.
-func New(ctx context.Context, config *Config, services []Service) *Commander {
+// New creates a Commander with the configured gRPC services. Without a
+// listen address it serves through an outbound named by the config's tag,
+// which it adds to ohm.
+func New(ctx context.Context, config *Config, ohm outbound.Manager, services []Service) (*Commander, error) {
+	if len(config.Listen) == 0 && ohm == nil {
+		return nil, errors.New("API without a listen address requires an outbound manager")
+	}
 	return &Commander{
 		ctx:      ctx,
 		tag:      config.Tag,
-		ohm:      runtime.MustFromContext(ctx).Outbound,
+		ohm:      ohm,
 		listen:   config.Listen,
 		services: services,
-	}
+	}, nil
 }
 
 // Start implements common.Runnable.
