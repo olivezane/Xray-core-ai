@@ -26,8 +26,8 @@ func PrintDeprecatedFeatureWarning(feature string, migrateFeature string) {
 // Do not remove this function even there is no reference to it.
 func PrintRemovedFeatureError(feature string, migrateFeature string) error {
 	if len(migrateFeature) > 0 {
-		return newAt(2, "The feature " + feature + " has been removed and migrated to " + migrateFeature + ". Please update your config(s) according to release note and documentation.")
+		return newAt(2, "The feature "+feature+" has been removed and migrated to "+migrateFeature+". Please update your config(s) according to release note and documentation.")
 	} else {
-		return newAt(2, "The feature " + feature + " has been removed. Please update your config(s) according to release note and documentation.")
+		return newAt(2, "The feature "+feature+" has been removed. Please update your config(s) according to release note and documentation.")
 	}
 }
