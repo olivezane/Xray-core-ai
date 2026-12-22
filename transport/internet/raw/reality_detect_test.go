@@ -1,6 +1,7 @@
 package raw
 
 import (
+	"context"
 	"net"
 	"strconv"
 	"testing"
@@ -62,4 +63,24 @@ func TestRealityProbeKeyFormat(t *testing.T) {
 		}
 	}
 	t.Fatalf("upstream recorded no probe result under %q, its key format changed", key)
+}
+
+// TestRealityProbeReportStopsWithListener requires the report to end with its
+// listener rather than sit out its minute.
+func TestRealityProbeReportStopsWithListener(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reportRealityProbe(ctx, &goreality.Config{
+			Dest:        "never-probed.invalid:443",
+			ServerNames: map[string]bool{"a.example.com": true},
+		})
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("the report outlived its listener")
+	}
 }

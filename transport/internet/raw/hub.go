@@ -62,7 +62,6 @@ func ListenTCP(ctx context.Context, address net.Address, port net.Port, streamSe
 	if config := reality.ConfigFromStreamSettings(streamSettings); config != nil {
 		l.realityConfig = config.GetREALITYConfig()
 		go goreality.DetectPostHandshakeRecordsLens(l.realityConfig)
-		go reportRealityProbe(ctx, l.realityConfig)
 	}
 
 	if tcpSettings.HeaderSettings != nil {
@@ -78,6 +77,9 @@ func ListenTCP(ctx context.Context, address net.Address, port net.Port, streamSe
 		l.socketSettings = streamSettings.SocketSettings
 	}
 	l.ctx, l.cancel = context.WithCancel(ctx)
+	if l.realityConfig != nil {
+		go reportRealityProbe(l.ctx, l.realityConfig)
+	}
 	go l.keepAccepting()
 	return l, nil
 }

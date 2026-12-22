@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	// no usable result: upstream retries every 5s on each connection, so handshakes hang.
+	// no result yet: the probe is still connecting to the target, or reading from it.
 	realityProbePending = iota
-	// recorded but empty: nothing to mimic.
+	// recorded but empty: nothing to mimic, which is also what a failed probe leaves.
 	realityProbeEmpty
 	// recorded and usable.
 	realityProbeOK
@@ -19,6 +19,7 @@ const (
 
 // reportRealityProbe reports what DetectPostHandshakeRecordsLens collected from
 // the target, because upstream falls back to plain Go TLS behaviour silently.
+// It gives up when ctx, the listener's, is done.
 // One goroutine per inbound, so several inbounds sharing a target log it twice.
 func reportRealityProbe(ctx context.Context, config *goreality.Config) {
 	// shortcut: report only the h2 key suffix (" 2"), the ALPN Xray clients send;
@@ -32,8 +33,14 @@ func reportRealityProbe(ctx context.Context, config *goreality.Config) {
 		errors.LogWarning(ctx, "REALITY: no serverNames configured, every connection will be forwarded to the target and REALITY itself will not be used")
 		return
 	}
-	for range 20 { // the probe dials the target without a timeout, give it up to a minute
-		time.Sleep(3 * time.Second)
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for range 20 { // REALITY bounds the probe once connected, but not the dial: give it up to a minute
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 		done := true
 		for _, t := range targets {
 			if state, _ := realityProbeState(t.key); state == realityProbePending {
@@ -49,9 +56,9 @@ func reportRealityProbe(ctx context.Context, config *goreality.Config) {
 		state, records := realityProbeState(t.key)
 		switch state {
 		case realityProbePending:
-			errors.LogWarning(ctx, "REALITY: no probe result for ", t.sni, " (h2) on ", config.Dest, ", REALITY retries every 5s per connection, so handshakes may hang; the probe probably failed (target unreachable, its certificate does not cover this serverName, no TLS 1.3) or the probe result format changed upstream")
+			errors.LogWarning(ctx, "REALITY: no probe result for ", t.sni, " (h2) on ", config.Dest, " after a minute, the target is probably not answering; handshakes wait until the probe ends")
 		case realityProbeEmpty:
-			errors.LogWarning(ctx, "REALITY: the probe for ", t.sni, " (h2) collected no post-handshake records from ", config.Dest, ", so REALITY will not mimic them; the target may send none, or the probe failed")
+			errors.LogWarning(ctx, "REALITY: the probe for ", t.sni, " (h2) collected no post-handshake records from ", config.Dest, ", so REALITY will not mimic them; the target may send none, or the probe failed (target unreachable, its certificate does not cover this serverName, no TLS 1.3)")
 		case realityProbeOK:
 			errors.LogInfo(ctx, "REALITY: target probe for ", t.sni, " (h2) collected ", records, " post-handshake records")
 		}
@@ -70,8 +77,8 @@ func realityProbeState(key string) (state, records int) {
 }
 
 // classifyRealityProbe maps one GlobalPostHandshakeRecordsLens entry to a state.
-// Upstream stores bool while probing and []int once done, so an unknown type is
-// reported as pending: upstream's handshake loop waits for a []int forever.
+// Upstream stores a bool while probing and a []int once the probe ended, however
+// it ended. Handshakes wait for the []int, so anything else is pending.
 func classifyRealityProbe(present bool, value any) (state, records int) {
 	if !present {
 		return realityProbePending, 0
