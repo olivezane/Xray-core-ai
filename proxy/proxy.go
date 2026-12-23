@@ -67,13 +67,13 @@ type Inbound interface {
 	Process(context.Context, net.Network, stat.Connection, routing.Dispatcher) error
 }
 
-// An Outbound process outbound connections.
 // PolicyManager gives the session policy of a user level. *policy.Instance
 // is one; a test can pass its own.
 type PolicyManager interface {
 	ForLevel(level uint32) policy.Session
 }
 
+// An Outbound process outbound connections.
 type Outbound interface {
 	// Process processes the given connection.
 	Process(context.Context, *buf.Link) error
@@ -528,7 +528,7 @@ func tlsRecordEnd(mb buf.MultiBuffer, skip int32, typ byte) (end int32, remainin
 
 // lastTLSRecordStart returns the index of the last TLS application data record
 // header in b, or -1. Same result as bytes.LastIndex for TlsApplicationDataStart,
-// which scans forward and is about 4x slower on a full buffer.
+// which hashes every byte it passes and takes about 3x as long.
 func lastTLSRecordStart(b []byte) int {
 	for i := len(b) - len(TlsApplicationDataStart); i >= 0; {
 		j := bytes.LastIndexByte(b[:i+1], TlsApplicationDataStart[0])
@@ -701,17 +701,8 @@ func XtlsUnpadding(b *buf.Buffer, s *TrafficState, isUplink bool, ctx context.Co
 	return newbuffer
 }
 
-// XtlsFilterTls filter and recognize tls 1.3 and other info.
-//
-// It does nothing once the filter has stopped, which is what its callers have
-// always asked of it by testing NumberOfPacketToFilter first. Use FilterTLS to
-// also get what the filter knows.
-func XtlsFilterTls(buffer buf.MultiBuffer, trafficState *TrafficState, ctx context.Context) {
-	trafficState.FilterTLS(buffer, ctx)
-}
-
-// filterTLS is the filter itself, with ts.mu held and the filter known to be
-// still looking.
+// filterTLS filter and recognize tls 1.3 and other info. FilterTLS calls it
+// with mu held, while the filter is still looking.
 func (trafficState *TrafficState) filterTLS(buffer buf.MultiBuffer, ctx context.Context) {
 	for _, b := range buffer {
 		if b == nil {
