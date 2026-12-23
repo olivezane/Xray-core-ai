@@ -262,18 +262,6 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 	return deps.System.Dial(ctx, src, dest, sockopt)
 }
 
-// InitSystemDialer makes dc and om the dependencies of dials whose context
-// carries no DialScope.
-//
-// Deprecated: an instance created by core sets up its own DialScope. Library
-// code that dials outside an instance can use SetDefaultDialScope, which also
-// gives the default back.
-func InitSystemDialer(dc dns.Client, om outbound.Manager) {
-	scope := NewDialScope()
-	scope.Set(DialDeps{DNS: dc, Outbounds: om})
-	SetDefaultDialScope(scope)
-}
-
 var skippedDNSServers atomic.Pointer[[]netip.Addr]
 
 // SkipDNSServers has the queries Xray sends to the system's DNS servers on its
