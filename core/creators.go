@@ -16,6 +16,7 @@ import (
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/dns"
 	"github.com/xtls/xray-core/proxy/dokodemo"
+	"github.com/xtls/xray-core/proxy/ebpf"
 	"github.com/xtls/xray-core/proxy/freedom"
 	"github.com/xtls/xray-core/proxy/http"
 	"github.com/xtls/xray-core/proxy/hysteria"
@@ -51,6 +52,7 @@ type (
 // each instance copies the table when it is built. Prefer Builder.AddInbound, which leaves the table alone.
 var ProxyInbounds = map[string]ProxyInboundCreator{
 	serial.GetMessageType((*dokodemo.Config)(nil)):                        NewInboundCreator(withDeps(dokodemo.New, func(s *Instance) dokodemo.Deps { return dokodemo.Deps{Policy: policyOf(s)} })),
+	serial.GetMessageType((*ebpf.Config)(nil)):                            NewInboundCreator(withDeps(ebpf.New, func(s *Instance) ebpf.Deps { return ebpf.Deps{Policy: policyOf(s), Dispatcher: s.Dispatcher} })),
 	serial.GetMessageType((*http.ServerConfig)(nil)):                      NewInboundCreator(withDeps(http.NewServer, httpDeps)),
 	serial.GetMessageType((*hysteria.ServerConfig)(nil)):                  NewInboundCreator(withDeps(hysteria.NewServer, hysteriaDeps)),
 	serial.GetMessageType((*masque.ServerConfig)(nil)):                    NewInboundCreator(withDeps(masque.NewServer, masqueDeps)),

@@ -1,0 +1,392 @@
+package ebpf
+
+import (
+	goerrors "errors"
+	"net"
+	"net/netip"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/link"
+	"github.com/vishvananda/netlink"
+	"github.com/vishvananda/netlink/nl"
+	"github.com/xtls/xray-core/common/errors"
+	"golang.org/x/sys/unix"
+)
+
+// hooks keeps the programs on the interfaces they belong on, and tells them the addresses of this host, as both
+// change.
+type hooks struct {
+	c *capture
+
+	mu        sync.Mutex
+	closed    bool
+	attached  map[int]*interfaceHooks
+	addresses map[netip.Prefix]struct{}
+	socket    *nl.NetlinkSocket
+	done      chan struct{}
+}
+
+type interfaceHooks struct {
+	name           string
+	local, forward bool
+	closers        []func() error
+}
+
+func newHooks(c *capture) *hooks {
+	return &hooks{
+		c:         c,
+		attached:  make(map[int]*interfaceHooks),
+		addresses: make(map[netip.Prefix]struct{}),
+		done:      make(chan struct{}),
+	}
+}
+
+func (h *hooks) Start() error {
+	socket, err := nl.Subscribe(unix.NETLINK_ROUTE, unix.RTNLGRP_LINK, unix.RTNLGRP_IPV4_ROUTE, unix.RTNLGRP_IPV6_ROUTE)
+	if err != nil {
+		return errors.New("failed to watch the interfaces and routes").Base(err)
+	}
+	h.socket = socket
+	if err := h.sync(); err != nil {
+		return err
+	}
+	for _, name := range slices.Concat(h.c.config.LocalInterfaces, h.c.config.ForwardInterfaces) {
+		if name != AutoInterface && !h.has(name) {
+			errors.LogWarning(h.c.ctx, "[ebpf] there is no interface ", name, " yet")
+		}
+	}
+
+	changed := make(chan struct{}, 1)
+	go h.receive(changed)
+	go h.follow(changed)
+	return nil
+}
+
+func (h *hooks) Close() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil
+	}
+	h.closed = true
+	close(h.done)
+	if h.socket != nil {
+		h.socket.Close()
+	}
+	var errs []error
+	for _, i := range h.attached {
+		errs = append(errs, i.Close())
+	}
+	return errors.Combine(errs...)
+}
+
+func (h *hooks) has(name string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, i := range h.attached {
+		if i.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *hooks) receive(changed chan<- struct{}) {
+	for {
+		// an error may be that there were more changes than fit in the buffer
+		if _, _, err := h.socket.Receive(); err != nil {
+			select {
+			case <-h.done:
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (h *hooks) follow(changed <-chan struct{}) {
+	for {
+		select {
+		case <-h.done:
+			return
+		case <-changed:
+		}
+		if err := h.sync(); err != nil {
+			errors.LogWarningInner(h.c.ctx, err, "[ebpf] failed to follow a change of the network")
+		}
+		// Changes come in bursts. The first is followed at once, the others together.
+		select {
+		case <-h.done:
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func (h *hooks) sync() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil
+	}
+	// The addresses are first: what is sent to this host must not be captured.
+	if err := h.syncAddresses(); err != nil {
+		return err
+	}
+	return h.syncInterfaces()
+}
+
+func (h *hooks) syncAddresses() error {
+	routes, err := listRoutes(unix.RT_TABLE_LOCAL)
+	if err != nil {
+		return errors.New("failed to list the addresses of this host").Base(err)
+	}
+	current := localPrefixes(routes)
+	for prefix := range current {
+		if _, found := h.addresses[prefix]; found {
+			continue
+		}
+		if err := h.c.objects.LocalAddresses.Put(newAddressKey(prefix), uint8(1)); err != nil {
+			return errors.New("failed to add the address ", prefix).Base(err)
+		}
+		h.addresses[prefix] = struct{}{}
+	}
+	for prefix := range h.addresses {
+		if _, found := current[prefix]; found {
+			continue
+		}
+		if err := h.c.objects.LocalAddresses.Delete(newAddressKey(prefix)); err != nil && !goerrors.Is(err, ebpf.ErrKeyNotExist) {
+			return errors.New("failed to remove the address ", prefix).Base(err)
+		}
+		delete(h.addresses, prefix)
+	}
+	return nil
+}
+
+func (h *hooks) syncInterfaces() error {
+	links, err := netlink.LinkList()
+	if err != nil && !goerrors.Is(err, netlink.ErrDumpInterrupted) {
+		return errors.New("failed to list the interfaces").Base(err)
+	}
+	var defaults map[int]struct{}
+	if slices.Contains(h.c.config.LocalInterfaces, AutoInterface) {
+		routes, err := listRoutes(unix.RT_TABLE_UNSPEC)
+		if err != nil {
+			return errors.New("failed to list the routes").Base(err)
+		}
+		defaults = defaultInterfaces(routes)
+	}
+
+	var errs []error
+	present := make(map[int]struct{}, len(links))
+	for _, l := range links {
+		attrs := l.Attrs()
+		if attrs.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		_, hasDefault := defaults[attrs.Index]
+		local := hasDefault || slices.Contains(h.c.config.LocalInterfaces, attrs.Name)
+		forward := slices.Contains(h.c.config.ForwardInterfaces, attrs.Name)
+		if !local && !forward {
+			continue
+		}
+		present[attrs.Index] = struct{}{}
+		if old := h.attached[attrs.Index]; old != nil {
+			if old.local == local && old.forward == forward {
+				continue
+			}
+			_ = old.Close()
+			delete(h.attached, attrs.Index)
+		}
+		i, err := h.attach(attrs, local, forward)
+		if err != nil {
+			errs = append(errs, errors.New("failed to attach to ", attrs.Name).Base(err))
+			continue
+		}
+		h.attached[attrs.Index] = i
+		errors.LogInfo(h.c.ctx, "[ebpf] attached to ", attrs.Name, ", local: ", local, ", forward: ", forward)
+	}
+	for index, i := range h.attached {
+		if _, found := present[index]; !found {
+			_ = i.Close() // fails if the interface is gone, and the programs with it
+			delete(h.attached, index)
+			errors.LogInfo(h.c.ctx, "[ebpf] detached from ", i.name)
+		}
+	}
+	return errors.Combine(errs...)
+}
+
+func (i *interfaceHooks) Close() error {
+	var errs []error
+	for _, f := range slices.Backward(i.closers) {
+		errs = append(errs, f())
+	}
+	i.closers = nil
+	return errors.Combine(errs...)
+}
+
+func (h *hooks) attach(attrs *netlink.LinkAttrs, local, forward bool) (_ *interfaceHooks, err error) {
+	i := &interfaceHooks{name: attrs.Name, local: local, forward: forward}
+	defer func() {
+		if err != nil {
+			_ = i.Close()
+		}
+	}()
+	// The program that captures comes before the one that tracks what it left.
+	programs := &h.c.objects
+	if forward {
+		if err := i.attach(attrs.Index, true, 0, programs.CaptureForward); err != nil {
+			return nil, err
+		}
+		if err := i.attach(attrs.Index, false, 1, programs.TrackForward); err != nil {
+			return nil, err
+		}
+	}
+	if local {
+		program := programs.CaptureLocalL3
+		if attrs.EncapType == "ether" {
+			program = programs.CaptureLocalL2
+		}
+		if err := i.attach(attrs.Index, false, 0, program); err != nil {
+			return nil, err
+		}
+		if err := i.attach(attrs.Index, true, 1, programs.TrackLocal); err != nil {
+			return nil, err
+		}
+	}
+	return i, nil
+}
+
+// filterPriority is where the programs are among other filters of the interface, on kernels without TCX.
+const filterPriority = 0xeb0
+
+// useTCX is off in tests of what is used without it.
+var useTCX = true
+
+func (i *interfaceHooks) attach(index int, ingress bool, order uint16, program *ebpf.Program) error {
+	attachType, parent := ebpf.AttachTCXEgress, uint32(netlink.HANDLE_MIN_EGRESS)
+	if ingress {
+		attachType, parent = ebpf.AttachTCXIngress, uint32(netlink.HANDLE_MIN_INGRESS)
+	}
+	// TCX is there since Linux 6.6. It detaches the program when the process ends.
+	if useTCX {
+		l, err := link.AttachTCX(link.TCXOptions{Interface: index, Program: program, Attach: attachType})
+		if err == nil {
+			i.closers = append(i.closers, l.Close)
+			return nil
+		}
+		if !goerrors.Is(err, ebpf.ErrNotSupported) {
+			return err
+		}
+	}
+
+	// A filter stays when the process is killed. It lets everything pass then, as the sockets are gone, until the
+	// next start replaces it. The qdisc is left, others may use it as well.
+	qdisc := &netlink.GenericQdisc{
+		QdiscAttrs: netlink.QdiscAttrs{
+			LinkIndex: index,
+			Handle:    netlink.MakeHandle(0xffff, 0),
+			Parent:    netlink.HANDLE_CLSACT,
+		},
+		QdiscType: "clsact",
+	}
+	if err := netlink.QdiscAdd(qdisc); err != nil && !goerrors.Is(err, unix.EEXIST) {
+		return errors.New("failed to add the clsact qdisc").Base(err)
+	}
+	filter := &netlink.BpfFilter{
+		FilterAttrs: netlink.FilterAttrs{
+			LinkIndex: index,
+			Parent:    parent,
+			Handle:    1,
+			Protocol:  unix.ETH_P_ALL,
+			Priority:  filterPriority + order,
+		},
+		Fd:           program.FD(),
+		Name:         "xray_ebpf",
+		DirectAction: true,
+	}
+	if err := netlink.FilterReplace(filter); err != nil {
+		return errors.New("failed to add the filter").Base(err)
+	}
+	i.closers = append(i.closers, func() error { return ignoreGone(netlink.FilterDel(filter)) })
+	return nil
+}
+
+// listRoutes returns the routes of both IP versions in table, or in all but that of the inbound if it is
+// RT_TABLE_UNSPEC.
+func listRoutes(table int) ([]netlink.Route, error) {
+	var routes []netlink.Route
+	for attempt := 0; ; attempt++ {
+		routes = routes[:0]
+		err := netlink.RouteListFilteredIter(netlink.FAMILY_ALL, &netlink.Route{Table: table}, netlink.RT_FILTER_TABLE, func(route netlink.Route) bool {
+			if route.Table != captureTable {
+				routes = append(routes, route)
+			}
+			return true
+		})
+		// the routes changed while they were listed
+		if goerrors.Is(err, netlink.ErrDumpInterrupted) && attempt < 3 {
+			continue
+		}
+		if err != nil && !goerrors.Is(err, netlink.ErrDumpInterrupted) {
+			return nil, err
+		}
+		return routes, nil
+	}
+}
+
+// localPrefixes returns the addresses that routes deliver to this host.
+func localPrefixes(routes []netlink.Route) map[netip.Prefix]struct{} {
+	prefixes := make(map[netip.Prefix]struct{}, len(routes))
+	for _, route := range routes {
+		switch route.Type {
+		case unix.RTN_LOCAL, unix.RTN_BROADCAST, unix.RTN_ANYCAST:
+		default:
+			continue
+		}
+		if route.Dst == nil {
+			continue
+		}
+		addr, ok := netip.AddrFromSlice(route.Dst.IP)
+		if !ok {
+			continue
+		}
+		if ones, bits := route.Dst.Mask.Size(); bits == 32 {
+			prefixes[netip.PrefixFrom(addr.Unmap(), ones)] = struct{}{}
+		} else {
+			prefixes[netip.PrefixFrom(addr, ones)] = struct{}{}
+		}
+	}
+	return prefixes
+}
+
+// defaultInterfaces returns the interfaces that have a default route in any table, or one of the halves or parts
+// of it that VPNs add, so as to leave the default route itself alone.
+func defaultInterfaces(routes []netlink.Route) map[int]struct{} {
+	interfaces := make(map[int]struct{})
+	for _, route := range routes {
+		if route.Type != unix.RTN_UNICAST {
+			continue
+		}
+		if route.Dst != nil {
+			ones, bits := route.Dst.Mask.Size()
+			if ones > 1 && !(bits == 128 && ones <= 3) {
+				continue
+			}
+		}
+		if route.LinkIndex != 0 {
+			interfaces[route.LinkIndex] = struct{}{}
+		}
+		for _, hop := range route.MultiPath {
+			interfaces[hop.LinkIndex] = struct{}{}
+		}
+	}
+	return interfaces
+}

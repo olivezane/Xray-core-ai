@@ -40,6 +40,7 @@ var (
 		"hysteria":      func() interface{} { return new(HysteriaServerConfig) },
 		"masque":        func() interface{} { return new(MasqueServerConfig) },
 		"tun":           func() interface{} { return new(TunConfig) },
+		"ebpf":          func() interface{} { return new(EBPFConfig) },
 	}, "protocol", "settings")
 
 	outboundConfigLoader = NewJSONConfigLoader(ConfigCreatorCache{
@@ -125,9 +126,9 @@ type InboundDetourConfig struct {
 func (c *InboundDetourConfig) Build() (*configpb.InboundHandlerConfig, error) {
 	receiverSettings := &proxyman.ReceiverConfig{}
 
-	// TUN inbound doesn't need port configuration as it uses network interface instead
-	if strings.ToLower(c.Protocol) == "tun" {
-		// Skip port validation for TUN
+	// TUN and eBPF inbounds don't need port configuration as they use network interfaces instead
+	if protocol := strings.ToLower(c.Protocol); protocol == "tun" || protocol == "ebpf" {
+		// Skip port validation for them
 	} else if c.ListenOn == nil || len(c.ListenOn.String()) == 0 {
 		// Listen on anyip, must set PortList
 		if c.PortList == nil {

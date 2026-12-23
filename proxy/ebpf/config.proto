@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package xray.proxy.ebpf;
+option csharp_namespace = "Xray.Proxy.Ebpf";
+option go_package = "github.com/xtls/xray-core/proxy/ebpf";
+option java_package = "com.xray.proxy.ebpf";
+option java_multiple_files = true;
+
+import "common/net/network.proto";
+
+message Config {
+  // The interfaces through which the traffic of this host leaves that is taken. "auto" stands for those that have a
+  // default route.
+  repeated string local_interfaces = 1;
+  // The interfaces through which other hosts send the traffic that is taken.
+  repeated string forward_interfaces = 2;
+  repeated xray.common.net.Network networks = 3;
+  // CIDRs of the destinations that are left alone.
+  repeated string excluded_ip = 4;
+  // Take DNS, to port 53, even if its destination is in excluded_ip.
+  bool capture_dns = 5;
+  uint32 user_level = 6;
+}
