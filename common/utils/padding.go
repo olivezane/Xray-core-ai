@@ -1,9 +1,11 @@
 package utils
 
 import (
+	"errors"
 	"math/rand/v2"
 	"net/http"
-	"strings"
+
+	"github.com/xtls/xray-core/common/http2/httpcommon"
 )
 
 var (
@@ -12,10 +14,6 @@ var (
 	base62TotalCharsNum    = 62
 	base62Chars            = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 )
-
-// errHeaderListTooLarge is the text of httpcommon.ErrRequestHeaderListSize
-// (golang.org/x/net/internal/httpcommon/request.go), which x/net/http2 does not export.
-const errHeaderListTooLarge = "request header list larger than peer's advertised limit"
 
 // h2PadMaxLen bounds the padding so the whole header list stays under the 2048-byte
 // SETTINGS_MAX_HEADER_LIST_SIZE some servers advertise (e.g. doh.opendns.com);
@@ -41,10 +39,11 @@ func SetH2Padding(header http.Header) {
 
 // DoWithH2Padding sends req and, if the peer's SETTINGS_MAX_HEADER_LIST_SIZE
 // rejects the padded header list, retries once with X-Padding dropped.
-// It deletes X-Padding from req, so pass a request you own.
+// It deletes X-Padding from req, so pass a request you own. client has to use
+// the transport of common/http2, whose error for this it looks for.
 func DoWithH2Padding(client *http.Client, req *http.Request) (*http.Response, error) {
 	resp, err := client.Do(req)
-	if err == nil || req.Header.Get("X-Padding") == "" || !strings.Contains(err.Error(), errHeaderListTooLarge) {
+	if err == nil || req.Header.Get("X-Padding") == "" || !errors.Is(err, httpcommon.ErrRequestHeaderListSize) {
 		return resp, err
 	}
 	if req.Body != nil && req.GetBody == nil {
