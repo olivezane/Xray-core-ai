@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/xtls/xray-core/common/buf"
@@ -21,7 +22,14 @@ type udpConnectionHandler struct {
 
 	handleConnection func(conn net.Conn, dest net.Destination)
 	writePacket      func(data []byte, src net.Destination, dst net.Destination) error
+	// unreachable is called when a flow ends that got no answer from dst, if it is set
+	unreachable func(src net.Destination, dst net.Destination)
 }
+
+// udpUnanswered is how recent the last packet of a flow without an answer has to be when the flow ends for its app to be
+// told that there will be none. An app that has not sent anything for longer does not wait for one: it may only send,
+// and the flow ended for being idle
+const udpUnanswered = 5 * time.Second
 
 func newUdpConnectionHandler(handleConnection func(conn net.Conn, dest net.Destination), writePacket func(data []byte, src net.Destination, dst net.Destination) error) *udpConnectionHandler {
 	handler := &udpConnectionHandler{
@@ -41,6 +49,7 @@ func (u *udpConnectionHandler) HandlePacket(src net.Destination, dst net.Destina
 	u.RLock()
 	conn, found := u.udpConns[src]
 	if found {
+		conn.sent()
 		if !conn.queue.push(data) {
 			errors.LogDebug(context.Background(), "drop udp with size ", data.Len(), " to ", dst.NetAddr(), " original ", conn.dst.NetAddr(), " > queue full")
 			data.Release()
@@ -65,6 +74,7 @@ func (u *udpConnectionHandler) HandlePacket(src net.Destination, dst net.Destina
 		go u.handleConnection(conn, dst)
 	}
 
+	conn.sent()
 	// queue the packet for the reader of the connection, or discard it
 	if !conn.queue.push(data) {
 		errors.LogDebug(context.Background(), "drop udp with size ", data.Len(), " to ", dst.NetAddr(), " original ", conn.dst.NetAddr(), " > queue full 2")
@@ -92,11 +102,15 @@ func (u *udpConnectionHandler) closeAll() {
 func (u *udpConnectionHandler) connectionFinished(conn *udpConn) {
 	u.Lock()
 	// Close runs twice per flow; a newer conn may already own this src.
-	if u.udpConns[conn.src] == conn {
+	owner := u.udpConns[conn.src] == conn
+	if owner {
 		delete(u.udpConns, conn.src)
 		conn.queue.close()
 	}
 	u.Unlock()
+	if owner && u.unreachable != nil && !conn.answered.Load() && time.Since(time.Unix(0, conn.last.Load())) < udpUnanswered {
+		u.unreachable(conn.src, conn.dst)
+	}
 }
 
 // udp connection abstraction
@@ -106,6 +120,17 @@ type udpConn struct {
 	queue *packetQueue
 	src   net.Destination
 	dst   net.Destination
+
+	// last is when the app sent a packet the last time, answered is set once it got one
+	last     atomic.Int64
+	answered atomic.Bool
+}
+
+// sent takes note of a packet from the app
+func (c *udpConn) sent() {
+	if !c.answered.Load() {
+		c.last.Store(time.Now().UnixNano())
+	}
 }
 
 func (c *udpConn) ReadMultiBuffer() (buf.MultiBuffer, error) {
@@ -131,6 +156,9 @@ func (c *udpConn) Read(p []byte) (int, error) {
 }
 
 func (c *udpConn) WriteMultiBuffer(mb buf.MultiBuffer) error {
+	if len(mb) > 0 && !c.answered.Load() {
+		c.answered.Store(true)
+	}
 	for i, b := range mb {
 		dst := c.dst
 		if b.UDP != nil {
@@ -152,6 +180,7 @@ func (c *udpConn) WriteMultiBuffer(mb buf.MultiBuffer) error {
 
 // Write returning packets back
 func (c *udpConn) Write(p []byte) (int, error) {
+	c.answered.Store(true)
 	// sending packets back mean sending payload with source/destination reversed
 	err := c.handler.writePacket(p, c.dst, c.src)
 	if err != nil {

@@ -5,6 +5,7 @@ package tun
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -34,23 +35,34 @@ func TestReadParts(t *testing.T) {
 	send(large)
 	send([]byte("small"))
 	for _, packet := range [][]byte{large, []byte("small")} {
-		n, err := tun.ReadParts(parts)
-		if err != nil || n != len(packet) || !bytes.Equal(bytes.Join(parts, nil)[:n], packet) {
+		n, datagram, err := tun.ReadParts(parts)
+		if err != nil || datagram != 0 || n != len(packet) || !bytes.Equal(bytes.Join(parts, nil)[:n], packet) {
 			t.Fatal("read ", n, " bytes of ", len(packet), ", error: ", err)
 		}
+	}
+
+	// a packet with datagrams that were sent at once says how large they are
+	header := make([]byte, vnetSize)
+	header[1] = unix.VIRTIO_NET_HDR_GSO_UDP_L4
+	binary.NativeEndian.PutUint16(header[4:], 1200)
+	if _, err := unix.Write(fds[1], append(header, large...)); err != nil {
+		t.Fatal(err)
+	}
+	if n, datagram, err := tun.ReadParts(parts); err != nil || n != len(large) || datagram != 1200 {
+		t.Fatal("read ", n, " bytes with datagrams of ", datagram, ", error: ", err)
 	}
 
 	go func() {
 		time.Sleep(50 * time.Millisecond)
 		send([]byte("later"))
 	}()
-	if n, err := tun.ReadParts(parts); err != nil || string(parts[0][:n]) != "later" {
+	if n, _, err := tun.ReadParts(parts); err != nil || string(parts[0][:n]) != "later" {
 		t.Fatal("read ", parts[0][:n], " after waiting, error: ", err)
 	}
 
 	read := make(chan error)
 	go func() {
-		_, err := tun.ReadParts(parts)
+		_, _, err := tun.ReadParts(parts)
 		read <- err
 	}()
 	time.Sleep(50 * time.Millisecond)

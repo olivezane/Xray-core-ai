@@ -46,6 +46,8 @@ type Handler struct {
 	// dialerController binds outbound sockets to the updater's interface while this inbound is up.
 	dialerController *internet.DialerControllerRegistration
 	flowAdmission    atomic.Pointer[FlowAdmission]
+	deps             Deps
+	echo             *echoForwarder // nil if the stack answers all echo requests
 }
 
 // SetFlowAdmission sets the admission callback for incoming flows on this TUN handler.
@@ -103,6 +105,9 @@ type ConnectionHandler interface {
 
 // Handler implements ConnectionHandler
 var _ ConnectionHandler = (*Handler)(nil)
+
+// Handler implements EchoHandler
+var _ EchoHandler = (*Handler)(nil)
 
 // Handler implements common.Runnable
 var _ common.Runnable = (*Handler)(nil)
@@ -351,6 +356,10 @@ func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
 	t.ctx, t.cancel = context.WithCancel(contextWithSystemDNSDeps(ctx, deps))
 	t.policyManager = deps.Policy
 	t.dispatcher = deps.Dispatcher
+	t.deps = deps
+	if config.ForwardEcho {
+		t.echo = &echoForwarder{ctx: t.ctx, decide: t.echoWay, idle: echoIdle}
+	}
 
 	return t, nil
 }

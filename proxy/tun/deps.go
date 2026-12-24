@@ -15,9 +15,10 @@ type RouteEvaluator interface {
 	EvaluateRoute(ctx routing.Context) (routing.Route, error)
 }
 
-// OutboundFinder finds an outbound handler by its tag.
+// OutboundFinder finds an outbound handler by its tag, and the one that takes what no routing rule matches.
 type OutboundFinder interface {
 	GetHandler(tag string) outbound.Handler
+	GetDefaultHandler() outbound.Handler
 }
 
 // Deps are what a TUN inbound takes from the instance it runs in.
@@ -28,10 +29,13 @@ type Deps struct {
 	Dispatcher routing.Dispatcher
 	// DNS, Router and Outbounds are checked before the system resolver is
 	// pointed at the interface: the takeover is refused unless queries to it
-	// would reach a DNS outbound. Without them it is refused.
+	// would reach a DNS outbound. Without them it is refused. With
+	// forward_echo they decide where echo requests go, too.
 	DNS       dnstypes.Client
 	Router    RouteEvaluator
 	Outbounds OutboundFinder
+	// FakeDNS tells which domain an echo request is for. It may be nil.
+	FakeDNS dnstypes.FakeDNSEngine
 }
 
 type systemDNSDepsKey struct{}

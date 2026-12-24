@@ -8,9 +8,11 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/xtls/xray-core/common/net"
 	. "github.com/xtls/xray-core/infra/conf"
 	"github.com/xtls/xray-core/proxy/tun"
 	"go4.org/netipx"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestTunConfigAutoSystem(t *testing.T) {
@@ -28,6 +30,11 @@ func TestTunConfigAutoSystem(t *testing.T) {
 			Input:  `{"name": "xray0", "gateway": ["10.0.0.1/24"], "autoSystemDnsToGateway": true}`,
 			Parser: loadJSON(creator),
 			Output: &tun.Config{Name: "xray0", Desc: "Wintun", MTU: 1500, Gateway: []string{"10.0.0.1/24"}, AutoSystemDnsToGateway: true},
+		},
+		{
+			Input:  `{"name": "xray0", "forwardEcho": true}`,
+			Parser: loadJSON(creator),
+			Output: &tun.Config{Name: "xray0", Desc: "Wintun", MTU: 1500, ForwardEcho: true},
 		},
 		{
 			Input:  `{"name": "xray0", "dns": ["1.1.1.1"], "autoSystemRoutingTable": ["0.0.0.0/0"], "autoSystemWfpBlockLeak": ["dns", "misconfigtun"]}`,
@@ -277,5 +284,56 @@ func TestTunConfigAndroidApps(t *testing.T) {
 		if _, err := buildTun(t, input); err == nil {
 			t.Errorf("%s was accepted", input)
 		}
+	}
+}
+
+// TestTunConfigSelection checks whose traffic is chosen for the routes, which only has an effect on Linux.
+func TestTunConfigSelection(t *testing.T) {
+	const input = `{"autoSystemRoutingTable": ["0.0.0.0/0"],
+		"autoSystemIncludeUser": ["root", "1000-1999"], "autoSystemExcludeUser": "1001",
+		"autoSystemIncludeInterface": ["br-lan"], "autoSystemExcludeInterface": ["docker0"],
+		"autoSystemIncludeSource": ["192.168.1.0/25", "192.168.1.128/25"], "autoSystemExcludeSource": ["192.168.1.2"],
+		"autoSystemExcludePort": "22,6881-6889", "autoSystemExcludeSourcePort": 443}`
+	config, err := buildTun(t, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "linux" {
+		if len(config.AutoSystemIncludeUser) > 0 || len(config.AutoSystemExcludePort) > 0 {
+			t.Errorf("chosen on %s: %v", runtime.GOOS, config)
+		}
+		return
+	}
+	want := &tun.Config{
+		AutoSystemIncludeUser:       []*tun.UserRange{{From: 0, To: 0}, {From: 1000, To: 1999}},
+		AutoSystemExcludeUser:       []*tun.UserRange{{From: 1001, To: 1001}},
+		AutoSystemIncludeInterface:  []string{"br-lan"},
+		AutoSystemExcludeInterface:  []string{"docker0"},
+		AutoSystemIncludeSource:     []string{"192.168.1.0/24"},
+		AutoSystemExcludeSource:     []string{"192.168.1.2/32"},
+		AutoSystemExcludePort:       []*net.PortRange{{From: 22, To: 22}, {From: 6881, To: 6889}},
+		AutoSystemExcludeSourcePort: []*net.PortRange{{From: 443, To: 443}},
+		// not of the choice
+		Name: config.Name, Desc: "Wintun", MTU: 1500, AutoOutboundsInterface: "auto", AutoSystemRoutingTable: []string{"0.0.0.0/0"},
+	}
+	if !proto.Equal(config, want) {
+		t.Errorf("config = %v, want %v", config, want)
+	}
+
+	for _, setting := range []string{
+		`"autoSystemIncludeUser": ["no such user"]`,
+		`"autoSystemExcludeUser": ["2000-1000"]`,
+		`"autoSystemIncludeInterface": [""]`,
+		`"autoSystemExcludeInterface": ["longer-than-the-kernel-takes"]`,
+		`"autoSystemIncludeSource": ["nothing"]`,
+		`"autoSystemExcludeSource": ["10.0.0.0/33"]`,
+		`"autoSystemExcludePort": "0-10"`,
+	} {
+		if _, err := buildTun(t, `{"autoSystemRoutingTable": ["0.0.0.0/0"], `+setting+`}`); err == nil {
+			t.Errorf("%s was accepted", setting)
+		}
+	}
+	if _, err := buildTun(t, `{"autoSystemExcludePort": 22}`); err == nil {
+		t.Error("a choice without autoSystemRoutingTable was accepted")
 	}
 }

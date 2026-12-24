@@ -96,10 +96,11 @@ func (v *EBPFConfig) Build() (proto.Message, error) {
 	if len(config.LocalInterfaces) == 0 && len(v.IncludeUser)+len(v.ExcludeUser)+len(v.IncludePackage)+len(v.ExcludePackage)+len(v.AndroidUser) > 0 {
 		return nil, errors.New("users and packages are of the traffic of this host, which needs localInterfaces")
 	}
-	if config.IncludedUser, err = parseUsers(v.IncludeUser); err != nil {
+	newRange := func(from, to uint32) *ebpf.UserRange { return &ebpf.UserRange{From: from, To: to} }
+	if config.IncludedUser, err = parseUsers(v.IncludeUser, newRange); err != nil {
 		return nil, errors.New("invalid includeUser").Base(err)
 	}
-	if config.ExcludedUser, err = parseUsers(v.ExcludeUser); err != nil {
+	if config.ExcludedUser, err = parseUsers(v.ExcludeUser, newRange); err != nil {
 		return nil, errors.New("invalid excludeUser").Base(err)
 	}
 	if err := androidapp.Check(v.IncludePackage, v.ExcludePackage, v.AndroidUser); err != nil {
@@ -150,8 +151,9 @@ func (v *EBPFConfig) excludedPorts() []*net.PortRange {
 	return ranges
 }
 
-func parseUsers(users StringList) ([]*ebpf.UserRange, error) {
-	var ranges []*ebpf.UserRange
+// parseUsers returns what newRange makes of each of the users: a name, an ID or a range of IDs.
+func parseUsers[T any](users StringList, newRange func(from, to uint32) T) ([]T, error) {
+	var ranges []T
 	for _, name := range users {
 		name = strings.TrimSpace(name)
 		first, last, isRange := strings.Cut(name, "-")
@@ -174,7 +176,7 @@ func parseUsers(users StringList) ([]*ebpf.UserRange, error) {
 		if to < from {
 			return nil, errors.New("invalid range of users ", name)
 		}
-		ranges = append(ranges, &ebpf.UserRange{From: uint32(from), To: uint32(to)})
+		ranges = append(ranges, newRange(uint32(from), uint32(to)))
 	}
 	return ranges, nil
 }

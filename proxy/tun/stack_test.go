@@ -29,6 +29,8 @@ type link struct {
 	// segments is set if the link takes segments that are larger than the MTU, wrong tells what was wrong with one
 	segments bool
 	wrong    func(args ...any)
+	// datagram is what ReadParts says about every packet
+	datagram int
 	done     chan struct{}
 	once     sync.Once
 }
@@ -66,16 +68,16 @@ func (l *link) Segments() bool {
 }
 
 // ReadParts implements segmenter
-func (l *link) ReadParts(parts [][]byte) (int, error) {
+func (l *link) ReadParts(parts [][]byte) (int, int, error) {
 	select {
 	case packet := <-l.in:
 		n := 0
 		for _, p := range parts {
 			n += copy(p, packet[n:])
 		}
-		return n, nil
+		return n, l.datagram, nil
 	case <-l.done:
-		return 0, io.EOF
+		return 0, 0, io.EOF
 	}
 }
 
@@ -113,6 +115,7 @@ func newTestStack(t testing.TB, l *link, handle func(net.Conn, net.Destination))
 	}
 	if handle != nil {
 		s.udp = newUdpConnectionHandler(handle, s.writeUDP)
+		s.udp.unreachable = s.unreachableUDP
 	}
 	s.Start()
 	t.Cleanup(func() {
@@ -1428,6 +1431,79 @@ func TestTCPDialUnanswered(t *testing.T) {
 	}
 }
 
+// An app whose packets get no answer learns so when their flow ends, unless it did not send any for a while, or got one
+func TestUDPUnreachable(t *testing.T) {
+	for _, test := range []struct{ src, dst string }{
+		{"10.0.0.1:1234", "10.0.0.2:443"},
+		{"[fd00::1]:1234", "[fd00::2]:443"},
+	} {
+		conns := make(chan accepted, 1)
+		p, l := newPeer(t, test.src, test.dst)
+		newTestStack(t, l, accept(conns))
+		open := func() *udpConn {
+			p.udp(p.src, p.dst, "abc")
+			return take(t, conns).conn.(*udpConn)
+		}
+
+		conn := open()
+		p.silent(20 * time.Millisecond)
+		conn.Close()
+		conn.Close()
+		packet, ok := parsePacket(p.packet(), 0)
+		m := packet.payload
+		proto, kind, code := byte(protoICMPv4), byte(3), byte(3)
+		if p.src.Addr().Is6() {
+			proto, kind, code = protoICMPv6, 1, 4
+		}
+		if !ok || packet.proto != proto || packet.src != p.dst.Addr() || packet.dst != p.src.Addr() || !packet.verified() || m[0] != kind || m[1] != code {
+			t.Fatal("wrong message: ", packet)
+		}
+		// what it is about is a packet as the app sent it
+		about, _ := parsePacket(m[8:], 0)
+		if u := about.payload; about.proto != protoUDP || len(u) != udpHeaderSize ||
+			netip.AddrPortFrom(about.src, binary.BigEndian.Uint16(u)) != p.src || netip.AddrPortFrom(about.dst, binary.BigEndian.Uint16(u[2:])) != p.dst {
+			t.Fatal("about another packet: ", about)
+		}
+
+		conn = open()
+		conn.last.Store(time.Now().Add(-udpUnanswered).UnixNano())
+		conn.Close()
+		p.silent(20 * time.Millisecond)
+
+		conn = open()
+		if _, err := conn.Write([]byte("answer")); err != nil {
+			t.Fatal(err)
+		}
+		p.packet()
+		conn.Close()
+		p.silent(20 * time.Millisecond)
+	}
+}
+
+// The datagrams that the system hands over in one packet are read one by one, whichever buffers they are in
+func TestUDPSegments(t *testing.T) {
+	const size = 1300
+	for _, length := range []int{0, 1, size, size + 1, 3 * size, 40*size - 7} {
+		conns := make(chan accepted, 1)
+		p, l := newPeer(t, "10.0.0.1:1234", "10.0.0.2:443")
+		l.segments, l.datagram = true, size
+		newTestStack(t, l, accept(conns))
+		payload := make([]byte, length)
+		rand.Read(payload)
+		l.in <- udpPacket(p.src, p.dst, payload)
+		a := take(t, conns)
+		for first := true; first || len(payload) > 0; first = false {
+			want := payload[:min(size, len(payload))]
+			payload = payload[len(want):]
+			mb, err := a.conn.(buf.Reader).ReadMultiBuffer()
+			if err != nil || len(mb) != 1 || !bytes.Equal(mb[0].Bytes(), want) {
+				t.Fatal("of ", length, " bytes, read ", mb.Len(), ", want ", len(want), ", error: ", err)
+			}
+			buf.ReleaseMulti(mb)
+		}
+	}
+}
+
 // A UDP port that is opened from here sends to anyone and takes what anyone sends to it.
 // A stack that only opens connections takes none.
 func TestUDPDial(t *testing.T) {
@@ -2438,7 +2514,8 @@ func TestNoSessionsForMulticastOrBroadcast(t *testing.T) {
 		p.dst = unicastDst
 		l.in <- summed(udpPacket(p.src, unicastDst, []byte("query")))
 		a := take(t, conns)
-		a.conn.Close()
+		// closing it sooner has the app told that there is no answer
+		defer a.conn.Close()
 		if a.dest.Address.IP().String() != unicastDst.Addr().String() || a.dest.Port.Value() != unicastDst.Port() {
 			t.Fatalf("unexpected session to %v", a.dest)
 		}

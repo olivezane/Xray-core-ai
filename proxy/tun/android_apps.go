@@ -84,7 +84,8 @@ func androidRules(tunName string, families []int, s androidapp.Selection) []*net
 	return rules
 }
 
-// ruleKey tells rules of androidRules apart, so that an update only adds and removes those that change.
+// ruleKey tells rules of androidRules, and of linuxRules, apart, so that an update only adds and removes those that
+// change. A rule that was added and the one that a listing gives for it have the same.
 func ruleKey(r *netlink.Rule) string {
 	var b strings.Builder
 	b.WriteString(strconv.Itoa(r.Family))
@@ -93,16 +94,29 @@ func ruleKey(r *netlink.Rule) string {
 	if r.IifName != "" {
 		b.WriteString(" iif " + r.IifName)
 	}
+	if r.Src != nil {
+		b.WriteString(" from " + r.Src.String())
+	}
+	if r.Sport != nil {
+		b.WriteString(" sport " + strconv.Itoa(int(r.Sport.Start)) + "-" + strconv.Itoa(int(r.Sport.End)))
+	}
+	if r.Dport != nil {
+		b.WriteString(" dport " + strconv.Itoa(int(r.Dport.Start)) + "-" + strconv.Itoa(int(r.Dport.End)))
+	}
 	if r.UIDRange != nil {
 		b.WriteString(" uid " + strconv.FormatUint(uint64(r.UIDRange.Start), 10) + "-" + strconv.FormatUint(uint64(r.UIDRange.End), 10))
 	}
 	switch {
 	case r.Goto >= 0:
 		b.WriteString(" goto " + strconv.Itoa(r.Goto))
-	case r.Type == frActNop:
+	case r.Type == frActNop || r.Table == 0:
+		// a listing does not give the type
 		b.WriteString(" nop")
 	default:
 		b.WriteString(" table " + strconv.Itoa(r.Table))
+		if r.SuppressPrefixlen >= 0 {
+			b.WriteString(" suppress " + strconv.Itoa(r.SuppressPrefixlen))
+		}
 	}
 	return b.String()
 }

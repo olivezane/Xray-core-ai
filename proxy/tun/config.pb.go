@@ -7,6 +7,7 @@
 package tun
 
 import (
+	net "github.com/xtls/xray-core/common/net"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -20,6 +21,58 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+type UserRange struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	From          uint32                 `protobuf:"varint,1,opt,name=from,proto3" json:"from,omitempty"`
+	To            uint32                 `protobuf:"varint,2,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserRange) Reset() {
+	*x = UserRange{}
+	mi := &file_proxy_tun_config_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserRange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserRange) ProtoMessage() {}
+
+func (x *UserRange) ProtoReflect() protoreflect.Message {
+	mi := &file_proxy_tun_config_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserRange.ProtoReflect.Descriptor instead.
+func (*UserRange) Descriptor() ([]byte, []int) {
+	return file_proxy_tun_config_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *UserRange) GetFrom() uint32 {
+	if x != nil {
+		return x.From
+	}
+	return 0
+}
+
+func (x *UserRange) GetTo() uint32 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
 
 type Config struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
@@ -39,13 +92,26 @@ type Config struct {
 	AutoSystemIncludePackage []string `protobuf:"bytes,12,rep,name=auto_system_include_package,json=autoSystemIncludePackage,proto3" json:"auto_system_include_package,omitempty"`
 	AutoSystemExcludePackage []string `protobuf:"bytes,13,rep,name=auto_system_exclude_package,json=autoSystemExcludePackage,proto3" json:"auto_system_exclude_package,omitempty"`
 	AutoSystemAndroidUser    []uint32 `protobuf:"varint,14,rep,packed,name=auto_system_android_user,json=autoSystemAndroidUser,proto3" json:"auto_system_android_user,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Whose traffic the routes of auto_system_routing_table take on Linux, see
+	// tun_linux_rules.go. The sources are CIDRs.
+	AutoSystemIncludeUser       []*UserRange     `protobuf:"bytes,15,rep,name=auto_system_include_user,json=autoSystemIncludeUser,proto3" json:"auto_system_include_user,omitempty"`
+	AutoSystemExcludeUser       []*UserRange     `protobuf:"bytes,16,rep,name=auto_system_exclude_user,json=autoSystemExcludeUser,proto3" json:"auto_system_exclude_user,omitempty"`
+	AutoSystemIncludeInterface  []string         `protobuf:"bytes,17,rep,name=auto_system_include_interface,json=autoSystemIncludeInterface,proto3" json:"auto_system_include_interface,omitempty"`
+	AutoSystemExcludeInterface  []string         `protobuf:"bytes,18,rep,name=auto_system_exclude_interface,json=autoSystemExcludeInterface,proto3" json:"auto_system_exclude_interface,omitempty"`
+	AutoSystemIncludeSource     []string         `protobuf:"bytes,19,rep,name=auto_system_include_source,json=autoSystemIncludeSource,proto3" json:"auto_system_include_source,omitempty"`
+	AutoSystemExcludeSource     []string         `protobuf:"bytes,20,rep,name=auto_system_exclude_source,json=autoSystemExcludeSource,proto3" json:"auto_system_exclude_source,omitempty"`
+	AutoSystemExcludePort       []*net.PortRange `protobuf:"bytes,21,rep,name=auto_system_exclude_port,json=autoSystemExcludePort,proto3" json:"auto_system_exclude_port,omitempty"`
+	AutoSystemExcludeSourcePort []*net.PortRange `protobuf:"bytes,22,rep,name=auto_system_exclude_source_port,json=autoSystemExcludeSourcePort,proto3" json:"auto_system_exclude_source_port,omitempty"`
+	// Send echo requests on to where a freedom outbound would connect to, see
+	// echo.go.
+	ForwardEcho   bool `protobuf:"varint,23,opt,name=forward_echo,json=forwardEcho,proto3" json:"forward_echo,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Config) Reset() {
 	*x = Config{}
-	mi := &file_proxy_tun_config_proto_msgTypes[0]
+	mi := &file_proxy_tun_config_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57,7 +123,7 @@ func (x *Config) String() string {
 func (*Config) ProtoMessage() {}
 
 func (x *Config) ProtoReflect() protoreflect.Message {
-	mi := &file_proxy_tun_config_proto_msgTypes[0]
+	mi := &file_proxy_tun_config_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70,7 +136,7 @@ func (x *Config) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Config.ProtoReflect.Descriptor instead.
 func (*Config) Descriptor() ([]byte, []int) {
-	return file_proxy_tun_config_proto_rawDescGZIP(), []int{0}
+	return file_proxy_tun_config_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Config) GetName() string {
@@ -171,11 +237,77 @@ func (x *Config) GetAutoSystemAndroidUser() []uint32 {
 	return nil
 }
 
+func (x *Config) GetAutoSystemIncludeUser() []*UserRange {
+	if x != nil {
+		return x.AutoSystemIncludeUser
+	}
+	return nil
+}
+
+func (x *Config) GetAutoSystemExcludeUser() []*UserRange {
+	if x != nil {
+		return x.AutoSystemExcludeUser
+	}
+	return nil
+}
+
+func (x *Config) GetAutoSystemIncludeInterface() []string {
+	if x != nil {
+		return x.AutoSystemIncludeInterface
+	}
+	return nil
+}
+
+func (x *Config) GetAutoSystemExcludeInterface() []string {
+	if x != nil {
+		return x.AutoSystemExcludeInterface
+	}
+	return nil
+}
+
+func (x *Config) GetAutoSystemIncludeSource() []string {
+	if x != nil {
+		return x.AutoSystemIncludeSource
+	}
+	return nil
+}
+
+func (x *Config) GetAutoSystemExcludeSource() []string {
+	if x != nil {
+		return x.AutoSystemExcludeSource
+	}
+	return nil
+}
+
+func (x *Config) GetAutoSystemExcludePort() []*net.PortRange {
+	if x != nil {
+		return x.AutoSystemExcludePort
+	}
+	return nil
+}
+
+func (x *Config) GetAutoSystemExcludeSourcePort() []*net.PortRange {
+	if x != nil {
+		return x.AutoSystemExcludeSourcePort
+	}
+	return nil
+}
+
+func (x *Config) GetForwardEcho() bool {
+	if x != nil {
+		return x.ForwardEcho
+	}
+	return false
+}
+
 var File_proxy_tun_config_proto protoreflect.FileDescriptor
 
 const file_proxy_tun_config_proto_rawDesc = "" +
 	"\n" +
-	"\x16proxy/tun/config.proto\x12\x0exray.proxy.tun\"\xc5\x04\n" +
+	"\x16proxy/tun/config.proto\x12\x0exray.proxy.tun\x1a\x15common/net/port.proto\"/\n" +
+	"\tUserRange\x12\x12\n" +
+	"\x04from\x18\x01 \x01(\rR\x04from\x12\x0e\n" +
+	"\x02to\x18\x02 \x01(\rR\x02to\"\xc7\t\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03MTU\x18\x02 \x01(\rR\x03MTU\x12\x18\n" +
@@ -192,7 +324,16 @@ const file_proxy_tun_config_proto_rawDesc = "" +
 	"\x04GUID\x18\v \x01(\tR\x04GUID\x12=\n" +
 	"\x1bauto_system_include_package\x18\f \x03(\tR\x18autoSystemIncludePackage\x12=\n" +
 	"\x1bauto_system_exclude_package\x18\r \x03(\tR\x18autoSystemExcludePackage\x127\n" +
-	"\x18auto_system_android_user\x18\x0e \x03(\rR\x15autoSystemAndroidUserBL\n" +
+	"\x18auto_system_android_user\x18\x0e \x03(\rR\x15autoSystemAndroidUser\x12R\n" +
+	"\x18auto_system_include_user\x18\x0f \x03(\v2\x19.xray.proxy.tun.UserRangeR\x15autoSystemIncludeUser\x12R\n" +
+	"\x18auto_system_exclude_user\x18\x10 \x03(\v2\x19.xray.proxy.tun.UserRangeR\x15autoSystemExcludeUser\x12A\n" +
+	"\x1dauto_system_include_interface\x18\x11 \x03(\tR\x1aautoSystemIncludeInterface\x12A\n" +
+	"\x1dauto_system_exclude_interface\x18\x12 \x03(\tR\x1aautoSystemExcludeInterface\x12;\n" +
+	"\x1aauto_system_include_source\x18\x13 \x03(\tR\x17autoSystemIncludeSource\x12;\n" +
+	"\x1aauto_system_exclude_source\x18\x14 \x03(\tR\x17autoSystemExcludeSource\x12S\n" +
+	"\x18auto_system_exclude_port\x18\x15 \x03(\v2\x1a.xray.common.net.PortRangeR\x15autoSystemExcludePort\x12`\n" +
+	"\x1fauto_system_exclude_source_port\x18\x16 \x03(\v2\x1a.xray.common.net.PortRangeR\x1bautoSystemExcludeSourcePort\x12!\n" +
+	"\fforward_echo\x18\x17 \x01(\bR\vforwardEchoBL\n" +
 	"\x12com.xray.proxy.tunP\x01Z#github.com/xtls/xray-core/proxy/tun\xaa\x02\x0eXray.Proxy.Tunb\x06proto3"
 
 var (
@@ -207,16 +348,22 @@ func file_proxy_tun_config_proto_rawDescGZIP() []byte {
 	return file_proxy_tun_config_proto_rawDescData
 }
 
-var file_proxy_tun_config_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_proxy_tun_config_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_proxy_tun_config_proto_goTypes = []any{
-	(*Config)(nil), // 0: xray.proxy.tun.Config
+	(*UserRange)(nil),     // 0: xray.proxy.tun.UserRange
+	(*Config)(nil),        // 1: xray.proxy.tun.Config
+	(*net.PortRange)(nil), // 2: xray.common.net.PortRange
 }
 var file_proxy_tun_config_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0, // 0: xray.proxy.tun.Config.auto_system_include_user:type_name -> xray.proxy.tun.UserRange
+	0, // 1: xray.proxy.tun.Config.auto_system_exclude_user:type_name -> xray.proxy.tun.UserRange
+	2, // 2: xray.proxy.tun.Config.auto_system_exclude_port:type_name -> xray.common.net.PortRange
+	2, // 3: xray.proxy.tun.Config.auto_system_exclude_source_port:type_name -> xray.common.net.PortRange
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_proxy_tun_config_proto_init() }
@@ -230,7 +377,7 @@ func file_proxy_tun_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proxy_tun_config_proto_rawDesc), len(file_proxy_tun_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

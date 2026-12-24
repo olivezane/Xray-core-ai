@@ -74,7 +74,9 @@ type stack struct {
 	stamps bool
 	// handle is given every new connection that the other side opens. Without it those are refused
 	handle func(conn net.Conn, destination net.Destination)
-	udp    *udpConnectionHandler
+	// echo takes the echo requests that it wants answered by their destination, if there is one
+	echo EchoHandler
+	udp  *udpConnectionHandler
 	// addresses are what connections are opened from
 	addresses []netip.Addr
 	clock     clock
@@ -124,6 +126,8 @@ func NewStack(ctx context.Context, options StackOptions, handler ConnectionHandl
 	if handler != nil {
 		s.handle = handler.HandleConnection
 		s.udp = newUdpConnectionHandler(s.handle, s.writeUDP)
+		s.udp.unreachable = s.unreachableUDP
+		s.echo, _ = handler.(EchoHandler)
 	}
 	return s, nil
 }
@@ -173,6 +177,8 @@ type reader struct {
 	// One that keep took is nil. joined is for a packet that is in more than one and is needed in one piece
 	bufs   buf.MultiBuffer
 	joined []byte
+	// datagram is the size of the datagrams that the packet has several of, or zero, see segmenter
+	datagram int
 }
 
 // read takes the packets of a queue until it is closed
@@ -214,10 +220,11 @@ func (s *stack) readSegments(q segmenter) error {
 				parts[i] = room.b
 			}
 		}
-		n, err := q.ReadParts(parts)
+		n, datagram, err := q.ReadParts(parts)
 		if err != nil {
 			return err
 		}
+		r.datagram = datagram
 		s.input(r, parts[0][:min(n, buf.Size)], max(n-buf.Size, 0))
 	}
 }
@@ -268,7 +275,7 @@ func (s *stack) input(r *reader, b []byte, rest int) {
 	case protoTCP:
 		s.handleTCP(r, p)
 	case protoUDP:
-		s.handleUDP(p)
+		s.handleUDP(r, p)
 	case protoICMPv4, protoICMPv6:
 		s.handleICMP(p)
 	}
@@ -436,7 +443,7 @@ func (s *stack) remove(c *tcpConn) {
 	s.mu.Unlock()
 }
 
-func (s *stack) handleUDP(p packet) {
+func (s *stack) handleUDP(r *reader, p packet) {
 	u := p.payload
 	if len(u) < udpHeaderSize {
 		return
@@ -455,14 +462,25 @@ func (s *stack) handleUDP(p packet) {
 			return
 		}
 	}
-	// the packet waits for its reader, longer than read keeps it
-	b := buf.NewWithSize(int32(size - udpHeaderSize))
-	b.Write(u[udpHeaderSize:size])
 	src := net.UDPDestination(net.IPAddress(p.src.AsSlice()), net.Port(binary.BigEndian.Uint16(u)))
-	if socket == nil {
-		s.udp.HandlePacket(src, net.UDPDestination(net.IPAddress(p.dst.AsSlice()), net.Port(binary.BigEndian.Uint16(u[2:]))), b)
-	} else if b.UDP = &src; !socket.queue.push(b) {
-		b.Release()
+	dst := net.UDPDestination(net.IPAddress(p.dst.AsSlice()), net.Port(binary.BigEndian.Uint16(u[2:])))
+	for payload := u[udpHeaderSize:size]; ; {
+		datagram := payload
+		if r.datagram > 0 && len(payload) > r.datagram {
+			datagram = payload[:r.datagram]
+		}
+		payload = payload[len(datagram):]
+		// the datagram waits for its reader, longer than read keeps it
+		b := buf.NewWithSize(int32(len(datagram)))
+		b.Write(datagram)
+		if socket == nil {
+			s.udp.HandlePacket(src, dst, b)
+		} else if b.UDP = &src; !socket.queue.push(b) {
+			b.Release()
+		}
+		if len(payload) == 0 {
+			return
+		}
 	}
 }
 
@@ -600,13 +618,13 @@ func (u *udpSocket) SetWriteDeadline(time.Time) error {
 	return nil
 }
 
-// handleICMP answers an echo request as its destination would, and takes the word that a packet of a connection
-// was too large for a link on its way or found no way at all
+// handleICMP answers an echo request as its destination would, unless echo has it do that, and takes the word that a
+// packet of a connection was too large for a link on its way or found no way at all
 func (s *stack) handleICMP(p packet) {
 	m := p.payload
-	request, reply := byte(8), byte(0)
+	request := byte(8)
 	if p.proto == protoICMPv6 {
-		request, reply = 128, 129
+		request = 128
 	}
 	if len(m) < 8 {
 		return
@@ -626,17 +644,67 @@ func (s *stack) handleICMP(p packet) {
 		// a stack that takes no connections is one host, not all of them
 		return
 	}
+	if s.echo != nil && s.echo.HandleEcho(p.src, p.dst, m, func(message []byte) { s.replyEcho(p.dst, p.src, message) }) {
+		return
+	}
+	s.replyEcho(p.dst, p.src, m)
+}
+
+// replyEcho writes the reply from src to dst that is m, an echo request or the reply to it, which differ in the type
+func (s *stack) replyEcho(src, dst netip.Addr, m []byte) {
+	// the identifier of an echo is what the ports are to a flow
+	remote := netip.AddrPortFrom(dst, binary.BigEndian.Uint16(m[4:]))
+	if dst.Is4() {
+		m[0] = 0
+	} else {
+		m[0] = 129
+	}
+	s.writeICMP(netip.AddrPortFrom(src, 0), remote, m)
+}
+
+// writeICMP writes the ICMP message m, whose checksum it fills in, to the queue of the flow from src to dst
+func (s *stack) writeICMP(src, dst netip.AddrPort, m []byte) {
+	proto := byte(protoICMPv6)
+	if src.Addr().Is4() {
+		proto = protoICMPv4
+	}
 	var b [ipv6HeaderSize]byte
-	n := putIPHeader(b[:], p.proto, p.dst, p.src)
-	// the reply is the request with another type
-	m[0], m[2], m[3] = reply, 0, 0
-	if p.proto == protoICMPv6 {
+	n := putIPHeader(b[:], proto, src.Addr(), dst.Addr())
+	m[2], m[3] = 0, 0
+	if proto == protoICMPv6 {
 		binary.BigEndian.PutUint16(m[2:], transportChecksum(b[:n], protoICMPv6, m, nil))
 	} else {
 		binary.BigEndian.PutUint16(m[2:], checksum(sum(m, 0)))
 	}
-	// the identifier of an echo is what the ports are to a flow
-	_ = s.write(s.queueOf(netip.AddrPortFrom(p.dst, 0), netip.AddrPortFrom(p.src, binary.BigEndian.Uint16(m[4:]))), b[:n], m)
+	_ = s.write(s.queueOf(src, dst), b[:n], m)
+}
+
+// unreachableUDP tells the system that nothing takes what src sent to dst, as a host does whose port is closed: the app
+// learns it at once instead of waiting for an answer
+func (s *stack) unreachableUDP(src, dst net.Destination) {
+	if s.ctx.Err() != nil {
+		// everything ends, which says nothing about the destination
+		return
+	}
+	srcIP, _ := netip.AddrFromSlice(src.Address.IP())
+	dstIP, _ := netip.AddrFromSlice(dst.Address.IP())
+	local, remote := netip.AddrPortFrom(dstIP.Unmap(), uint16(dst.Port)), netip.AddrPortFrom(srcIP.Unmap(), uint16(src.Port))
+	if !local.IsValid() || !remote.IsValid() || local.Addr().Is4() != remote.Addr().Is4() {
+		return
+	}
+	// after a header of 8 bytes comes the start of the packet: its header, and that of UDP, which has the ports
+	var b [8 + ipv6HeaderSize + udpHeaderSize]byte
+	b[0], b[1] = 1, 4
+	if local.Addr().Is4() {
+		b[0], b[1] = 3, 3
+	}
+	n := putIPHeader(b[8:], protoUDP, remote.Addr(), local.Addr())
+	setIPLength(b[8:8+n], n+udpHeaderSize)
+	u := b[8+n : 8+n+udpHeaderSize]
+	binary.BigEndian.PutUint16(u, remote.Port())
+	binary.BigEndian.PutUint16(u[2:], local.Port())
+	binary.BigEndian.PutUint16(u[4:], udpHeaderSize)
+	s.writeICMP(local, remote, b[:8+n+udpHeaderSize])
 }
 
 // undelivered takes the start of a packet that was sent from here and did not get to where it goes. If it did not fit

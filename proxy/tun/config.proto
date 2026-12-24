@@ -6,6 +6,13 @@ option go_package = "github.com/xtls/xray-core/proxy/tun";
 option java_package = "com.xray.proxy.tun";
 option java_multiple_files = true;
 
+import "common/net/port.proto";
+
+message UserRange {
+  uint32 from = 1;
+  uint32 to = 2;
+}
+
 message Config {
   string name = 1;
   uint32 MTU = 2;
@@ -23,4 +30,17 @@ message Config {
   repeated string auto_system_include_package = 12;
   repeated string auto_system_exclude_package = 13;
   repeated uint32 auto_system_android_user = 14;
+  // Whose traffic the routes of auto_system_routing_table take on Linux, see
+  // tun_linux_rules.go. The sources are CIDRs.
+  repeated UserRange auto_system_include_user = 15;
+  repeated UserRange auto_system_exclude_user = 16;
+  repeated string auto_system_include_interface = 17;
+  repeated string auto_system_exclude_interface = 18;
+  repeated string auto_system_include_source = 19;
+  repeated string auto_system_exclude_source = 20;
+  repeated xray.common.net.PortRange auto_system_exclude_port = 21;
+  repeated xray.common.net.PortRange auto_system_exclude_source_port = 22;
+  // Send echo requests on to where a freedom outbound would connect to, see
+  // echo.go.
+  bool forward_echo = 23;
 }

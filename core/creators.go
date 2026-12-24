@@ -197,7 +197,7 @@ func vlessInboundDeps(s *Instance) vlessinbound.Deps {
 }
 
 func tunDeps(s *Instance) tun.Deps {
-	deps := tun.Deps{Policy: policyOf(s), Dispatcher: s.Dispatcher, DNS: s.DNS}
+	deps := tun.Deps{Policy: policyOf(s), Dispatcher: s.Dispatcher, DNS: s.DNS, FakeDNS: s.FakeDNS}
 	if s.Router != nil {
 		deps.Router = s.Router
 	}

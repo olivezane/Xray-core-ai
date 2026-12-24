@@ -30,12 +30,13 @@ type multiqueue interface {
 
 // segmenter is a tun whose other side takes TCP segments that are larger than the MTU,
 // splits them only if it has to send them on, and completes their checksum then.
-// What it sends comes as it is too, not split to the MTU
+// What it sends comes as it is too, not split to the MTU, and the UDP datagrams that an app sends at once in one packet
 type segmenter interface {
 	// Segments reports whether ReadParts and WriteSegment can be used
 	Segments() bool
-	// ReadParts waits for a packet, reads it into parts, one after the other, and returns its size
-	ReadParts(parts [][]byte) (int, error)
+	// ReadParts waits for a packet, reads it into parts, one after the other, and returns its size. If datagram is not
+	// zero, it is a UDP packet whose payload is that of several datagrams of that size, the last of which may be shorter
+	ReadParts(parts [][]byte) (n, datagram int, err error)
 	// WriteSegment writes a packet with a TCP segment whose payload is in parts, to be sent on with mss bytes
 	// of it at most in one. Its checksum is that of the pseudo-header only, not inverted
 	WriteSegment(header []byte, payload [][]byte, mss int) error

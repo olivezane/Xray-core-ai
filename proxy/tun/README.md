@@ -42,6 +42,51 @@ The result is written as the fewest CIDRs that cover it, e.g. `0.0.0.0/0` less `
 
 Excluding the servers of the outbounds is not needed: `autoOutboundsInterface` keeps the connections of Xray itself out of the TUN whatever the routes.
 
+On Linux, the routes go into the main table with metric 1. If that has a route to the same destination that would win over one of them, e.g. an IPv4 default route with metric 0, which is what `ip route add default`, ifupdown and dhclient add, they go into table 3776 instead, with ip rules that lead there (see below), and Xray logs a warning. Where that cannot be done, as the kernel has no ip rules or another TUN has the table, they go into the main table all the same, and that route keeps its traffic.
+
+### WHOSE TRAFFIC ON LINUX (`autoSystemInclude*`, `autoSystemExclude*`)
+
+By default the routes are for everyone: the apps of this host, and the hosts it is the gateway of. On Linux whose traffic goes into the TUN can be chosen, in the kernel, so that what is left out never reaches Xray:
+
+```json
+"gateway": ["10.7.0.1/30"],
+"autoSystemRoutingTable": ["0.0.0.0/0", "::/0"],
+"autoSystemIncludeUser": ["alice", "1100-1199"],
+"autoSystemIncludeInterface": ["br-lan"],
+"autoSystemExcludeSource": ["192.168.1.20"],
+"autoSystemExcludePort": "6881-6889",
+"autoSystemExcludeSourcePort": "22"
+```
+
+- `autoSystemIncludeUser`, `autoSystemExcludeUser`: the apps of this host, by the user they run as: a name, an ID or a range of IDs. They say nothing about the traffic of other hosts.
+- `autoSystemIncludeInterface`, `autoSystemExcludeInterface`: the traffic of other hosts, by the interface it comes in through. It need not exist yet. `lo` stands for the traffic of this host.
+- `autoSystemIncludeSource`, `autoSystemExcludeSource`: by the address it comes from, as in the `ip` field of a routing rule, 256 CIDRs at most. For traffic of this host that only is one an app is bound to.
+- `autoSystemExcludePort`, `autoSystemExcludeSourcePort`: by the TCP or UDP port it goes to, or comes from.
+
+What is excluded never goes into the TUN. If anything is included, only what one of the included users, interfaces or sources matches does. The rest goes where it would without the TUN.
+
+**Servers on this host** that others reach from the internet lose their connections when the default route is the TUN's, as their answers go into it. `autoSystemExcludeSourcePort` with the ports they listen on, `22` for SSH, keeps them reachable. For TCP, `autoSystemExcludeSource` with the address of this host does it for all of them at once. That needs `gateway`: without it, the connections that apps open through the TUN have the same address and would be left out as well.
+
+**DNS** that apps ask for through a resolver on this host, such as systemd-resolved, is asked by the user of that resolver, whoever is chosen.
+
+The routes go into table 3776 then, and ip rules at priorities 9100 to 9105 lead there:
+
+```
+9100:  from all iif xray0 goto 9105
+9100:  from 192.168.1.20 goto 9105
+9100:  from all ipproto tcp dport 6881-6889 goto 9105
+9101:  from all iif lo uidrange 1000-1000 goto 9103
+9101:  from all iif br-lan goto 9103
+9102:  from all goto 9105
+9103:  from all lookup main suppress_prefixlength 0
+9104:  from all lookup 3776
+9105:  from all nop
+```
+
+9103 keeps what the main table has a more specific route for, such as the local network, out of the TUN. The number is the length of the shortest of the TUN's routes, for IPv4 and IPv6 each, so a longer route of the main table wins even over a TUN's that is longer still.
+
+Users need Linux 4.10, ports 4.17; Xray does not start where the kernel lacks them. Only one TUN inbound can have the table. The rules are removed when Xray stops. If it is killed, the TUN and its routes are gone, so traffic is direct, and the rules are removed at the next start. If `rp_filter` is strict, Xray sets it to loose (2) for the TUN. The settings need `autoSystemRoutingTable`, and are ignored with `xray.tun.fd` and on other systems; for Android see [ROOTED ANDROID](#rooted-android-xray-creates-the-tun).
+
 ### SYSTEM DNS ON LINUX AND FREEBSD (`autoSystemDnsToGateway`)
 
 On Linux and FreeBSD, setting `autoSystemDnsToGateway` to `true` lets the inbound point the system resolver at the tun interface, so name lookups resolve through Xray instead of going out over the physical link. It is off by default, and it exists only on those two systems. This section describes Linux; the FreeBSD differences follow in [SYSTEM DNS ON FREEBSD](#system-dns-on-freebsd).
@@ -127,7 +172,21 @@ It is ignored on other platforms.
 
 - IPv4 and IPv6
 - TCP and UDP
-- ICMP Echo (ping)
+- ICMP Echo (ping), answered by the TUN itself or, with `forwardEcho`, by the destination, see [PING](#ping-forwardecho)
+- ICMP port unreachable for UDP: when the outbound gives up on a flow that got no answer, as one that blocks it does at once, the app is told right away instead of waiting until it times out. A browser whose QUIC is blocked goes on with TCP immediately. That is so for a `blackhole` outbound, and for a `freedom` one with a blocking `firewall` rule whose `delay` is `0`; by default such a rule waits 30 to 90 seconds. An app that has sent nothing for 5 seconds is not told.
+- On Linux and rooted Android, a queue for every core, and segmentation offloads for TCP and, since Linux 6.2, for UDP: the datagrams that an app sends at once (`UDP_SEGMENT`, as QUIC implementations do) reach Xray in one read. The queueing discipline `cake`, the default of some distributions, would split all of that again, so on Linux Xray replaces it with `noqueue` on a TUN that it creates.
+
+### PING (`forwardEcho`)
+
+By default the TUN answers every ping itself, for any address, in well under a millisecond. With `"forwardEcho": true` pings go where a TCP connection to port 443 of the address would, on every system:
+
+- To a `freedom` outbound: the ping is really sent, by the interface, `mark` and `sendThrough` of the outbound, and only answered if the destination answers, after the time that takes. An address of FakeDNS stands for its domain, which is looked up with Xray's `dns`.
+- To an outbound that blocks it: nobody answers.
+- To any other outbound, a proxy for example: the TUN answers as before, as those carry no ICMP. The same goes for a `freedom` outbound with `redirect`, `dialerProxy` or a `sendThrough` that is no address of the same IP version, and for addresses within `gateway`.
+
+A routing rule with `"network": "udp"` does not apply to pings, one with `"network": "tcp"` and `"port": 443` does. One with `process` never does, as the system does not tell whose a ping is. Pings are in the log, but not in the access log or the traffic statistics.
+
+Xray needs no privileges for that on macOS, iOS and Android, nor on Linux when `net.ipv4.ping_group_range` has its group. Otherwise it needs root or `CAP_NET_RAW`, and on Windows an administrator, which creating a TUN takes anyway. Without them the TUN answers, with a warning in the log. Only the replies come back: a router's word that the time to live was exceeded does not, so `traceroute` shows no hops.
 
 ## COMING FROM MIHOMO
 
@@ -138,7 +197,7 @@ Most of what the `tun` section of mihomo has is here as well, some of it under a
 | `device` | `name` |
 | `stack` | none: Xray's own stack always |
 | `mtu` | `mtu` (1500 by default) |
-| `gso`, `gso-max-size` | on by itself where the system can (Linux virtio_net_hdr offloads) |
+| `gso`, `gso-max-size` | on by itself where the system can (Linux virtio_net_hdr offloads, TCP and UDP) |
 | `inet4-address`, `inet6-address` | `gateway` |
 | `auto-route`, `route-address`, `inet4/6-route-address` | `autoSystemRoutingTable` |
 | `route-exclude-address`, `inet4/6-route-exclude-address` | `autoSystemRoutingTableExclude` |
@@ -152,14 +211,16 @@ Most of what the `tun` section of mihomo has is here as well, some of it under a
 | `udp-timeout` | `connIdle` of the policy level of `userLevel` |
 | `file-descriptor` | the environment variable `xray.tun.fd` |
 | `include-package`, `exclude-package`, `include-android-user` | `autoSystemIncludePackage`, `autoSystemExcludePackage`, `autoSystemAndroidUser` when Xray creates the TUN (root); with `xray.tun.fd`, the app, through `VpnService` |
-| `iproute2-table-index`, `iproute2-rule-index`, `include/exclude-interface`, `include/exclude-uid(-range)`, `exclude-src/dst-port(-range)` | none: on Linux, the system routes go into the main table; policy routing on the named interface is left to the OS (see [CONSIDERATIONS](#considerations)) |
+| `include/exclude-interface`, `include/exclude-uid(-range)` | `autoSystemInclude/ExcludeInterface`, `autoSystemInclude/ExcludeUser` (Linux) |
+| `exclude-dst-port(-range)`, `exclude-src-port(-range)` | `autoSystemExcludePort`, `autoSystemExcludeSourcePort` (Linux) |
+| `iproute2-table-index`, `iproute2-rule-index` | none: they are fixed, see [WHOSE TRAFFIC ON LINUX](#whose-traffic-on-linux-autosysteminclude-autosystemexclude) |
 | `auto-redirect`, `include/exclude-mac-address` | none; a `tproxy` inbound with the firewall rules of the system does what auto-redirect does |
-| ICMP forwarding (`disable-icmp-forwarding`) | none: echo is answered by the TUN itself, see below |
+| ICMP forwarding (`disable-icmp-forwarding`) | `forwardEcho: true`; off by default, then echo is answered by the TUN itself |
 
 ## LIMITATION
 
-- Only ICMP Echo request/reply is supported; other ICMP message types are ignored
-- ICMP Echo replies are generated locally by the TUN stack; they do not validate real remote ICMP reachability
+- Of ICMP, only Echo is forwarded; other ICMP message types are not
+- Without `forwardEcho`, and for what goes through a proxy, ICMP Echo replies are generated locally by the TUN stack; they do not validate real remote ICMP reachability
 - Connections are established to any host, as connection success is only a mark of successful accepting packet for proxying. Hosts that are not accepting connections or don't even exists, will look like they opened a connection (SYN-ACK), and never send back a single byte, closing connection (RST) after some time. This is the side effect of the whole process actually being a proxy, and not real network layer 3 vpn
 
 ## CONSIDERATIONS

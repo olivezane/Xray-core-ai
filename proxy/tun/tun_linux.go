@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os/exec"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -30,8 +31,10 @@ type LinuxTun struct {
 
 	interfaceAddresses []netlink.Addr
 	systemRoutes       []netlink.Route
-	routeMonitorStop   chan struct{}
-	routeMonitorOnce   sync.Once
+	// systemRules lead to the table that systemRoutes are in if that is not the main one, see tun_linux_rules.go
+	systemRules      []*netlink.Rule
+	routeMonitorStop chan struct{}
+	routeMonitorOnce sync.Once
 
 	systemDNSSet   bool
 	systemDNSDirty bool
@@ -332,12 +335,17 @@ func (t *LinuxTun) setUpdater(u *InterfaceUpdater) {
 // Start is called by handler to bring tun interface to life
 func (t *LinuxTun) Start() error {
 	if !t.ownsTun {
+		if selectsTraffic(t.options) {
+			errors.LogWarning(context.Background(), "[tun] whose traffic goes into the TUN is not chosen with ", platform.TunFdKey, ", as its routes are not set either")
+		}
 		return nil
 	}
 
 	if err := netlink.LinkSetUp(t.tunLink); err != nil {
 		return err
 	}
+
+	t.keepSegments()
 
 	if err := t.setInterfaceAddresses(); err != nil {
 		_ = netlink.LinkSetDown(t.tunLink)
@@ -358,6 +366,26 @@ func (t *LinuxTun) Start() error {
 	return nil
 }
 
+// keepSegments replaces the queueing discipline of the tun if it is cake, which some distributions have as the default
+// (net.core.default_qdisc): it splits every segment that is larger than the MTU, which a tun with a virtio_net_hdr is
+// there to take as it is. There is no link behind the tun whose bandwidth it could share out
+func (t *LinuxTun) keepSegments() {
+	if !t.Segments() {
+		return
+	}
+	qdiscs, err := netlink.QdiscList(t.tunLink)
+	if err != nil || !slices.ContainsFunc(qdiscs, func(q netlink.Qdisc) bool { return q.Type() == "cake" }) {
+		return
+	}
+	err = netlink.QdiscReplace(&netlink.GenericQdisc{
+		QdiscAttrs: netlink.QdiscAttrs{LinkIndex: t.tunLink.Attrs().Index, Parent: netlink.HANDLE_ROOT},
+		QdiscType:  "noqueue",
+	})
+	if err != nil {
+		errors.LogInfoInner(context.Background(), err, "[tun] failed to replace the queueing discipline cake, which splits large segments")
+	}
+}
+
 // Close is called to shut down the tun interface
 func (t *LinuxTun) Close() error {
 	t.routeMonitorOnce.Do(func() {
@@ -367,6 +395,7 @@ func (t *LinuxTun) Close() error {
 	})
 
 	t.unsetSystemDNS()
+	_ = t.unsetSystemRules()
 	_ = t.unsetSystemRoutes()
 	_ = t.unsetInterfaceAddresses()
 
@@ -424,10 +453,45 @@ func (t *LinuxTun) unsetInterfaceAddresses() error {
 	return errors.Combine(errs...)
 }
 
+// setSystemRoutes adds the routes, to the main table or to one of their own with the rules that lead there
 func (t *LinuxTun) setSystemRoutes() error {
 	if len(t.options.AutoSystemRoutingTable) == 0 {
 		return nil
 	}
+	selects := selectsTraffic(t.options)
+	if selects || t.outrankedInMain() {
+		err := t.setOwnTable()
+		if err == nil {
+			if !selects {
+				errors.LogWarning(context.Background(), "[tun] the main routing table has a route with metric 0 that would win over one of autoSystemRoutingTable, so these are in table ", linuxRouteTable, " and take its traffic. If others connect to servers on this host, see autoSystemExcludeSourcePort")
+			}
+			return nil
+		}
+		if selects {
+			return err
+		}
+		// nobody asked for the table, so the TUN starts as it does without
+		errors.LogWarningInner(context.Background(), err, "[tun] the main routing table has a route with metric 0 that wins over one of autoSystemRoutingTable: its traffic does not go into the TUN")
+	}
+	return t.addSystemRoutes(0) // the main table
+}
+
+// setOwnTable adds the routes to their own table and the rules that lead there, or neither
+func (t *LinuxTun) setOwnTable() error {
+	if err := t.claimRouteTable(); err != nil {
+		return err
+	}
+	if err := t.addSystemRoutes(linuxRouteTable); err != nil {
+		return err
+	}
+	if err := t.setSystemRules(); err != nil {
+		_ = t.unsetSystemRoutes()
+		return err
+	}
+	return nil
+}
+
+func (t *LinuxTun) addSystemRoutes(table int) error {
 	tunIndex := t.tunLink.Attrs().Index
 	for _, cidr := range t.options.AutoSystemRoutingTable {
 		prefix, err := netip.ParsePrefix(cidr)
@@ -440,6 +504,7 @@ func (t *LinuxTun) setSystemRoutes() error {
 			LinkIndex: tunIndex,
 			Dst:       ipNet,
 			Priority:  1,
+			Table:     table,
 		}
 		if err := netlink.RouteAdd(&route); err != nil {
 			_ = t.unsetSystemRoutes()

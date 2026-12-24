@@ -50,12 +50,16 @@ func openQueues(name string) (int, []int, int, error) {
 
 // openQueue opens the tun, or another queue of it, with the size of the virtio_net_hdr of its packets.
 // With a virtio_net_hdr on every packet the system leaves its TCP segments as large as they are,
-// with their checksums not completed, and takes such segments. Without it where that is refused
+// with their checksums not completed, and takes such segments. Since Linux 6.2 it leaves the UDP datagrams that an app
+// sends at once (UDP_SEGMENT, as QUIC does) in one packet too. Without it where that is refused
 func openQueue(name string, features int) (int, int, error) {
 	fd, err := open(name, features|unix.IFF_VNET_HDR)
-	if err == nil && unix.IoctlSetInt(fd, unix.TUNSETOFFLOAD, unix.TUN_F_CSUM|unix.TUN_F_TSO4|unix.TUN_F_TSO6) != nil {
-		_ = unix.Close(fd)
-		err = unix.EINVAL
+	if err == nil {
+		const tcp, udp = unix.TUN_F_CSUM | unix.TUN_F_TSO4 | unix.TUN_F_TSO6, unix.TUN_F_USO4 | unix.TUN_F_USO6
+		if unix.IoctlSetInt(fd, unix.TUNSETOFFLOAD, tcp|udp) != nil && unix.IoctlSetInt(fd, unix.TUNSETOFFLOAD, tcp) != nil {
+			_ = unix.Close(fd)
+			err = unix.EINVAL
+		}
 	}
 	if err == nil {
 		return fd, vnetSize, nil

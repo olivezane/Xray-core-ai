@@ -67,7 +67,7 @@ func (t *fdTun) ReadPacket(b []byte) ([]byte, error) {
 }
 
 // ReadParts implements segmenter
-func (t *fdTun) ReadParts(parts [][]byte) (int, error) {
+func (t *fdTun) ReadParts(parts [][]byte) (n, datagram int, err error) {
 	t.iovecs = append(t.iovecs[:0], unix.Iovec{Base: &t.header[0]})
 	t.iovecs[0].SetLen(t.vnet)
 	for i, p := range parts {
@@ -75,9 +75,12 @@ func (t *fdTun) ReadParts(parts [][]byte) (int, error) {
 		t.iovecs[i+1].SetLen(len(p))
 	}
 	if err := t.raw.Read(t.readv); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return max(t.read-t.vnet, 0), t.readErr
+	if t.read >= t.vnet && t.vnet != 0 && t.header[1] == unix.VIRTIO_NET_HDR_GSO_UDP_L4 {
+		datagram = int(binary.NativeEndian.Uint16(t.header[4:]))
+	}
+	return max(t.read-t.vnet, 0), datagram, t.readErr
 }
 
 func (t *fdTun) WritePacket(header, payload []byte) error {

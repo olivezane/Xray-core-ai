@@ -39,6 +39,24 @@ type TunConfig struct {
 	AutoSystemIncludePackage []string `json:"autoSystemIncludePackage"`
 	AutoSystemExcludePackage []string `json:"autoSystemExcludePackage"`
 	AutoSystemAndroidUser    []uint32 `json:"autoSystemAndroidUser"`
+	// The others choose whose traffic the routes of AutoSystemRoutingTable take, on Linux. What is excluded never goes
+	// into the TUN. If anything is included, nothing else does.
+	//
+	// Users are those that run the apps of this host: a name, an ID or a range of IDs.
+	AutoSystemIncludeUser StringList `json:"autoSystemIncludeUser"`
+	AutoSystemExcludeUser StringList `json:"autoSystemExcludeUser"`
+	// Interfaces are those that traffic of other hosts comes in through, "lo" stands for the traffic of this host.
+	AutoSystemIncludeInterface StringList `json:"autoSystemIncludeInterface"`
+	AutoSystemExcludeInterface StringList `json:"autoSystemExcludeInterface"`
+	// Sources are addresses, as the ip field of a routing rule takes them.
+	AutoSystemIncludeSource StringList `json:"autoSystemIncludeSource"`
+	AutoSystemExcludeSource StringList `json:"autoSystemExcludeSource"`
+	// Ports are those that traffic goes to, and that it comes from.
+	AutoSystemExcludePort       *PortList `json:"autoSystemExcludePort"`
+	AutoSystemExcludeSourcePort *PortList `json:"autoSystemExcludeSourcePort"`
+	// ForwardEcho has echo requests answered by their destination where a connection to it would go out directly,
+	// instead of by the TUN.
+	ForwardEcho bool `json:"forwardEcho"`
 }
 
 func (v *TunConfig) Build() (proto.Message, error) {
@@ -50,6 +68,7 @@ func (v *TunConfig) Build() (proto.Message, error) {
 		DNS:                    v.DNS,
 		UserLevel:              v.UserLevel,
 		AutoSystemDnsToGateway: v.AutoSystemDnsToGateway,
+		ForwardEcho:            v.ForwardEcho,
 	}
 	if v.GUID != "" {
 		// only Windows gives the TUN a GUID, but a config is checked wherever it is loaded
@@ -96,6 +115,9 @@ func (v *TunConfig) Build() (proto.Message, error) {
 	if runtime.GOOS == "android" && selectsApps && len(routes) == 0 {
 		return nil, errors.New("autoSystemIncludePackage, autoSystemExcludePackage and autoSystemAndroidUser need autoSystemRoutingTable to be set")
 	}
+	if err := v.buildSelection(config); err != nil {
+		return nil, err
+	}
 	if v.AutoOutboundsInterface != nil {
 		config.AutoOutboundsInterface = *v.AutoOutboundsInterface
 	}
@@ -117,6 +139,85 @@ func (v *TunConfig) Build() (proto.Message, error) {
 		config.MTU = 1500
 	}
 	return config, nil
+}
+
+// buildSelection sets whose traffic goes into the TUN. Everywhere but on Linux it only says that this has no effect: a
+// user of another system may not exist here.
+func (v *TunConfig) buildSelection(config *tun.Config) error {
+	if len(v.AutoSystemIncludeUser)+len(v.AutoSystemExcludeUser)+
+		len(v.AutoSystemIncludeInterface)+len(v.AutoSystemExcludeInterface)+
+		len(v.AutoSystemIncludeSource)+len(v.AutoSystemExcludeSource) == 0 &&
+		v.AutoSystemExcludePort == nil && v.AutoSystemExcludeSourcePort == nil {
+		return nil
+	}
+	if runtime.GOOS != "linux" {
+		errors.LogWarning(context.Background(), "[tun] autoSystemInclude* and autoSystemExclude* for users, interfaces, sources and ports only take effect on Linux")
+		return nil
+	}
+	if len(config.AutoSystemRoutingTable) == 0 {
+		return errors.New("autoSystemInclude* and autoSystemExclude* need autoSystemRoutingTable to be set")
+	}
+
+	var err error
+	newRange := func(from, to uint32) *tun.UserRange { return &tun.UserRange{From: from, To: to} }
+	if config.AutoSystemIncludeUser, err = parseUsers(v.AutoSystemIncludeUser, newRange); err != nil {
+		return errors.New("invalid autoSystemIncludeUser").Base(err)
+	}
+	if config.AutoSystemExcludeUser, err = parseUsers(v.AutoSystemExcludeUser, newRange); err != nil {
+		return errors.New("invalid autoSystemExcludeUser").Base(err)
+	}
+	for _, name := range slices.Concat(v.AutoSystemIncludeInterface, v.AutoSystemExcludeInterface) {
+		// what the kernel takes for the name of an interface
+		if name == "" || len(name) > 15 || strings.ContainsAny(name, "/ \t\n") {
+			return errors.New("invalid interface ", strconv.Quote(name), " in autoSystemIncludeInterface or autoSystemExcludeInterface")
+		}
+	}
+	config.AutoSystemIncludeInterface = v.AutoSystemIncludeInterface
+	config.AutoSystemExcludeInterface = v.AutoSystemExcludeInterface
+	if config.AutoSystemIncludeSource, err = buildTunSources(v.AutoSystemIncludeSource); err != nil {
+		return errors.New("invalid autoSystemIncludeSource").Base(err)
+	}
+	if config.AutoSystemExcludeSource, err = buildTunSources(v.AutoSystemExcludeSource); err != nil {
+		return errors.New("invalid autoSystemExcludeSource").Base(err)
+	}
+	if v.AutoSystemExcludePort != nil {
+		config.AutoSystemExcludePort = v.AutoSystemExcludePort.Build().Range
+	}
+	if v.AutoSystemExcludeSourcePort != nil {
+		config.AutoSystemExcludeSourcePort = v.AutoSystemExcludeSourcePort.Build().Range
+	}
+	for _, r := range slices.Concat(config.AutoSystemExcludePort, config.AutoSystemExcludeSourcePort) {
+		if r.From == 0 {
+			return errors.New("autoSystemExcludePort and autoSystemExcludeSourcePort take ports from 1 on")
+		}
+	}
+	return nil
+}
+
+// maxTunSources is how many CIDRs of sources there can be. Each is an ip rule, and the kernel goes through them one by
+// one for whatever it looks a route up for.
+const maxTunSources = 256
+
+func buildTunSources(sources StringList) ([]string, error) {
+	if len(sources) == 0 {
+		return nil, nil
+	}
+	set, err := geodata.IPRulesToSet(sources)
+	if err != nil {
+		return nil, err
+	}
+	prefixes := set.Prefixes()
+	if len(prefixes) == 0 {
+		return nil, errors.New("no address is left")
+	}
+	if len(prefixes) > maxTunSources {
+		return nil, errors.New("they stand for ", len(prefixes), " CIDRs, more than ", maxTunSources)
+	}
+	cidrs := make([]string, len(prefixes))
+	for i, prefix := range prefixes {
+		cidrs[i] = prefix.String()
+	}
+	return cidrs, nil
 }
 
 // buildTunSystemRoutes returns the system routes of autoSystemRoutingTable, less those
