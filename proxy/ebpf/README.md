@@ -24,7 +24,7 @@ of Xray.
 - One eBPF inbound per network namespace. A second one fails to start.
 
 The tests pass on x86_64 with Linux 4.14.200, 4.19.316, 5.4.293, 5.8.18, 5.10.262, 6.1.195 and 7.4.0. Other architectures
-and Android are built but have not been run.
+are built but have not been run. For Android, see [below](#android).
 
 ## Configuration
 
@@ -77,6 +77,39 @@ it asks others is.
   mark `0x2b0e0b1f`) and a route (table 3775) for packets that no longer exist stay behind until the next start, and so
   do the filters and the iptables chain `XRAY_EBPF` of older kernels, which do nothing then. Two settings of `lo`,
   `accept_local` and `rp_filter`, stay changed as well.
+
+## Android
+
+It takes root, from Magisk, KernelSU or APatch: an app without it, such as one that uses `VpnService`, cannot load eBPF
+programs. Everything above goes for Android too, and besides:
+
+- `"auto"` is the network that Android uses by default, Wi-Fi or mobile data, and that of a VPN. It follows when that
+  changes. Networks for calls and text messages (IMS) are left alone.
+- For a hotspot, name its interface in `forwardInterfaces`, as `ip addr` shows it: `wlan1`, `wlan2`, `ap0` or `swlan0` for
+  Wi-Fi, `rndis0` or `ncm0` for USB, often. As `localInterfaces` is nothing by default then, set both.
+- **A proxy server given by its domain needs the DNS of Xray.** Android resolves domains in a system process, whose
+  queries Xray would capture and send to the very proxy server that is looked for: everything times out. Give the server
+  by its address, or have Xray ask a DNS server directly, with a `+local` one and `domainStrategy`:
+
+  ```json
+  {
+    "dns": { "servers": ["https+local://223.5.5.5/dns-query"] },
+    "outbounds": [
+      {
+        "protocol": "vless",
+        "settings": { "address": "proxy.example.com", "port": 443 },
+        "streamSettings": { "sockopt": { "domainStrategy": "UseIP" } }
+      }
+    ]
+  }
+  ```
+
+- The system may have a program of its own where the sockets of Xray would be recognized. The warning about `tailscale` is
+  in the log then.
+- Kernels before 5.9 need TPROXY, which is taken from `/system/bin/iptables` if it is not in `PATH`.
+- If Xray is killed, traffic is direct, as elsewhere.
+
+It has been tested on Linux with the routes, rules and filters of Android, not on a device.
 
 ## How it works
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/asm"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/rlimit"
 	"github.com/vishvananda/netlink"
@@ -38,6 +40,9 @@ import (
 // The apps are processes of their own, as the inbound leaves alone what its own process sends.
 //
 // They need root and a kernel that has it all: go test -c ./proxy/ebpf && sudo ./ebpf.test
+
+// The networks here are not like those of Android, but for TestAndroid.
+func init() { onAndroid = false }
 
 const (
 	helperEnv    = "XRAY_EBPF_TEST_HELPER"
@@ -703,6 +708,9 @@ func testEveryWay(t *testing.T, f func(*testing.T)) {
 					return
 				}
 				if err := try(v, tcx); err != nil {
+					if i == len(variants)-1 {
+						t.Fatal("the last way has to do on every kernel: ", err)
+					}
 					t.Skip("not on this kernel: ", err)
 				}
 				variants, useTCX = []variant{v}, tcx
@@ -754,6 +762,98 @@ func TestLocalPrefixes(t *testing.T) {
 	}
 	if len(got) > 0 {
 		t.Error("unexpected ", got)
+	}
+}
+
+// TestAndroid has the routes, rules and filters of Android.
+func TestAndroid(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		onAndroid = true
+		newNetwork(t)
+		const wifi, ims = 1003, 1004
+		mask := uint32(0xffff)
+		rule := func(table int, mark uint32) *netlink.Rule {
+			r := netlink.NewRule()
+			r.Family, r.Priority, r.Table, r.Mark, r.Mask, r.IifName = netlink.FAMILY_V4, 31000, table, mark, &mask, "lo"
+			return r
+		}
+		everything := &net.IPNet{IP: net.IPv4zero.To4(), Mask: net.CIDRMask(0, 32)}
+		index := func(name string) int {
+			l, err := netlink.LinkByName(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return l.Attrs().Index
+		}
+		if err := cmpErr(
+			netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "ims0"}, PeerName: "ims1"}),
+			setUp("ims0", "10.99.0.1/24"),
+			setUp("ims1"),
+			netlink.RouteDel(&netlink.Route{Dst: everything, Gw: net.IPv4(203, 0, 113, 1)}),
+			netlink.RouteDel(&netlink.Route{Dst: &net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)}, Gw: net.ParseIP("2001:db8:1::1")}),
+			netlink.RouteAdd(&netlink.Route{Dst: everything, Gw: net.IPv4(203, 0, 113, 1), LinkIndex: index("wan0"), Table: wifi}),
+			netlink.RouteAdd(&netlink.Route{Dst: everything, LinkIndex: index("ims0"), Table: ims}),
+			netlink.RuleAdd(rule(wifi, 0)),
+			netlink.RuleAdd(rule(ims, 0x65)),
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		// as that of 464xlat, this one takes IPv4 packets from those after it
+		drop, err := ebpf.NewProgram(&ebpf.ProgramSpec{
+			Type: ebpf.SchedCLS, License: "MPL-2.0", Instructions: asm.Instructions{asm.Mov.Imm(asm.R0, 2), asm.Return()},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer drop.Close()
+		if err := cmpErr(
+			netlink.QdiscAdd(&netlink.GenericQdisc{
+				QdiscAttrs: netlink.QdiscAttrs{LinkIndex: index("wan0"), Handle: netlink.MakeHandle(0xffff, 0), Parent: netlink.HANDLE_CLSACT}, QdiscType: "clsact",
+			}),
+			netlink.FilterAdd(&netlink.BpfFilter{
+				FilterAttrs: netlink.FilterAttrs{LinkIndex: index("wan0"), Parent: netlink.HANDLE_MIN_EGRESS, Handle: 1, Protocol: unix.ETH_P_IP, Priority: 4},
+				Fd:          drop.FD(), Name: "clat", DirectAction: true,
+			}),
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		h := startTestInbound(t, &Config{LocalInterfaces: []string{AutoInterface}})
+		check(t, nil, "tcp 8.8.8.8:80", "proxied 203.0.113.2 8.8.8.8:80 to 203.0.113.2")
+		check(t, nil, "udp 8.8.8.8:80 5", "proxied 203.0.113.2 8.8.8.8:80 5")
+		if hooks := h.capture.hooks; !hooks.has("wan0") || hooks.has("ims0") {
+			t.Error("attached to wan0: ", hooks.has("wan0"), ", to ims0: ", hooks.has("ims0"))
+		}
+
+		// the default network changes, by its rule alone
+		if err := cmpErr(netlink.RuleDel(rule(wifi, 0)), netlink.RuleAdd(rule(ims, 0))); err != nil {
+			t.Fatal(err)
+		}
+		for range 50 {
+			if hooks := h.capture.hooks; !hooks.has("wan0") && hooks.has("ims0") {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Error("the change of the default network was not followed")
+	})
+}
+
+func TestAndroidDefaultTables(t *testing.T) {
+	mask := func(m uint32) *uint32 { return &m }
+	got := androidDefaultTables([]netlink.Rule{
+		{Priority: 0, Table: unix.RT_TABLE_LOCAL},
+		{Priority: 10000, Mark: 0xc0000, Mask: mask(0xd0000), Table: 99},
+		{Priority: 13000, Mask: mask(0x20000), IifName: "lo", UIDRange: netlink.NewRuleUIDRange(0, 99999), Table: 1050},
+		{Priority: 14000, OifName: "rmnet_data1", Table: 1005},
+		{Priority: 16000, Mark: 0x10065, Mask: mask(0x1ffff), IifName: "lo", Table: 1005},
+		{Priority: 21000, IifName: "ap0", Table: 1003},
+		{Priority: 31000, Mask: mask(0xffff), IifName: "lo", Table: 1003},
+		{Priority: 32000},
+	})
+	if !maps.Equal(got, map[int]struct{}{1003: {}, 1050: {}}) {
+		t.Error(got)
 	}
 }
 

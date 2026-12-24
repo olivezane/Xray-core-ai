@@ -46,7 +46,12 @@ func newHooks(c *capture) *hooks {
 }
 
 func (h *hooks) Start() error {
-	socket, err := nl.Subscribe(unix.NETLINK_ROUTE, unix.RTNLGRP_LINK, unix.RTNLGRP_IPV4_ROUTE, unix.RTNLGRP_IPV6_ROUTE)
+	groups := []uint{unix.RTNLGRP_LINK, unix.RTNLGRP_IPV4_ROUTE, unix.RTNLGRP_IPV6_ROUTE}
+	if onAndroid {
+		// another network becomes the default one by its rule
+		groups = append(groups, unix.RTNLGRP_IPV4_RULE, unix.RTNLGRP_IPV6_RULE)
+	}
+	socket, err := nl.Subscribe(unix.NETLINK_ROUTE, groups...)
 	if err != nil {
 		return errors.New("failed to watch the interfaces and routes").Base(err)
 	}
@@ -63,6 +68,9 @@ func (h *hooks) Start() error {
 		if name != AutoInterface && !h.has(name) {
 			errors.LogWarning(h.c.ctx, "[ebpf] there is no interface ", name, " yet")
 		}
+	}
+	if slices.Contains(h.c.config.LocalInterfaces, AutoInterface) && !h.hasLocal() {
+		errors.LogWarning(h.c.ctx, "[ebpf] this host has no default route yet, its traffic is taken once it does")
 	}
 
 	changed := make(chan struct{}, 1)
@@ -95,6 +103,17 @@ func (h *hooks) has(name string) bool {
 	defer h.mu.Unlock()
 	for _, i := range h.attached {
 		if i.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *hooks) hasLocal() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, i := range h.attached {
+		if i.local {
 			return true
 		}
 	}
@@ -187,6 +206,11 @@ func (h *hooks) syncInterfaces() error {
 		routes, err := listRoutes(unix.RT_TABLE_UNSPEC)
 		if err != nil {
 			return errors.New("failed to list the routes").Base(err)
+		}
+		if onAndroid {
+			if routes, err = androidDefaultRoutes(routes); err != nil {
+				return err
+			}
 		}
 		defaults = defaultInterfaces(routes)
 	}
@@ -284,6 +308,10 @@ const loopbackIndex = 1 // in every network namespace
 // filterPriority is where the programs are among other filters of the interface, on kernels without TCX.
 const filterPriority = 0xeb0
 
+// androidEgressPriority is where they are on egress on Android. The filter that turns IPv4 into IPv6 for networks
+// without IPv4 (464xlat) has priority 4, and what it took does not get to those after it.
+const androidEgressPriority = 1
+
 // useTCX is off in tests of what is used without it.
 var useTCX = true
 
@@ -334,7 +362,16 @@ func (i *interfaceHooks) attach(index int, ingress bool, order uint16, program *
 		Name:         "xray_ebpf",
 		DirectAction: true,
 	}
-	if err := netlink.FilterReplace(filter); err != nil {
+	if onAndroid && !ingress {
+		filter.Priority = androidEgressPriority + order
+	}
+	err = netlink.FilterReplace(filter)
+	if err != nil && filter.Priority < filterPriority {
+		// Android up to 11 may have its own there
+		filter.Priority = filterPriority + order
+		err = netlink.FilterReplace(filter)
+	}
+	if err != nil {
 		return errors.New("failed to add the filter").Base(err)
 	}
 	i.closers = append(i.closers, func() error { return ignoreGone(netlink.FilterDel(filter)) })

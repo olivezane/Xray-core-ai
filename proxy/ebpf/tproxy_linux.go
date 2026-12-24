@@ -3,6 +3,7 @@ package ebpf
 import (
 	"fmt"
 	"net"
+	"os/exec"
 	"strconv"
 	"time"
 
@@ -100,7 +101,15 @@ func (c *capture) listenerAddresses(ipv6 bool) []net.Addr {
 }
 
 func newTPROXY(protocol iptables.Protocol, listeners []net.Addr) (*tproxy, error) {
-	command, err := iptables.New(iptables.IPFamily(protocol), iptables.Timeout(5))
+	name := "iptables"
+	if protocol == iptables.ProtocolIPv6 {
+		name = "ip6tables"
+	}
+	if _, err := exec.LookPath(name); err != nil && onAndroid {
+		// a root shell or service may be without the directory of the system in PATH
+		name = "/system/bin/" + name
+	}
+	command, err := iptables.New(iptables.IPFamily(protocol), iptables.Timeout(5), iptables.Path(name))
 	if err != nil {
 		return nil, err
 	}

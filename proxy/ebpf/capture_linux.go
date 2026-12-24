@@ -87,6 +87,10 @@ func startCapture(ctx context.Context, config *Config) (_ *capture, err error) {
 	if err := c.hooks.Start(); err != nil {
 		return nil, err
 	}
+	if onAndroid && len(config.LocalInterfaces) > 0 {
+		errors.LogInfo(ctx, "[ebpf] Android resolves domains in a process of its own, whose queries are captured: if a proxy server is given by its domain, "+
+			"have the DNS of Xray resolve that, see README.md of proxy/ebpf")
+	}
 	return c, nil
 }
 

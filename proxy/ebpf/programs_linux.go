@@ -75,6 +75,9 @@ func (c *capture) load() error {
 		var verifierErr *ebpf.VerifierError
 		if goerrors.As(err, &verifierErr) {
 			errors.LogDebug(c.ctx, "[ebpf] ", strings.Join(verifierErr.Log, "\n"))
+		} else if goerrors.Is(err, unix.EACCES) {
+			// not the verifier, which has the same error
+			return errors.New("the security policy of the system (SELinux) does not permit eBPF programs: on Android, start Xray from a root shell or a service of Magisk, KernelSU or APatch").Base(err)
 		}
 	}
 	if err != nil {
