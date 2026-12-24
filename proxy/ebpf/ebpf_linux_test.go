@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"maps"
@@ -14,7 +15,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -25,6 +29,7 @@ import (
 	"github.com/cilium/ebpf/rlimit"
 	"github.com/vishvananda/netlink"
 	"github.com/xtls/xray-core/app/policy"
+	"github.com/xtls/xray-core/common/androidapp"
 	"github.com/xtls/xray-core/common/buf"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
@@ -83,13 +88,23 @@ func isolate(t *testing.T) bool {
 	return false
 }
 
-// helper is what an app does: "tcp <address>" and "udp <address> <size>" print the answer they get, "udpany" is udp
+// helper is what an app does, as the user in "as <user> ..." if there is one: "tcp <address>" and "udp <address> <size>" print the answer they get, "udpany" is udp
 // with a socket that is not connected, and prints two answers with where they came from. "tcpbound" is tcp with a socket
-// that is bound to wan0. "serve <address>..." is a server at each.
+// that is bound to wan0. "udpfrom <port> <address>" is udp from that port. "serve <address>..." is a server at each.
 // Servers are not in this process as well: before Linux 5.6 or so, the cookies that tell its sockets apart are only
 // unique in a network namespace.
 func helper(args []string) error {
 	const timeout = time.Second
+	if args[0] == "as" {
+		uid, err := strconv.Atoi(args[1])
+		if err != nil {
+			return err
+		}
+		if err := syscall.Setuid(uid); err != nil {
+			return err
+		}
+		args = args[2:]
+	}
 	switch args[0] {
 	case "tcp", "tcpbound":
 		dialer := net.Dialer{Timeout: timeout}
@@ -118,6 +133,28 @@ func helper(args []string) error {
 		b := make([]byte, 65536)
 		_ = conn.SetDeadline(time.Now().Add(timeout))
 		if _, err := conn.Write(b[:size]); err != nil {
+			return err
+		}
+		n, err := conn.Read(b)
+		fmt.Print(string(b[:n]))
+		return err
+	case "udpfrom":
+		port, err := strconv.Atoi(args[1])
+		if err != nil {
+			return err
+		}
+		to, err := net.ResolveUDPAddr("udp", args[2])
+		if err != nil {
+			return err
+		}
+		conn, err := net.DialUDP("udp", &net.UDPAddr{Port: port}, to)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		b := make([]byte, 1500)
+		_ = conn.SetDeadline(time.Now().Add(timeout))
+		if _, err := conn.Write([]byte("hello")); err != nil {
 			return err
 		}
 		n, err := conn.Read(b)
@@ -197,7 +234,13 @@ func (testDispatcher) Dispatch(context.Context, xnet.Destination) (*buf.Link, er
 	panic("not used")
 }
 
+// onDispatch is called with every flow, while the app waits.
+var onDispatch atomic.Pointer[func(source, destination xnet.Destination)]
+
 func (testDispatcher) DispatchLink(ctx context.Context, destination xnet.Destination, link *buf.Link) error {
+	if f := onDispatch.Load(); f != nil {
+		(*f)(session.InboundFromContext(ctx).Source, destination)
+	}
 	source := session.InboundFromContext(ctx).Source.Address
 	if destination.Network == xnet.Network_TCP {
 		return link.Writer.WriteMultiBuffer(buf.MergeBytes(nil, fmt.Appendf(nil, "proxied %v %v\n", source, destination.NetAddr())))
@@ -609,6 +652,19 @@ func TestNetworkChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		eventually(t, n.client, "tcp 7.7.7.7:8080", "direct 192.168.7.2 to 192.168.7.2")
+		// and one it loses is not, whereupon the changes that follow still count
+		wan, err := netlink.LinkByName("wan0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := netlink.AddrDel(wan, &netlink.Addr{IPNet: &net.IPNet{IP: net.IPv4(7, 7, 7, 7).To4(), Mask: net.CIDRMask(32, 32)}}); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, n.client, "tcp 7.7.7.7:8080", "proxied 192.168.7.2 7.7.7.7:8080 to 192.168.7.2")
+		if err := setUp("wan0", "7.7.7.7/32"); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, n.client, "tcp 7.7.7.7:8080", "direct 192.168.7.2 to 192.168.7.2")
 
 		// an interface that appears, without a link layer header
 		tunnel := func(local, remote string) error {
@@ -723,7 +779,7 @@ func testEveryWay(t *testing.T, f func(*testing.T)) {
 func try(v variant, tcx bool) error {
 	_ = rlimit.RemoveMemlock()
 	c := &capture{ctx: context.Background()}
-	if err := c.loadVariant(v, 1); err != nil {
+	if err := c.loadVariant(v, nil); err != nil {
 		return err
 	}
 	defer c.collection.Close()
@@ -838,6 +894,240 @@ func TestAndroid(t *testing.T) {
 		}
 		t.Error("the change of the default network was not followed")
 	})
+}
+
+func TestChosenUsers(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		newNetwork(t)
+		startTestInbound(t, &Config{
+			LocalInterfaces: []string{AutoInterface},
+			IncludedUser:    []*UserRange{{From: 1000, To: 1999}, {From: 5000, To: 5000}},
+			ExcludedUser:    []*UserRange{{From: 1500, To: 1500}},
+			CaptureDns:      true,
+		})
+		const (
+			direct  = "direct 203.0.113.2"
+			proxied = "proxied 203.0.113.2 8.8.8.8:80"
+		)
+		for uid, taken := range map[int]bool{0: false, 999: false, 1000: true, 1499: true, 1500: false, 1501: true, 1999: true, 2000: false, 5000: true} {
+			want := direct
+			if taken {
+				want = proxied
+			}
+			check(t, nil, fmt.Sprintf("as %d tcp 8.8.8.8:80", uid), want+" to 203.0.113.2")
+			check(t, nil, fmt.Sprintf("as %d udp 8.8.8.8:80 5", uid), want+" 5")
+		}
+		check(t, nil, "as 1000 tcp [2001:db8:8::8]:80", "proxied [2001:db8:1::2] [2001:db8:8::8]:80 to 2001:db8:1::2")
+		check(t, nil, "as 1500 tcp [2001:db8:8::8]:80", "direct 2001:db8:1::2 to 2001:db8:1::2")
+		// a resolver asks for the apps, but one that is excluded is left alone altogether
+		check(t, nil, "as 0 udp 10.8.8.8:53 5", "proxied 203.0.113.2 10.8.8.8:53 5")
+		check(t, nil, "as 1500 udp 10.8.8.8:53 5", direct+" 5")
+		// the port goes from one app to another
+		check(t, nil, "as 1000 udpfrom 5555 8.8.8.8:80", proxied+" 5")
+		check(t, nil, "as 1500 udpfrom 5555 8.8.8.8:80", direct+" 5")
+		check(t, nil, "as 1000 udpfrom 5555 8.8.8.8:80", proxied+" 5")
+	})
+}
+
+func TestChosenPorts(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		n := newNetwork(t)
+		startTestInbound(t, &Config{
+			LocalInterfaces:   []string{AutoInterface},
+			ForwardInterfaces: []string{"lan0"},
+			ExcludedPort:      []*xnet.PortRange{{From: 0, To: 79}, {From: 81, To: 65535}},
+			CaptureDns:        true,
+		})
+		check(t, nil, "tcp 8.8.8.8:80", "proxied 203.0.113.2 8.8.8.8:80 to 203.0.113.2")
+		check(t, nil, "udp 8.8.8.8:80 5", "proxied 203.0.113.2 8.8.8.8:80 5")
+		check(t, nil, "udp 10.8.8.8:53 5", "proxied 203.0.113.2 10.8.8.8:53 5")
+		check(t, n.client, "tcp 8.8.8.8:80", "proxied 192.168.7.2 8.8.8.8:80 to 192.168.7.2")
+		startTestServer(t, n.internet, "8.8.8.8:81 8.8.8.8:8443")
+		for _, port := range []string{"81", "8443"} {
+			check(t, nil, "tcp 8.8.8.8:"+port, "direct 203.0.113.2 to 203.0.113.2")
+			check(t, nil, "udp 8.8.8.8:"+port+" 5", "direct 203.0.113.2 5")
+			check(t, n.client, "tcp 8.8.8.8:"+port, "direct 192.168.7.2 to 192.168.7.2")
+		}
+	})
+}
+
+func TestChosenSources(t *testing.T) {
+	const (
+		direct4, direct6   = "direct 192.168.7.2 to 192.168.7.2", "direct fd00:7::2 to fd00:7::2"
+		proxied4, proxied6 = "proxied 192.168.7.2 8.8.8.8:80 to 192.168.7.2", "proxied [fd00:7::2] [2001:db8:8::8]:80 to fd00:7::2"
+	)
+	testEveryWay(t, func(t *testing.T) {
+		n := newNetwork(t)
+		var mac string
+		n.client.run(t, func() error {
+			l, err := netlink.LinkByName("lan1")
+			if err == nil {
+				mac = l.Attrs().HardwareAddr.String()
+			}
+			return err
+		})
+		for _, c := range []struct {
+			included, excluded []string
+			want4, want6       string
+		}{
+			{nil, []string{"192.168.7.0/24"}, direct4, proxied6},
+			{[]string{"192.168.7.2/32"}, nil, proxied4, direct6},
+			{[]string{"0.0.0.0/0", "::/0"}, []string{mac}, direct4, direct6},
+			{[]string{mac}, nil, proxied4, proxied6},
+			{[]string{mac}, []string{"fd00:7::2/128"}, proxied4, direct6},
+			{[]string{"02:00:00:00:00:01"}, nil, direct4, direct6},
+		} {
+			h := startTestInbound(t, &Config{
+				LocalInterfaces: []string{AutoInterface}, ForwardInterfaces: []string{"lan0"}, IncludedSource: c.included, ExcludedSource: c.excluded,
+			})
+			check(t, n.client, "tcp 8.8.8.8:80", c.want4)
+			check(t, n.client, "tcp [2001:db8:8::8]:80", c.want6)
+			// that is about others only
+			check(t, nil, "tcp 8.8.8.8:80", "proxied 203.0.113.2 8.8.8.8:80 to 203.0.113.2")
+			if t.Failed() {
+				t.Fatalf("with %+v", c)
+			}
+			if err := h.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
+func TestProcess(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		n := newNetwork(t)
+		h := startTestInbound(t, &Config{LocalInterfaces: []string{AutoInterface}, ForwardInterfaces: []string{"lan0"}})
+		type answer struct {
+			pid        int
+			name, path string
+			found      bool
+		}
+		answers := make(chan answer, 1)
+		record := func(source, destination xnet.Destination) {
+			var a answer
+			a.pid, a.name, a.path, a.found = h.capture.findProcess(source.Network.SystemString(), source.Address.IP().String(),
+				uint16(source.Port), destination.Address.IP().String(), uint16(destination.Port))
+			answers <- a
+		}
+		onDispatch.Store(&record)
+		self, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range []string{"tcp 8.8.8.8:80", "udp 8.8.8.8:80 5", "tcp [2001:db8:8::8]:80", "udp [2001:db8:8::8]:80 5"} {
+			cmd := exec.Command(os.Args[0])
+			cmd.Env = append(os.Environ(), helperEnv+"="+args)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%s: %v: %s", args, err, out)
+			}
+			want := answer{cmd.ProcessState.Pid(), filepath.Base(self), self, true}
+			if h.capture.markSockets {
+				want = answer{} // the system is asked then
+			} else if !h.capture.knowsPIDs {
+				t.Error("does not know processes")
+			}
+			if got := <-answers; got != want {
+				t.Errorf("%s: got %+v, want %+v", args, got, want)
+			}
+		}
+		check(t, n.client, "tcp 8.8.8.8:80", "proxied 192.168.7.2 8.8.8.8:80 to 192.168.7.2")
+		if got := <-answers; got.found {
+			t.Errorf("another host: got %+v", got)
+		}
+	})
+}
+
+func TestAndroidApps(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		onAndroid = true
+		var mu sync.Mutex
+		apps, state := map[string]uint32{"com.example.a": 10001, "com.example.b": 10002, "com.example.z": 10001}, "1"
+		installedApps = func() (map[string]uint32, []uint32, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return maps.Clone(apps), []uint32{0, 10}, nil
+		}
+		installedState = func() string {
+			mu.Lock()
+			defer mu.Unlock()
+			return state
+		}
+		newNetwork(t)
+		names := make(chan string, 1)
+		h := startTestInbound(t, &Config{LocalInterfaces: []string{"wan0"}, IncludedPackage: []string{"com.example.a", "com.example.c"}})
+		record := func(source, destination xnet.Destination) {
+			_, name, _, _ := h.capture.findProcess("tcp", source.Address.IP().String(), uint16(source.Port), destination.Address.IP().String(), uint16(destination.Port))
+			select {
+			case names <- name:
+			default:
+			}
+		}
+		onDispatch.Store(&record)
+		const direct, proxied = "direct 203.0.113.2 to 203.0.113.2", "proxied 203.0.113.2 8.8.8.8:80 to 203.0.113.2"
+		check(t, nil, "as 10001 tcp 8.8.8.8:80", proxied)
+		if name := <-names; name != "com.example.a" {
+			t.Error("name: ", name)
+		}
+		check(t, nil, "as 1010001 tcp 8.8.8.8:80", proxied)
+		check(t, nil, "as 10002 tcp 8.8.8.8:80", direct)
+		check(t, nil, "as 10003 tcp 8.8.8.8:80", direct)
+
+		// one is installed, another removed
+		mu.Lock()
+		apps, state = map[string]uint32{"com.example.b": 10002, "com.example.c": 10003}, "2"
+		mu.Unlock()
+		eventually(t, nil, "as 10003 tcp 8.8.8.8:80", proxied)
+		check(t, nil, "as 10001 tcp 8.8.8.8:80", direct)
+	})
+}
+
+func TestUserChoices(t *testing.T) {
+	const last = 1<<32 - 1
+	included := []androidapp.UIDRange{{From: 0, To: 9}, {From: 100, To: 200}, {From: 1000, To: last}}
+	excluded := []androidapp.UIDRange{{From: 5, To: 5}, {From: 90, To: 110}, {From: 150, To: 160}, {From: 200, To: 300}, {From: last, To: last}}
+	in := func(ranges []androidapp.UIDRange, uid uint32) bool {
+		return slices.ContainsFunc(ranges, func(r androidapp.UIDRange) bool { return r.From <= uid && uid <= r.To })
+	}
+	uids := []uint32{999, 1000, 1001, 1 << 31, 1<<31 - 1, last - 1, last}
+	for uid := range uint32(400) {
+		uids = append(uids, uid)
+	}
+	choices := userChoices(slices.Clone(included), slices.Clone(excluded))
+	for _, uid := range uids {
+		var got uint8
+		longest := -1
+		for key, choice := range choices {
+			if shift := 32 - key.PrefixLen; uint64(binary.BigEndian.Uint32(key.UID[:]))>>shift == uint64(uid)>>shift && int(key.PrefixLen) > longest {
+				got, longest = choice, int(key.PrefixLen)
+			}
+		}
+		want := uint8(0)
+		if in(excluded, uid) {
+			want = choiceExcluded
+		} else if in(included, uid) {
+			want = choiceIncluded
+		}
+		if got != want {
+			t.Errorf("%d: got %d, want %d", uid, got, want)
+		}
+	}
+	all := userKeys(androidapp.UIDRange{From: 0, To: last})
+	if len(all) != 1 || all[0] != (userKey{}) {
+		t.Error("everyone: ", all)
+	}
+}
+
+func TestValueWithout(t *testing.T) {
+	key := func(prefix string) addressKey { return newAddressKey(netip.MustParsePrefix(prefix)) }
+	others := map[addressKey]uint8{key("127.0.0.0/8"): 1, key("127.1.0.0/16"): 2, key("2001:db8::/32"): 3, key("127.1.2.3/32"): 4}
+	for prefix, want := range map[string]uint8{
+		"127.1.2.3/32": 2, "127.1.2.4/32": 2, "127.2.0.0/16": 1, "127.0.0.0/7": 0, "8.8.8.8/32": 0, "2001:db8::1/128": 3, "::/0": 0,
+	} {
+		if got := valueWithout(key(prefix), others); got != want {
+			t.Errorf("%s: got %d, want %d", prefix, got, want)
+		}
+	}
 }
 
 func TestAndroidDefaultTables(t *testing.T) {

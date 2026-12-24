@@ -25,7 +25,7 @@ type hooks struct {
 	closed    bool
 	attached  map[int]*interfaceHooks
 	loopback  interfaceHooks
-	addresses map[netip.Prefix]struct{}
+	addresses map[addressKey]uint8
 	socket    *nl.NetlinkSocket
 	done      chan struct{}
 }
@@ -40,7 +40,7 @@ func newHooks(c *capture) *hooks {
 	return &hooks{
 		c:         c,
 		attached:  make(map[int]*interfaceHooks),
-		addresses: make(map[netip.Prefix]struct{}),
+		addresses: make(map[addressKey]uint8),
 		done:      make(chan struct{}),
 	}
 }
@@ -174,24 +174,12 @@ func (h *hooks) syncAddresses() error {
 	if err != nil {
 		return errors.New("failed to list the addresses of this host").Base(err)
 	}
-	current := localPrefixes(routes)
-	for prefix := range current {
-		if _, found := h.addresses[prefix]; found {
-			continue
-		}
-		if err := h.c.collection.Maps[mapLocalAddresses].Put(newAddressKey(prefix), uint8(1)); err != nil {
-			return errors.New("failed to add the address ", prefix).Base(err)
-		}
-		h.addresses[prefix] = struct{}{}
+	addresses := make(map[addressKey]uint8)
+	for prefix := range localPrefixes(routes) {
+		addresses[newAddressKey(prefix)] = 1
 	}
-	for prefix := range h.addresses {
-		if _, found := current[prefix]; found {
-			continue
-		}
-		if err := h.c.collection.Maps[mapLocalAddresses].Delete(newAddressKey(prefix)); err != nil && !goerrors.Is(err, ebpf.ErrKeyNotExist) {
-			return errors.New("failed to remove the address ", prefix).Base(err)
-		}
-		delete(h.addresses, prefix)
+	if err := syncPrefixes(h.c.collection.Maps[mapLocalAddresses], h.addresses, addresses); err != nil {
+		return errors.New("failed to update the addresses of this host").Base(err)
 	}
 	return nil
 }

@@ -28,6 +28,11 @@ const (
 	mapSettings          = "settings"
 	mapLocalAddresses    = "local_addresses"
 	mapExcludedAddresses = "excluded_addresses"
+	mapExcludedPorts     = "excluded_ports"
+	mapUsers             = "users"
+	mapSources           = "sources"
+	mapSourceMACs        = "source_macs"
+	mapOrigins           = "origins"
 	mapListeners         = "listeners"
 	mapSocketOwners      = "socket_owners"
 	mapOwnCookies        = "own_cookies" // LEGACY only
@@ -57,14 +62,18 @@ func (c *capture) load() error {
 		}
 		excluded = append(excluded, prefix)
 	}
+	sources, sourceMACs, err := sourceChoices(c.config)
+	if err != nil {
+		return err
+	}
 
 	// kernels before 5.11 count the maps as locked memory
 	if err := rlimit.RemoveMemlock(); err != nil {
 		errors.LogInfoInner(c.ctx, err, "[ebpf] failed to remove the limit of locked memory")
 	}
-	var err error
+	sizes := map[string]int{mapExcludedAddresses: len(excluded), mapSources: len(sources), mapSourceMACs: len(sourceMACs)}
 	for _, v := range variants {
-		if err = c.loadVariant(v, len(excluded)); err == nil {
+		if err = c.loadVariant(v, sizes); err == nil {
 			errors.LogInfo(c.ctx, "[ebpf] using the programs for Linux ", v.linux)
 			break
 		}
@@ -93,10 +102,26 @@ func (c *capture) load() error {
 			return errors.New("failed to exclude ", prefix).Base(err)
 		}
 	}
+	for index, bits := range excludedPorts(c.config) {
+		if err := c.collection.Maps[mapExcludedPorts].Put(index, bits); err != nil {
+			return errors.New("failed to exclude the ports").Base(err)
+		}
+	}
+	for key, choice := range sources {
+		if err := c.collection.Maps[mapSources].Put(key, choice); err != nil {
+			return errors.New("failed to choose the sources").Base(err)
+		}
+	}
+	for mac, choice := range sourceMACs {
+		if err := c.collection.Maps[mapSourceMACs].Put(mac, choice); err != nil {
+			return errors.New("failed to choose the sources").Base(err)
+		}
+	}
 	return nil
 }
 
-func (c *capture) loadVariant(v variant, excluded int) error {
+// loadVariant loads v. sizes are of the maps that are as large as what the config has for them.
+func (c *capture) loadVariant(v variant, sizes map[string]int) error {
 	spec, err := v.spec()
 	if err != nil {
 		return err
@@ -105,7 +130,9 @@ func (c *capture) loadVariant(v variant, excluded int) error {
 		delete(spec.Programs, name)
 		delete(spec.Maps, name)
 	}
-	spec.Maps[mapExcludedAddresses].MaxEntries = uint32(max(excluded, 1))
+	for name, size := range sizes {
+		spec.Maps[name].MaxEntries = uint32(max(size, 1))
+	}
 	c.collection, err = ebpf.NewCollection(spec)
 	return err
 }
@@ -124,11 +151,19 @@ func (c *capture) program(name string, linkHeader bool) *ebpf.Program {
 
 // settings is struct settings of capture.c.
 type settings struct {
-	Mark, Owner         uint32
-	TCP, UDP, IPv6, DNS bool
+	Mark, Owner          uint32
+	TCP, UDP, IPv6, DNS  bool
+	Users, OnlyUsers     bool
+	Sources, OnlySources bool
+	Ports                bool
+	UDPMask              uint8
+	_                    [2]uint8
 }
 
 func (c *capture) updateSettings(ipv6 bool) error {
+	config := c.config
+	// packages are chosen by users too
+	packages := onAndroid && config.choosesPackages()
 	err := c.collection.Maps[mapSettings].Put(uint32(0), settings{
 		Mark:  captureMark,
 		Owner: c.owner,
@@ -136,6 +171,13 @@ func (c *capture) updateSettings(ipv6 bool) error {
 		UDP:   net.HasNetwork(c.config.Networks, net.Network_UDP),
 		IPv6:  ipv6,
 		DNS:   c.config.CaptureDns,
+
+		Users:       packages || len(config.IncludedUser) > 0 || len(config.ExcludedUser) > 0,
+		OnlyUsers:   len(config.IncludedUser) > 0 || (packages && (len(config.IncludedPackage) > 0 || len(config.AndroidUser) > 0)),
+		Sources:     len(config.IncludedSource) > 0 || len(config.ExcludedSource) > 0,
+		OnlySources: len(config.IncludedSource) > 0,
+		Ports:       len(config.ExcludedPort) > 0,
+		UDPMask:     uint8(c.udpSockets - 1),
 	})
 	if err != nil {
 		return errors.New("failed to set the eBPF programs up").Base(err)

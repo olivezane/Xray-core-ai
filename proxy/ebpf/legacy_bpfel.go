@@ -17,12 +17,17 @@ import (
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
 	legacyMapExcludedAddresses   = "excluded_addresses"
+	legacyMapExcludedPorts       = "excluded_ports"
 	legacyMapFragments           = "fragments"
 	legacyMapLocalAddresses      = "local_addresses"
+	legacyMapOrigins             = "origins"
 	legacyMapOwnCookies          = "own_cookies"
 	legacyMapSettings            = "settings"
+	legacyMapSourceMacs          = "source_macs"
+	legacyMapSources             = "sources"
 	legacyMapTcpFlows            = "tcp_flows"
 	legacyMapUdpFlows            = "udp_flows"
+	legacyMapUsers               = "users"
 	legacyProgCaptureForwardL2   = "capture_forward_l2"
 	legacyProgCaptureForwardL3   = "capture_forward_l3"
 	legacyProgCaptureLocalL2     = "capture_local_l2"
@@ -92,12 +97,17 @@ type legacyProgramSpecs struct {
 // It can be passed ebpf.CollectionSpec.Assign.
 type legacyMapSpecs struct {
 	ExcludedAddresses *ebpf.MapSpec `ebpf:"excluded_addresses"`
+	ExcludedPorts     *ebpf.MapSpec `ebpf:"excluded_ports"`
 	Fragments         *ebpf.MapSpec `ebpf:"fragments"`
 	LocalAddresses    *ebpf.MapSpec `ebpf:"local_addresses"`
+	Origins           *ebpf.MapSpec `ebpf:"origins"`
 	OwnCookies        *ebpf.MapSpec `ebpf:"own_cookies"`
 	Settings          *ebpf.MapSpec `ebpf:"settings"`
+	SourceMacs        *ebpf.MapSpec `ebpf:"source_macs"`
+	Sources           *ebpf.MapSpec `ebpf:"sources"`
 	TcpFlows          *ebpf.MapSpec `ebpf:"tcp_flows"`
 	UdpFlows          *ebpf.MapSpec `ebpf:"udp_flows"`
+	Users             *ebpf.MapSpec `ebpf:"users"`
 }
 
 // legacyVariableSpecs contains global variables before they are loaded into the kernel.
@@ -126,23 +136,33 @@ func (o *legacyObjects) Close() error {
 // It can be passed to loadLegacyObjects or ebpf.CollectionSpec.LoadAndAssign.
 type legacyMaps struct {
 	ExcludedAddresses *ebpf.Map `ebpf:"excluded_addresses"`
+	ExcludedPorts     *ebpf.Map `ebpf:"excluded_ports"`
 	Fragments         *ebpf.Map `ebpf:"fragments"`
 	LocalAddresses    *ebpf.Map `ebpf:"local_addresses"`
+	Origins           *ebpf.Map `ebpf:"origins"`
 	OwnCookies        *ebpf.Map `ebpf:"own_cookies"`
 	Settings          *ebpf.Map `ebpf:"settings"`
+	SourceMacs        *ebpf.Map `ebpf:"source_macs"`
+	Sources           *ebpf.Map `ebpf:"sources"`
 	TcpFlows          *ebpf.Map `ebpf:"tcp_flows"`
 	UdpFlows          *ebpf.Map `ebpf:"udp_flows"`
+	Users             *ebpf.Map `ebpf:"users"`
 }
 
 func (m *legacyMaps) Close() error {
 	return _LegacyClose(
 		m.ExcludedAddresses,
+		m.ExcludedPorts,
 		m.Fragments,
 		m.LocalAddresses,
+		m.Origins,
 		m.OwnCookies,
 		m.Settings,
+		m.SourceMacs,
+		m.Sources,
 		m.TcpFlows,
 		m.UdpFlows,
+		m.Users,
 	)
 }
 

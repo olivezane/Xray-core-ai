@@ -95,3 +95,24 @@ func TestCheckLocalSource(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRegisteredProcessFinder(t *testing.T) {
+	stubFindProcess(t, func(network, srcIP string, srcPort uint16, destIP string, destPort uint16) (int, string, string, error) {
+		return 1, "system", "/system", nil
+	})
+	undo := RegisterProcessFinder(func(network, srcIP string, srcPort uint16, destIP string, destPort uint16) (int, string, string, bool) {
+		return 2, "registered", "/registered", srcPort == 2 || srcPort == 3
+	})
+	check := func(port uint16, want string) {
+		t.Helper()
+		if _, name, _, err := FindProcess("tcp", "127.0.0.1", port, "", 0); err != nil || name != want {
+			t.Errorf("port %d: got %q, %v, want %q", port, name, err, want)
+		}
+	}
+	check(1, "system") // which the other does not know
+	check(2, "registered")
+	if err := undo(); err != nil {
+		t.Fatal(err)
+	}
+	check(3, "system")
+}

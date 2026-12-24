@@ -22,6 +22,58 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type UserRange struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	From          uint32                 `protobuf:"varint,1,opt,name=from,proto3" json:"from,omitempty"`
+	To            uint32                 `protobuf:"varint,2,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserRange) Reset() {
+	*x = UserRange{}
+	mi := &file_proxy_ebpf_config_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserRange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserRange) ProtoMessage() {}
+
+func (x *UserRange) ProtoReflect() protoreflect.Message {
+	mi := &file_proxy_ebpf_config_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserRange.ProtoReflect.Descriptor instead.
+func (*UserRange) Descriptor() ([]byte, []int) {
+	return file_proxy_ebpf_config_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *UserRange) GetFrom() uint32 {
+	if x != nil {
+		return x.From
+	}
+	return 0
+}
+
+func (x *UserRange) GetTo() uint32 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
+
 type Config struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The interfaces through which the traffic of this host leaves that is taken. "auto" stands for those that have a
@@ -32,16 +84,28 @@ type Config struct {
 	Networks          []net.Network `protobuf:"varint,3,rep,packed,name=networks,proto3,enum=xray.common.net.Network" json:"networks,omitempty"`
 	// CIDRs of the destinations that are left alone.
 	ExcludedIp []string `protobuf:"bytes,4,rep,name=excluded_ip,json=excludedIp,proto3" json:"excluded_ip,omitempty"`
-	// Take DNS, to port 53, even if its destination is in excluded_ip.
-	CaptureDns    bool   `protobuf:"varint,5,opt,name=capture_dns,json=captureDns,proto3" json:"capture_dns,omitempty"`
-	UserLevel     uint32 `protobuf:"varint,6,opt,name=user_level,json=userLevel,proto3" json:"user_level,omitempty"`
+	// Take DNS, to port 53, even if its destination is in excluded_ip or excluded_port, or its user is not included.
+	CaptureDns bool   `protobuf:"varint,5,opt,name=capture_dns,json=captureDns,proto3" json:"capture_dns,omitempty"`
+	UserLevel  uint32 `protobuf:"varint,6,opt,name=user_level,json=userLevel,proto3" json:"user_level,omitempty"`
+	// The users whose traffic of this host is taken, all if there are none and no packages either, and is left alone.
+	IncludedUser []*UserRange `protobuf:"bytes,7,rep,name=included_user,json=includedUser,proto3" json:"included_user,omitempty"`
+	ExcludedUser []*UserRange `protobuf:"bytes,8,rep,name=excluded_user,json=excludedUser,proto3" json:"excluded_user,omitempty"`
+	// The same by the names of Android packages, in these Android users, all if there are none.
+	IncludedPackage []string `protobuf:"bytes,9,rep,name=included_package,json=includedPackage,proto3" json:"included_package,omitempty"`
+	ExcludedPackage []string `protobuf:"bytes,10,rep,name=excluded_package,json=excludedPackage,proto3" json:"excluded_package,omitempty"`
+	AndroidUser     []uint32 `protobuf:"varint,11,rep,packed,name=android_user,json=androidUser,proto3" json:"android_user,omitempty"`
+	// The other hosts whose traffic is taken, all if there are none, and is left alone: CIDRs and MAC addresses.
+	IncludedSource []string `protobuf:"bytes,12,rep,name=included_source,json=includedSource,proto3" json:"included_source,omitempty"`
+	ExcludedSource []string `protobuf:"bytes,13,rep,name=excluded_source,json=excludedSource,proto3" json:"excluded_source,omitempty"`
+	// Destination ports that are left alone.
+	ExcludedPort  []*net.PortRange `protobuf:"bytes,14,rep,name=excluded_port,json=excludedPort,proto3" json:"excluded_port,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Config) Reset() {
 	*x = Config{}
-	mi := &file_proxy_ebpf_config_proto_msgTypes[0]
+	mi := &file_proxy_ebpf_config_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -53,7 +117,7 @@ func (x *Config) String() string {
 func (*Config) ProtoMessage() {}
 
 func (x *Config) ProtoReflect() protoreflect.Message {
-	mi := &file_proxy_ebpf_config_proto_msgTypes[0]
+	mi := &file_proxy_ebpf_config_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66,7 +130,7 @@ func (x *Config) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Config.ProtoReflect.Descriptor instead.
 func (*Config) Descriptor() ([]byte, []int) {
-	return file_proxy_ebpf_config_proto_rawDescGZIP(), []int{0}
+	return file_proxy_ebpf_config_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Config) GetLocalInterfaces() []string {
@@ -111,11 +175,70 @@ func (x *Config) GetUserLevel() uint32 {
 	return 0
 }
 
+func (x *Config) GetIncludedUser() []*UserRange {
+	if x != nil {
+		return x.IncludedUser
+	}
+	return nil
+}
+
+func (x *Config) GetExcludedUser() []*UserRange {
+	if x != nil {
+		return x.ExcludedUser
+	}
+	return nil
+}
+
+func (x *Config) GetIncludedPackage() []string {
+	if x != nil {
+		return x.IncludedPackage
+	}
+	return nil
+}
+
+func (x *Config) GetExcludedPackage() []string {
+	if x != nil {
+		return x.ExcludedPackage
+	}
+	return nil
+}
+
+func (x *Config) GetAndroidUser() []uint32 {
+	if x != nil {
+		return x.AndroidUser
+	}
+	return nil
+}
+
+func (x *Config) GetIncludedSource() []string {
+	if x != nil {
+		return x.IncludedSource
+	}
+	return nil
+}
+
+func (x *Config) GetExcludedSource() []string {
+	if x != nil {
+		return x.ExcludedSource
+	}
+	return nil
+}
+
+func (x *Config) GetExcludedPort() []*net.PortRange {
+	if x != nil {
+		return x.ExcludedPort
+	}
+	return nil
+}
+
 var File_proxy_ebpf_config_proto protoreflect.FileDescriptor
 
 const file_proxy_ebpf_config_proto_rawDesc = "" +
 	"\n" +
-	"\x17proxy/ebpf/config.proto\x12\x0fxray.proxy.ebpf\x1a\x18common/net/network.proto\"\xf9\x01\n" +
+	"\x17proxy/ebpf/config.proto\x12\x0fxray.proxy.ebpf\x1a\x18common/net/network.proto\x1a\x15common/net/port.proto\"/\n" +
+	"\tUserRange\x12\x12\n" +
+	"\x04from\x18\x01 \x01(\rR\x04from\x12\x0e\n" +
+	"\x02to\x18\x02 \x01(\rR\x02to\"\x87\x05\n" +
 	"\x06Config\x12)\n" +
 	"\x10local_interfaces\x18\x01 \x03(\tR\x0flocalInterfaces\x12-\n" +
 	"\x12forward_interfaces\x18\x02 \x03(\tR\x11forwardInterfaces\x124\n" +
@@ -125,7 +248,16 @@ const file_proxy_ebpf_config_proto_rawDesc = "" +
 	"\vcapture_dns\x18\x05 \x01(\bR\n" +
 	"captureDns\x12\x1d\n" +
 	"\n" +
-	"user_level\x18\x06 \x01(\rR\tuserLevelBO\n" +
+	"user_level\x18\x06 \x01(\rR\tuserLevel\x12?\n" +
+	"\rincluded_user\x18\a \x03(\v2\x1a.xray.proxy.ebpf.UserRangeR\fincludedUser\x12?\n" +
+	"\rexcluded_user\x18\b \x03(\v2\x1a.xray.proxy.ebpf.UserRangeR\fexcludedUser\x12)\n" +
+	"\x10included_package\x18\t \x03(\tR\x0fincludedPackage\x12)\n" +
+	"\x10excluded_package\x18\n" +
+	" \x03(\tR\x0fexcludedPackage\x12!\n" +
+	"\fandroid_user\x18\v \x03(\rR\vandroidUser\x12'\n" +
+	"\x0fincluded_source\x18\f \x03(\tR\x0eincludedSource\x12'\n" +
+	"\x0fexcluded_source\x18\r \x03(\tR\x0eexcludedSource\x12?\n" +
+	"\rexcluded_port\x18\x0e \x03(\v2\x1a.xray.common.net.PortRangeR\fexcludedPortBO\n" +
 	"\x13com.xray.proxy.ebpfP\x01Z$github.com/xtls/xray-core/proxy/ebpf\xaa\x02\x0fXray.Proxy.Ebpfb\x06proto3"
 
 var (
@@ -140,18 +272,23 @@ func file_proxy_ebpf_config_proto_rawDescGZIP() []byte {
 	return file_proxy_ebpf_config_proto_rawDescData
 }
 
-var file_proxy_ebpf_config_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_proxy_ebpf_config_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_proxy_ebpf_config_proto_goTypes = []any{
-	(*Config)(nil),   // 0: xray.proxy.ebpf.Config
-	(net.Network)(0), // 1: xray.common.net.Network
+	(*UserRange)(nil),     // 0: xray.proxy.ebpf.UserRange
+	(*Config)(nil),        // 1: xray.proxy.ebpf.Config
+	(net.Network)(0),      // 2: xray.common.net.Network
+	(*net.PortRange)(nil), // 3: xray.common.net.PortRange
 }
 var file_proxy_ebpf_config_proto_depIdxs = []int32{
-	1, // 0: xray.proxy.ebpf.Config.networks:type_name -> xray.common.net.Network
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	2, // 0: xray.proxy.ebpf.Config.networks:type_name -> xray.common.net.Network
+	0, // 1: xray.proxy.ebpf.Config.included_user:type_name -> xray.proxy.ebpf.UserRange
+	0, // 2: xray.proxy.ebpf.Config.excluded_user:type_name -> xray.proxy.ebpf.UserRange
+	3, // 3: xray.proxy.ebpf.Config.excluded_port:type_name -> xray.common.net.PortRange
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_proxy_ebpf_config_proto_init() }
@@ -165,7 +302,7 @@ func file_proxy_ebpf_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proxy_ebpf_config_proto_rawDesc), len(file_proxy_ebpf_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

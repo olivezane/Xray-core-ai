@@ -54,8 +54,30 @@ The inbound has no `listen` and `port`. `sniffing` works as with any other. `str
   in both is left alone. `includeIP` is everything by default. `excludeIP` is `10.0.0.0/8`, `100.64.0.0/10`,
   `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16` and `fd00::/8` by default; `[]` is none. What is left alone never
   reaches Xray, so it costs next to nothing, but no routing rule sees it.
-- `captureDNS`: takes port 53 even if the address is in `excludeIP`, as when the DNS server is the router. Default: `false`.
+- `includePort`, `excludePort`: the same for destination ports, as in `"80,443,8000-9000"`. BitTorrent, say, can be left to
+  the kernel altogether.
+- `includeUser`, `excludeUser`: the apps on this host to take and to leave alone, by the user they run as: a name, an ID,
+  or a range of IDs like `"1000-1999"`. What is in both is left alone. Default: everyone.
+- `includePackage`, `excludePackage`, `androidUser`: the same by app on Android, see [there](#android).
+- `includeSource`, `excludeSource`: the hosts behind `forwardInterfaces` to take and to leave alone, by address, as in the
+  `ip` field of a routing rule, or by MAC address. What is in both is left alone. Default: every host.
+- `captureDNS`: takes port 53 even if `excludeIP` or `excludePort` has it, as when the DNS server is the router, or if the
+  app is not in `includeUser` or `includePackage`, as a resolver asks on behalf of others. That takes the DNS of all apps
+  then. What `excludeUser`, `excludePackage` and the sources leave alone stays so. Default: `false`.
 - `userLevel`: the policy level. Default: `0`.
+
+All of this is decided in the kernel when a flow begins. For example, a gateway that leaves a TV and a game console alone,
+and proxies of its own traffic only what the user `alice` does on the web:
+
+```json
+{
+  "localInterfaces": ["auto"],
+  "includeUser": ["alice"],
+  "includePort": "80,443",
+  "forwardInterfaces": ["br-lan"],
+  "excludeSource": ["192.168.1.20", "aa:bb:cc:dd:ee:ff"]
+}
+```
 
 Interfaces that do not exist yet are taken once they appear. The addresses of this host, multicast and link-local
 addresses are always left alone, so a DNS server on this host itself, such as `127.0.0.53`, is not captured: what
@@ -69,6 +91,9 @@ it asks others is.
 - **Servers go on working.** TCP is taken from the first packet of a connection on only. For UDP, who sent the first
   datagram counts: answers to clients elsewhere are not taken, until neither side sent anything for three minutes.
 - **Connections from before the start** go on as they were.
+- **Routing by `process`** costs little: the kernel side notes which process made the socket of each flow it takes, so Xray
+  does not have to search the open files of every process. This needs Linux 5.9, a cgroup v2 hierarchy, and that Xray is
+  not in a PID namespace of its own. Without, it works as with other inbounds.
 - **ICMP** is not taken. `ping` shows the direct path.
 - **Traffic of Xray itself is never taken**, whatever part of it sends it. This needs Linux 5.9 and a cgroup v2 hierarchy.
   Without them, only the sockets of the system dialer are recognized, which is what outbounds and DNS servers use, but
@@ -87,6 +112,17 @@ programs. Everything above goes for Android too, and besides:
   changes. Networks for calls and text messages (IMS) are left alone.
 - For a hotspot, name its interface in `forwardInterfaces`, as `ip addr` shows it: `wlan1`, `wlan2`, `ap0` or `swlan0` for
   Wi-Fi, `rndis0` or `ncm0` for USB, often. As `localInterfaces` is nothing by default then, set both.
+- `includePackage` and `excludePackage` choose apps by the names of their packages, for every Android user, or only those in
+  `androidUser`: `0` is the owner, a work profile is often `10`. `androidUser` alone takes all apps of these. Apps that are
+  installed or removed later are followed within seconds.
+
+  ```json
+  { "localInterfaces": ["auto"], "includePackage": ["com.android.chrome", "org.telegram.messenger"], "captureDNS": true }
+  ```
+
+  Android asks DNS servers in a system process for all apps, so `captureDNS` cannot tell them apart.
+- Routing rules can have package names as `process`. A few apps share a user ID, and only the first name in alphabetical
+  order counts then.
 - **A proxy server given by its domain needs the DNS of Xray.** Android resolves domains in a system process, whose
   queries Xray would capture and send to the very proxy server that is looked for: everything times out. Give the server
   by its address, or have Xray ask a DNS server directly, with a `+local` one and `domainStrategy`:
@@ -123,7 +159,8 @@ other host ───────► tc ingress of lan: capture_forward ───
    of `lo` too, as if it had just come in.
 2. An ip rule sends what has the mark to a table where every address is of this host, so the kernel delivers it.
 3. `steer` runs when the kernel looks for a socket and finds no connection. It hands what is for an address of another
-   host to the listening sockets of Xray, which are transparent: they answer from any address.
+   host to the listening sockets of Xray, which are transparent: they answer from any address. For UDP there are up to 16
+   of them, by the number of CPUs, and what comes from one address and port always gets to the same one.
 
 No address is rewritten, so there is nothing to translate back, apps see the addresses they expect, and the process that
 made a connection can be found for routing. Whether a TCP segment belongs to a captured connection is asked of the
@@ -139,8 +176,8 @@ version. The log tells which it is.
 | Before | there is no | so |
 |---|---|---|
 | 6.6 | TCX | the programs are filters of a `clsact` qdisc. Those stay when Xray is killed, but call the programs through an array that the kernel empties then, so traffic is direct all the same |
-| 5.9 | `sk_lookup` | a chain `XRAY_EBPF` in the `mangle` table of iptables hands packets with the mark to Xray with TPROXY. If somebody flushes it, it is back within 10 seconds |
-| 5.9 | socket storage for `sock_create` | sockets of Xray are recognized one by one, see above |
+| 5.9 | `sk_lookup` | there is one socket for UDP, and a chain `XRAY_EBPF` in the `mangle` table of iptables hands packets with the mark to Xray with TPROXY. If somebody flushes it, it is back within 10 seconds |
+| 5.9 | socket storage for `sock_create` | sockets of Xray are recognized one by one, see above, and processes are looked up by Xray |
 | 5.9 | sure way to add a link layer header | packets that leave by an interface without one, like WireGuard, come back in on that interface instead of `lo`, where a firewall has to accept them by the mark. `accept_local` and `rp_filter` of it are changed while Xray runs |
 | 5.2 | socket storage, socket lookup by connection | tables of 65536 sockets and connections are used, from which the longest unused go first |
 

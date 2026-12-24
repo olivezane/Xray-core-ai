@@ -3,6 +3,7 @@ package ebpf
 import (
 	"context"
 	goerrors "errors"
+	"math/bits"
 	"os"
 	"runtime"
 	"strconv"
@@ -22,7 +23,20 @@ const (
 	slotTCP6
 	slotUDP4
 	slotUDP6
+	slotsUDP = 2 // from one UDP socket to the next of the same IP version
 )
+
+// maxUDPSockets is MAX_UDP_SOCKETS of capture.c.
+const maxUDPSockets = 16
+
+// countUDPSockets returns how many UDP sockets there should be per IP version, a power of two. Several take the datagrams
+// on several CPUs, but only steer can share those out.
+func (c *capture) countUDPSockets() int {
+	if c.collection.Programs[programSteer] == nil {
+		return 1
+	}
+	return 1 << (bits.Len(uint(min(runtime.GOMAXPROCS(0), maxUDPSockets))) - 1)
+}
 
 // capture is the kernel side of a running inbound. Everything of it that takes traffic goes away with the process,
 // even if that is killed. The ip rules and routes stay behind then, but concern no packet, and the next start
@@ -42,12 +56,18 @@ type capture struct {
 	owner       uint32
 	markSockets bool
 
+	udpSockets int // per IP version; the runtime may change GOMAXPROCS later, this has to stay
+
+	users     map[userKey]uint8 // what the map of users has
+	knowsPIDs bool              // whether the kernel side knows the processes of sockets as this process does
+	packages  packageNames
+
 	// closers undo what was set up, in reverse order
 	closers []func() error
 }
 
 func startCapture(ctx context.Context, config *Config) (_ *capture, err error) {
-	c := &capture{ctx: ctx, config: config}
+	c := &capture{users: make(map[userKey]uint8), ctx: ctx, config: config}
 	defer func() {
 		if err != nil {
 			_ = c.Close()
@@ -60,9 +80,14 @@ func startCapture(ctx context.Context, config *Config) (_ *capture, err error) {
 	if err := c.load(); err != nil {
 		return nil, err
 	}
+	c.udpSockets = c.countUDPSockets()
+	if err := c.selectUsers(); err != nil {
+		return nil, err
+	}
 	if err := c.recognizeOwnSockets(); err != nil {
 		return nil, err
 	}
+	c.answerProcessLookups()
 	ipv6, err := c.route()
 	if err != nil {
 		return nil, err
@@ -290,14 +315,17 @@ func (c *capture) listen(ipv6 bool) error {
 				return err
 			}
 		}
-		if net.HasNetwork(c.config.Networks, net.Network_UDP) {
+		if !net.HasNetwork(c.config.Networks, net.Network_UDP) {
+			continue
+		}
+		for i := range c.udpSockets {
 			conn, err := config.ListenPacket(c.ctx, "udp"+f.suffix, f.address)
 			if err != nil {
 				return errors.New("failed to listen on UDP").Base(err)
 			}
 			c.onClose(conn.Close)
 			c.udp = append(c.udp, conn.(*net.UDPConn))
-			if err := c.useListener(f.slotUDP, conn.(*net.UDPConn)); err != nil {
+			if err := c.useListener(f.slotUDP+uint32(i)*slotsUDP, conn.(*net.UDPConn)); err != nil {
 				return err
 			}
 		}

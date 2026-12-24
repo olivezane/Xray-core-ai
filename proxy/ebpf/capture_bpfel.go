@@ -17,13 +17,19 @@ import (
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
 	captureMapExcludedAddresses   = "excluded_addresses"
+	captureMapExcludedPorts       = "excluded_ports"
 	captureMapFragments           = "fragments"
 	captureMapListeners           = "listeners"
 	captureMapLocalAddresses      = "local_addresses"
+	captureMapOrigins             = "origins"
 	captureMapSettings            = "settings"
 	captureMapSocketOwners        = "socket_owners"
+	captureMapSourceMacs          = "source_macs"
+	captureMapSources             = "sources"
 	captureMapUdpFlows            = "udp_flows"
-	captureProgCaptureForward     = "capture_forward"
+	captureMapUsers               = "users"
+	captureProgCaptureForwardL2   = "capture_forward_l2"
+	captureProgCaptureForwardL3   = "capture_forward_l3"
 	captureProgCaptureLocalL2     = "capture_local_l2"
 	captureProgCaptureLocalL3     = "capture_local_l3"
 	captureProgCaptureLocalL3Back = "capture_local_l3_back"
@@ -76,7 +82,8 @@ type captureSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type captureProgramSpecs struct {
-	CaptureForward     *ebpf.ProgramSpec `ebpf:"capture_forward"`
+	CaptureForwardL2   *ebpf.ProgramSpec `ebpf:"capture_forward_l2"`
+	CaptureForwardL3   *ebpf.ProgramSpec `ebpf:"capture_forward_l3"`
 	CaptureLocalL2     *ebpf.ProgramSpec `ebpf:"capture_local_l2"`
 	CaptureLocalL3     *ebpf.ProgramSpec `ebpf:"capture_local_l3"`
 	CaptureLocalL3Back *ebpf.ProgramSpec `ebpf:"capture_local_l3_back"`
@@ -92,12 +99,17 @@ type captureProgramSpecs struct {
 // It can be passed ebpf.CollectionSpec.Assign.
 type captureMapSpecs struct {
 	ExcludedAddresses *ebpf.MapSpec `ebpf:"excluded_addresses"`
+	ExcludedPorts     *ebpf.MapSpec `ebpf:"excluded_ports"`
 	Fragments         *ebpf.MapSpec `ebpf:"fragments"`
 	Listeners         *ebpf.MapSpec `ebpf:"listeners"`
 	LocalAddresses    *ebpf.MapSpec `ebpf:"local_addresses"`
+	Origins           *ebpf.MapSpec `ebpf:"origins"`
 	Settings          *ebpf.MapSpec `ebpf:"settings"`
 	SocketOwners      *ebpf.MapSpec `ebpf:"socket_owners"`
+	SourceMacs        *ebpf.MapSpec `ebpf:"source_macs"`
+	Sources           *ebpf.MapSpec `ebpf:"sources"`
 	UdpFlows          *ebpf.MapSpec `ebpf:"udp_flows"`
+	Users             *ebpf.MapSpec `ebpf:"users"`
 }
 
 // captureVariableSpecs contains global variables before they are loaded into the kernel.
@@ -126,23 +138,33 @@ func (o *captureObjects) Close() error {
 // It can be passed to loadCaptureObjects or ebpf.CollectionSpec.LoadAndAssign.
 type captureMaps struct {
 	ExcludedAddresses *ebpf.Map `ebpf:"excluded_addresses"`
+	ExcludedPorts     *ebpf.Map `ebpf:"excluded_ports"`
 	Fragments         *ebpf.Map `ebpf:"fragments"`
 	Listeners         *ebpf.Map `ebpf:"listeners"`
 	LocalAddresses    *ebpf.Map `ebpf:"local_addresses"`
+	Origins           *ebpf.Map `ebpf:"origins"`
 	Settings          *ebpf.Map `ebpf:"settings"`
 	SocketOwners      *ebpf.Map `ebpf:"socket_owners"`
+	SourceMacs        *ebpf.Map `ebpf:"source_macs"`
+	Sources           *ebpf.Map `ebpf:"sources"`
 	UdpFlows          *ebpf.Map `ebpf:"udp_flows"`
+	Users             *ebpf.Map `ebpf:"users"`
 }
 
 func (m *captureMaps) Close() error {
 	return _CaptureClose(
 		m.ExcludedAddresses,
+		m.ExcludedPorts,
 		m.Fragments,
 		m.Listeners,
 		m.LocalAddresses,
+		m.Origins,
 		m.Settings,
 		m.SocketOwners,
+		m.SourceMacs,
+		m.Sources,
 		m.UdpFlows,
+		m.Users,
 	)
 }
 
@@ -155,7 +177,8 @@ type captureVariables struct{}
 //
 // It can be passed to loadCaptureObjects or ebpf.CollectionSpec.LoadAndAssign.
 type capturePrograms struct {
-	CaptureForward     *ebpf.Program `ebpf:"capture_forward"`
+	CaptureForwardL2   *ebpf.Program `ebpf:"capture_forward_l2"`
+	CaptureForwardL3   *ebpf.Program `ebpf:"capture_forward_l3"`
 	CaptureLocalL2     *ebpf.Program `ebpf:"capture_local_l2"`
 	CaptureLocalL3     *ebpf.Program `ebpf:"capture_local_l3"`
 	CaptureLocalL3Back *ebpf.Program `ebpf:"capture_local_l3_back"`
@@ -168,7 +191,8 @@ type capturePrograms struct {
 
 func (p *capturePrograms) Close() error {
 	return _CaptureClose(
-		p.CaptureForward,
+		p.CaptureForwardL2,
+		p.CaptureForwardL3,
 		p.CaptureLocalL2,
 		p.CaptureLocalL3,
 		p.CaptureLocalL3Back,

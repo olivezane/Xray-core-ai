@@ -10,7 +10,8 @@
 //                    interface                         packet is moved
 //   steer            sk_lookup of the namespace        gives what was delivered that way to the sockets of Xray
 //   track_*          tc, against the above             remembers the UDP flows that the other side began
-//   own_socket       cgroup sock_create                tells the sockets of Xray apart, which are never captured
+//   own_socket       cgroup sock_create                remembers which process made a socket: those of Xray are never
+//                                                      captured, and routing rules ask for the others
 //
 // No address is ever rewritten: both ends keep seeing the addresses they used.
 //
@@ -20,7 +21,8 @@
 //   ask a packet for its socket, but only for the cookie of that          own_cookies in place of socket_owners
 //   ask for the socket of a connection                                    a table of connections, tcp_flows
 //   read from the network header on                                       a program each for interfaces with and
-//                                                                         without a link layer header, _l2 and _l3
+//                                                                         without a link layer header, _l2 and _l3,
+//                                                                         where the other build does with one
 //
 // After a change, run "go generate ./proxy/ebpf" (needs clang and the headers of libbpf).
 
@@ -57,11 +59,17 @@ char LICENSE[] SEC("license") = "Dual MPL/GPL";
 
 struct settings {
 	__u32 mark;  // of captured packets
-	__u32 owner; // that sockets of Xray have in socket_owners
+	__u32 owner; // the process that is Xray, as in socket_owners
 	bool tcp;    // what is captured
 	bool udp;
 	bool ipv6;
-	bool dns; // from excluded addresses as well
+	bool dns;          // whatever else its destination, port or app would mean
+	bool users;        // whether there is anything in the map of that name
+	bool only_users;   // whether an app is left alone that is not in it
+	bool sources;
+	bool only_sources;
+	bool ports;        // whether there is anything in excluded_ports
+	__u8 udp_mask;     // the number of UDP sockets per IP version less one, which is a power of two
 };
 
 struct {
@@ -83,7 +91,7 @@ struct address_key {
 	struct in6_addr addr; // IPv4 as ::ffff:a.b.c.d
 };
 
-// The addresses of this host, kept up to date.
+// The addresses of this host, kept up to date. The value is 0 for one that is not anymore, if the kernel cannot remove it.
 struct {
 	__uint(type, BPF_MAP_TYPE_LPM_TRIE);
 	__uint(max_entries, 65536);
@@ -101,15 +109,86 @@ struct {
 	__type(value, __u8);
 } excluded_addresses SEC(".maps");
 
+// The ports that the config leaves out, a bit for each.
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1024);
+	__type(key, __u32);
+	__type(value, __u64);
+} excluded_ports SEC(".maps");
+
+// What the config says about an app or another host. These are the values of the maps that follow.
+enum choice {
+	NONE,
+	INCLUDED,
+	EXCLUDED,
+};
+
+struct user_key {
+	__u32 prefix_len;
+	__be32 uid;
+};
+
+// The users whose apps are chosen. It changes as apps are installed on Android.
+struct {
+	__uint(type, BPF_MAP_TYPE_LPM_TRIE);
+	__uint(max_entries, 65536);
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, struct user_key);
+	__type(value, __u8);
+} users SEC(".maps");
+
+// The hosts whose traffic is chosen of what is forwarded, by address and by hardware address.
+struct {
+	__uint(type, BPF_MAP_TYPE_LPM_TRIE);
+	__uint(max_entries, 1); // set to the number of prefixes
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, struct address_key);
+	__type(value, __u8);
+} sources SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 1); // set to the number of addresses
+	__type(key, __u8[ETH_ALEN]);
+	__type(value, __u8);
+} source_macs SEC(".maps");
+
+struct origin_key {
+	struct in6_addr addr;
+	__be16 port;
+	__u8 protocol;
+	__u8 zero;
+};
+
+struct origin {
+	struct in6_addr far;
+	__be16 far_port;
+	__u16 zero;
+	__u32 uid;
+	__u32 pid; // 0 if not known
+};
+
+// Which app began the last captured flow from an address and port.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 65536);
+	__type(key, struct origin_key);
+	__type(value, struct origin);
+} origins SEC(".maps");
+
 #ifndef LEGACY
+#define MAX_UDP_SOCKETS 16
+
 // The sockets of Xray that take the traffic, see socket_index.
 struct {
 	__uint(type, BPF_MAP_TYPE_SOCKMAP);
-	__uint(max_entries, 4);
+	__uint(max_entries, 2 + 2 * MAX_UDP_SOCKETS);
 	__type(key, __u32);
 	__type(value, __u64);
 } listeners SEC(".maps");
 
+// The process that made a socket, as the kernel numbers it.
 struct {
 	__uint(type, BPF_MAP_TYPE_SK_STORAGE);
 	__uint(map_flags, BPF_F_NO_PREALLOC);
@@ -136,6 +215,7 @@ struct flow_key {
 struct udp_flow {
 	__u64 seen;
 	__u64 captured;
+	__u64 cookie; // of the socket on this host that began it, if it was captured there
 };
 
 // Who sent the first datagram decides about a UDP flow: what an app begins is captured, what comes in from
@@ -299,6 +379,7 @@ static __always_inline bool parse(struct __sk_buff *skb, bool has_link_header, s
 static __always_inline bool elsewhere(const struct in6_addr *addr)
 {
 	struct address_key key = { .prefix_len = 128, .addr = *addr };
+	__u8 *local;
 
 	if (addr->s6_addr32[0] == 0 && addr->s6_addr32[1] == 0 && addr->s6_addr32[2] == bpf_htonl(0xffff)) {
 		__u8 first = addr->s6_addr[12];
@@ -311,19 +392,102 @@ static __always_inline bool elsewhere(const struct in6_addr *addr)
 		    (addr->s6_addr32[0] == 0 && addr->s6_addr32[1] == 0))
 			return false;
 	}
-	return !bpf_map_lookup_elem(&local_addresses, &key);
+	local = bpf_map_lookup_elem(&local_addresses, &key);
+	return !local || !*local;
 }
 
-// wanted reports whether the config wants what is sent to this destination.
-static __always_inline bool wanted(const struct settings *s, const struct packet *p)
+// side is where a packet comes from.
+enum side {
+	LOCAL,      // an app on this host
+	FORWARD_L2, // another host, and it has a link layer header
+	FORWARD_L3, // another host, and it has none
+};
+
+static __always_inline __u8 user_choice(struct __sk_buff *skb)
+{
+	struct user_key key = { .prefix_len = 32, .uid = bpf_htonl(bpf_get_socket_uid(skb)) };
+	__u8 *choice = bpf_map_lookup_elem(&users, &key);
+
+	return choice ? *choice : NONE;
+}
+
+static __always_inline __u8 source_choice(struct __sk_buff *skb, const struct packet *p, enum side side)
+{
+	struct address_key key = { .prefix_len = 128, .addr = p->src };
+	__u8 *by_addr = bpf_map_lookup_elem(&sources, &key);
+	__u8 result = by_addr ? *by_addr : NONE;
+	__u8 mac[ETH_ALEN];
+
+	if (result == EXCLUDED || side != FORWARD_L2)
+		return result;
+	if (!bpf_skb_load_bytes(skb, offsetof(struct ethhdr, h_source), mac, sizeof(mac))) {
+		__u8 *by_mac = bpf_map_lookup_elem(&source_macs, mac);
+
+		if (by_mac)
+			return *by_mac;
+	}
+	return result;
+}
+
+static __always_inline bool port_excluded(__be16 port)
+{
+	__u32 number = bpf_ntohs(port);
+	__u32 index = number >> 6;
+	__u64 *bits = bpf_map_lookup_elem(&excluded_ports, &index);
+
+	return bits && (*bits >> (number & 63)) & 1;
+}
+
+// wanted reports whether the config wants a flow that begins with this packet.
+static __always_inline bool wanted(struct __sk_buff *skb, const struct settings *s, const struct packet *p, enum side side)
 {
 	struct address_key key = { .prefix_len = 128, .addr = p->dst };
+	bool dns = s->dns && p->dst_port == bpf_htons(53);
 
 	if (!elsewhere(&p->dst))
 		return false;
-	if (s->dns && p->dst_port == bpf_htons(53))
+	if (side == LOCAL && s->users) {
+		__u8 choice = user_choice(skb);
+
+		// DNS may be sent by a resolver on behalf of the apps that are chosen
+		if (choice == EXCLUDED || (choice == NONE && s->only_users && !dns))
+			return false;
+	}
+	if (side != LOCAL && s->sources) {
+		__u8 choice = source_choice(skb, p, side);
+
+		if (choice == EXCLUDED || (choice == NONE && s->only_sources))
+			return false;
+	}
+	if (dns)
 		return true;
+	if (s->ports && port_excluded(p->dst_port))
+		return false;
 	return !bpf_map_lookup_elem(&excluded_addresses, &key);
+}
+
+// begins remembers which app began a flow that is captured.
+static __always_inline void begins(struct __sk_buff *skb, const struct packet *p, enum side side)
+{
+	struct origin_key key = { .addr = p->src, .port = p->src_port, .protocol = p->protocol };
+	struct origin origin = { .far = p->dst, .far_port = p->dst_port };
+
+	if (side != LOCAL)
+		return;
+	origin.uid = bpf_get_socket_uid(skb);
+#ifndef LEGACY
+	struct bpf_sock *sk = skb->sk;
+
+	if (sk)
+		sk = bpf_sk_fullsock(sk);
+	if (sk) {
+		__u32 *pid = bpf_sk_storage_get(&socket_owners, sk, NULL, 0);
+
+		if (pid)
+			origin.pid = *pid;
+	}
+#endif
+	bpf_map_update_elem(&origins, &key, &origin, BPF_ANY);
 }
 
 // sent_flow is the flow of a packet that the near side sent.
@@ -395,29 +559,33 @@ static __always_inline void tcp_begins(const struct packet *p, bool captured)
 }
 #endif
 
-static __always_inline bool udp_captured(const struct settings *s, const struct packet *p)
+static __always_inline bool udp_captured(struct __sk_buff *skb, const struct settings *s, const struct packet *p, enum side side)
 {
 	struct flow_key key = sent_flow(p);
 	__u64 now = bpf_ktime_get_ns();
+	__u64 cookie = side == LOCAL ? bpf_get_socket_cookie(skb) : 0;
 	struct udp_flow *flow = bpf_map_lookup_elem(&udp_flows, &key);
 
-	// seen may be a little ahead of now, if another CPU wrote it
-	if (flow && (__s64)(now - flow->seen) < UDP_FLOW_TIMEOUT) {
+	// Another app may get the port soon after, which is another flow then.
+	// seen may be a little ahead of now, if another CPU wrote it.
+	if (flow && (__s64)(now - flow->seen) < UDP_FLOW_TIMEOUT && (!flow->captured || flow->cookie == cookie)) {
 		if ((__s64)(now - flow->seen) > SECOND)
 			flow->seen = now;
 		return flow->captured;
 	}
-	if (!wanted(s, p))
+	if (!wanted(skb, s, p, side))
 		return false;
 
-	struct udp_flow captured = { .seen = now, .captured = 1 };
+	struct udp_flow captured = { .seen = now, .captured = 1, .cookie = cookie };
 
 	bpf_map_update_elem(&udp_flows, &key, &captured, BPF_ANY);
+	begins(skb, p, side);
 	return true;
 }
 
 // captured decides about a packet of an app. first is whether the packet may begin a flow.
-static __always_inline bool captured(struct __sk_buff *skb, const struct settings *s, const struct packet *p, bool first)
+static __always_inline bool captured(struct __sk_buff *skb, const struct settings *s, const struct packet *p, enum side side,
+				     bool first)
 {
 	struct fragment_key fragment = {};
 	__u8 one = 1;
@@ -437,15 +605,17 @@ static __always_inline bool captured(struct __sk_buff *skb, const struct setting
 		if (!s->tcp)
 			return false;
 		if (p->syn) {
-			result = first && wanted(s, p);
+			result = first && wanted(skb, s, p, side);
 			tcp_begins(p, result);
+			if (result)
+				begins(skb, p, side);
 		} else {
 			result = tcp_captured(skb, p);
 		}
 	} else {
 		if (!s->udp)
 			return false;
-		result = first && udp_captured(s, p);
+		result = first && udp_captured(skb, s, p, side);
 	}
 
 	if (p->fragment) {
@@ -499,7 +669,7 @@ static __always_inline int do_capture_forward(struct __sk_buff *skb, bool has_li
 	// A tagged packet is for a VLAN interface on top of this one.
 	if (!s || skb->pkt_type != PACKET_HOST || skb->vlan_present)
 		return TC_ACT_UNSPEC;
-	if (!parse(skb, has_link_header, &p) || !captured(skb, s, &p, true))
+	if (!parse(skb, has_link_header, &p) || !captured(skb, s, &p, has_link_header ? FORWARD_L2 : FORWARD_L3, true))
 		return TC_ACT_UNSPEC;
 	skb->mark = s->mark;
 	return TC_ACT_OK;
@@ -522,7 +692,7 @@ static __always_inline int do_capture_local(struct __sk_buff *skb, enum link lin
 		return TC_ACT_UNSPEC;
 	// Only a socket of this host begins a flow here. Packets that end a connection may come without the socket.
 	sender = sender_of(skb, s, &p);
-	if (sender == XRAY || !captured(skb, s, &p, sender == APP))
+	if (sender == XRAY || !captured(skb, s, &p, LOCAL, sender == APP))
 		return TC_ACT_UNSPEC;
 
 	skb->mark = s->mark;
@@ -604,16 +774,17 @@ static __always_inline int do_track_forward(struct __sk_buff *skb, bool has_link
 	return do_track(skb, s, has_link_header);
 }
 
+#define PROGRAMS(name)                                                                                                 \
+	SEC("tc") int name##_l2(struct __sk_buff *skb) { return do_##name(skb, true); }                                \
+	SEC("tc") int name##_l3(struct __sk_buff *skb) { return do_##name(skb, false); }
 #ifndef LEGACY
 #define PROGRAM(name)                                                                                                  \
 	SEC("tc") int name(struct __sk_buff *skb) { return do_##name(skb, false); }
 #else
-#define PROGRAM(name)                                                                                                  \
-	SEC("tc") int name##_l2(struct __sk_buff *skb) { return do_##name(skb, true); }                                \
-	SEC("tc") int name##_l3(struct __sk_buff *skb) { return do_##name(skb, false); }
+#define PROGRAM(name) PROGRAMS(name)
 #endif
 
-PROGRAM(capture_forward)
+PROGRAMS(capture_forward)
 PROGRAM(track_local)
 PROGRAM(track_forward)
 
@@ -631,9 +802,10 @@ SEC("tc") int mark_moved(struct __sk_buff *skb)
 }
 
 #ifndef LEGACY
-static __always_inline __u32 socket_index(bool udp, bool ipv6)
+// socket_index is where in listeners the socket is: one for TCP over IPv4 and one over IPv6, then such pairs for UDP.
+static __always_inline __u32 socket_index(bool udp, bool ipv6, __u32 number)
 {
-	return (udp ? 2 : 0) + (ipv6 ? 1 : 0);
+	return (udp ? 2 + 2 * number : 0) + (ipv6 ? 1 : 0);
 }
 
 // steer looks at what is delivered to this host and matches no connected socket. The destination of a captured
@@ -647,7 +819,7 @@ int steer(struct bpf_sk_lookup *ctx)
 	struct bpf_sock *sk;
 	struct in6_addr dst;
 	__be32 ipv4;
-	__u32 index;
+	__u32 index, hash;
 
 	if (!s || (udp ? !s->udp : !s->tcp))
 		return SK_PASS;
@@ -663,7 +835,11 @@ int steer(struct bpf_sk_lookup *ctx)
 	if (!elsewhere(&dst))
 		return SK_PASS;
 
-	index = socket_index(udp, ipv6);
+	// What comes from one address and port has to get to one socket, which has the session.
+	hash = READ_ONCE(ctx->remote_ip4) ^ READ_ONCE(ctx->remote_ip6[0]) ^ READ_ONCE(ctx->remote_ip6[1]);
+	hash ^= READ_ONCE(ctx->remote_ip6[2]) ^ READ_ONCE(ctx->remote_ip6[3]) ^ READ_ONCE(ctx->remote_port);
+	hash = (hash * 0x9e3779b1) >> 24;
+	index = socket_index(udp, ipv6, hash & s->udp_mask);
 	sk = bpf_map_lookup_elem(&listeners, &index);
 	if (!sk)
 		return SK_PASS;
@@ -672,16 +848,14 @@ int steer(struct bpf_sk_lookup *ctx)
 	return SK_PASS;
 }
 
-// own_socket records which sockets this process creates, by the ID the kernel knows it by. Xray may be in a PID
-// namespace and not know that ID, so it creates a socket while the owner is 0 and reads the ID off it.
+// own_socket records which process creates a socket, by the ID the kernel knows it by. Xray may be in a PID namespace and
+// not know that ID of its own, so it creates a socket and reads the ID off it.
 SEC("cgroup/sock_create")
 int own_socket(struct bpf_sock *ctx)
 {
-	const struct settings *s = get_settings();
 	__u32 pid = bpf_get_current_pid_tgid() >> 32;
 
-	if (s && (s->owner == 0 || s->owner == pid))
-		bpf_sk_storage_get(&socket_owners, ctx, &pid, BPF_SK_STORAGE_GET_F_CREATE);
+	bpf_sk_storage_get(&socket_owners, ctx, &pid, BPF_SK_STORAGE_GET_F_CREATE);
 	return 1;
 }
 #endif

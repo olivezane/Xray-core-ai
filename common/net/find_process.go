@@ -2,6 +2,7 @@ package net
 
 import (
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -38,6 +39,39 @@ var processCache = struct {
 // findProcessFunc is the platform lookup; tests replace it.
 var findProcessFunc = findProcess
 
+// ProcessFinder is a source of what FindProcess returns. found is false if it does not know.
+type ProcessFinder func(network, srcIP string, srcPort uint16, destIP string, destPort uint16) (pid int, name, path string, found bool)
+
+var processFinders struct {
+	sync.RWMutex
+	list []*ProcessFinder
+}
+
+// RegisterProcessFinder has FindProcess ask f before the system, until the function it returns is called. f is not
+// running anymore when that returns.
+func RegisterProcessFinder(f ProcessFinder) (undo func() error) {
+	processFinders.Lock()
+	defer processFinders.Unlock()
+	processFinders.list = append(processFinders.list, &f)
+	return func() error {
+		processFinders.Lock()
+		defer processFinders.Unlock()
+		processFinders.list = slices.DeleteFunc(processFinders.list, func(other *ProcessFinder) bool { return other == &f })
+		return nil
+	}
+}
+
+func askProcessFinders(network, srcIP string, srcPort uint16, destIP string, destPort uint16) (pid int, name, path string, found bool) {
+	processFinders.RLock()
+	defer processFinders.RUnlock()
+	for _, f := range processFinders.list {
+		if pid, name, path, found = (*f)(network, srcIP, srcPort, destIP, destPort); found {
+			return pid, name, path, true
+		}
+	}
+	return 0, "", "", false
+}
+
 // FindProcess returns the PID, the name and the absolute path of the local
 // process that owns the network ("tcp" or "udp") socket bound to srcIP:srcPort.
 // destIP and destPort, when known, tell apart sockets that share a local port.
@@ -57,7 +91,10 @@ func FindProcess(network, srcIP string, srcPort uint16, destIP string, destPort 
 		return entry.pid, entry.name, entry.path, entry.err
 	}
 
-	pid, name, path, err := findProcessFunc(network, srcIP, srcPort, destIP, destPort)
+	pid, name, path, found := askProcessFinders(network, srcIP, srcPort, destIP, destPort)
+	if !found {
+		pid, name, path, err = findProcessFunc(network, srcIP, srcPort, destIP, destPort)
+	}
 	if err != nil {
 		pid, name, path = 0, "", ""
 	}

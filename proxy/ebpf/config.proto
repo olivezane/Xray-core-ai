@@ -7,6 +7,12 @@ option java_package = "com.xray.proxy.ebpf";
 option java_multiple_files = true;
 
 import "common/net/network.proto";
+import "common/net/port.proto";
+
+message UserRange {
+  uint32 from = 1;
+  uint32 to = 2;
+}
 
 message Config {
   // The interfaces through which the traffic of this host leaves that is taken. "auto" stands for those that have a
@@ -17,7 +23,19 @@ message Config {
   repeated xray.common.net.Network networks = 3;
   // CIDRs of the destinations that are left alone.
   repeated string excluded_ip = 4;
-  // Take DNS, to port 53, even if its destination is in excluded_ip.
+  // Take DNS, to port 53, even if its destination is in excluded_ip or excluded_port, or its user is not included.
   bool capture_dns = 5;
   uint32 user_level = 6;
+  // The users whose traffic of this host is taken, all if there are none and no packages either, and is left alone.
+  repeated UserRange included_user = 7;
+  repeated UserRange excluded_user = 8;
+  // The same by the names of Android packages, in these Android users, all if there are none.
+  repeated string included_package = 9;
+  repeated string excluded_package = 10;
+  repeated uint32 android_user = 11;
+  // The other hosts whose traffic is taken, all if there are none, and is left alone: CIDRs and MAC addresses.
+  repeated string included_source = 12;
+  repeated string excluded_source = 13;
+  // Destination ports that are left alone.
+  repeated xray.common.net.PortRange excluded_port = 14;
 }
