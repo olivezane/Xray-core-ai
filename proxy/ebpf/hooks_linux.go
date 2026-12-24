@@ -24,6 +24,7 @@ type hooks struct {
 	mu        sync.Mutex
 	closed    bool
 	attached  map[int]*interfaceHooks
+	loopback  interfaceHooks
 	addresses map[netip.Prefix]struct{}
 	socket    *nl.NetlinkSocket
 	done      chan struct{}
@@ -50,6 +51,11 @@ func (h *hooks) Start() error {
 		return errors.New("failed to watch the interfaces and routes").Base(err)
 	}
 	h.socket = socket
+	if len(h.c.config.LocalInterfaces) > 0 {
+		if err := h.loopback.attach(loopbackIndex, true, 0, h.c.collection.Programs[programMarkMoved]); err != nil {
+			return errors.New("failed to attach to the loopback interface").Base(err)
+		}
+	}
 	if err := h.sync(); err != nil {
 		return err
 	}
@@ -80,6 +86,7 @@ func (h *hooks) Close() error {
 	for _, i := range h.attached {
 		errs = append(errs, i.Close())
 	}
+	errs = append(errs, h.loopback.Close())
 	return errors.Combine(errs...)
 }
 
@@ -153,7 +160,7 @@ func (h *hooks) syncAddresses() error {
 		if _, found := h.addresses[prefix]; found {
 			continue
 		}
-		if err := h.c.objects.LocalAddresses.Put(newAddressKey(prefix), uint8(1)); err != nil {
+		if err := h.c.collection.Maps[mapLocalAddresses].Put(newAddressKey(prefix), uint8(1)); err != nil {
 			return errors.New("failed to add the address ", prefix).Base(err)
 		}
 		h.addresses[prefix] = struct{}{}
@@ -162,7 +169,7 @@ func (h *hooks) syncAddresses() error {
 		if _, found := current[prefix]; found {
 			continue
 		}
-		if err := h.c.objects.LocalAddresses.Delete(newAddressKey(prefix)); err != nil && !goerrors.Is(err, ebpf.ErrKeyNotExist) {
+		if err := h.c.collection.Maps[mapLocalAddresses].Delete(newAddressKey(prefix)); err != nil && !goerrors.Is(err, ebpf.ErrKeyNotExist) {
 			return errors.New("failed to remove the address ", prefix).Base(err)
 		}
 		delete(h.addresses, prefix)
@@ -239,30 +246,40 @@ func (h *hooks) attach(attrs *netlink.LinkAttrs, local, forward bool) (_ *interf
 			_ = i.Close()
 		}
 	}()
+	linkHeader := attrs.EncapType == "ether"
 	// The program that captures comes before the one that tracks what it left.
-	programs := &h.c.objects
 	if forward {
-		if err := i.attach(attrs.Index, true, 0, programs.CaptureForward); err != nil {
+		if err := i.attach(attrs.Index, true, 0, h.c.program(programCaptureForward, linkHeader)); err != nil {
 			return nil, err
 		}
-		if err := i.attach(attrs.Index, false, 1, programs.TrackForward); err != nil {
+		if err := i.attach(attrs.Index, false, 1, h.c.program(programTrackForward, linkHeader)); err != nil {
 			return nil, err
 		}
 	}
 	if local {
-		program := programs.CaptureLocalL3
-		if attrs.EncapType == "ether" {
-			program = programs.CaptureLocalL2
+		program := h.c.collection.Programs[programCaptureLocalL3]
+		if linkHeader {
+			program = h.c.collection.Programs[programCaptureLocalL2]
+		} else if program == nil {
+			// it moves the packets to the ingress of the interface they leave by, not of the loopback interface
+			program = h.c.collection.Programs[programCaptureLocalL3Back]
+			undo, err := acceptLocalSources(attrs.Name)
+			i.closers = append(i.closers, undo)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if err := i.attach(attrs.Index, false, 0, program); err != nil {
 			return nil, err
 		}
-		if err := i.attach(attrs.Index, true, 1, programs.TrackLocal); err != nil {
+		if err := i.attach(attrs.Index, true, 1, h.c.program(programTrackLocal, linkHeader)); err != nil {
 			return nil, err
 		}
 	}
 	return i, nil
 }
+
+const loopbackIndex = 1 // in every network namespace
 
 // filterPriority is where the programs are among other filters of the interface, on kernels without TCX.
 const filterPriority = 0xeb0
@@ -287,8 +304,13 @@ func (i *interfaceHooks) attach(index int, ingress bool, order uint16, program *
 		}
 	}
 
-	// A filter stays when the process is killed. It lets everything pass then, as the sockets are gone, until the
-	// next start replaces it. The qdisc is left, others may use it as well.
+	// A filter stays when the process is killed, but lets everything pass then, until the next start replaces it. The
+	// qdisc is left, others may use it as well.
+	entry, closeEntry, err := whileRunning(program)
+	if err != nil {
+		return errors.New("failed to load the filter").Base(err)
+	}
+	i.closers = append(i.closers, closeEntry)
 	qdisc := &netlink.GenericQdisc{
 		QdiscAttrs: netlink.QdiscAttrs{
 			LinkIndex: index,
@@ -308,7 +330,7 @@ func (i *interfaceHooks) attach(index int, ingress bool, order uint16, program *
 			Protocol:  unix.ETH_P_ALL,
 			Priority:  filterPriority + order,
 		},
-		Fd:           program.FD(),
+		Fd:           entry.FD(),
 		Name:         "xray_ebpf",
 		DirectAction: true,
 	}

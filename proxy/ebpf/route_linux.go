@@ -37,7 +37,9 @@ func (c *capture) route() (ipv6 bool, err error) {
 		return false, errors.New("the loopback interface is down")
 	}
 	if len(c.config.LocalInterfaces) > 0 {
-		if err := c.acceptLocalSources(); err != nil {
+		undo, err := acceptLocalSources("lo")
+		c.onClose(undo)
+		if err != nil {
 			return false, err
 		}
 	}
@@ -74,7 +76,10 @@ func (c *capture) routeFamily(family, loopback int) error {
 	rule.Priority = captureRulePriority
 	rule.Table = captureTable
 	rule.Mark = captureMark
-	if err := netlink.RuleAdd(rule); err != nil && !goerrors.Is(err, unix.EEXIST) {
+	// a killed process may have left one, which not every kernel finds to be the same
+	for netlink.RuleDel(rule) == nil {
+	}
+	if err := netlink.RuleAdd(rule); err != nil {
 		return errors.New("failed to add the rule of captured packets").Base(err)
 	}
 	c.onClose(func() error { return ignoreGone(netlink.RuleDel(rule)) })
@@ -88,19 +93,36 @@ func ignoreGone(err error) error {
 	return err
 }
 
-// acceptLocalSources lets the loopback interface receive the packets of this host that are moved there, which IPv4
-// takes for spoofed otherwise. Other packets on it are routed when they are sent and never looked at that way.
-func (c *capture) acceptLocalSources() error {
-	if err := c.setSysctl("net/ipv4/conf/lo/accept_local", 1); err != nil {
+// acceptLocalSources lets an interface receive the packets of this host that are moved there, which IPv4 takes for
+// spoofed otherwise. Other packets of this host on the loopback interface are routed when they are sent and never
+// looked at that way. undo is never nil.
+func acceptLocalSources(name string) (undo func() error, err error) {
+	directory := filepath.Join("net/ipv4/conf", name)
+	var undos []func() error
+	undo = func() error {
+		var errs []error
+		for _, f := range undos {
+			errs = append(errs, f())
+		}
+		return errors.Combine(errs...)
+	}
+	set := func(name string, value int) error {
+		f, err := setSysctl(filepath.Join(directory, name), value)
+		if err == nil {
+			undos = append(undos, f)
+		}
 		return err
+	}
+	if err := set("accept_local", 1); err != nil {
+		return undo, err
 	}
 	// The stricter of all and the interface applies, but 2 is the looser and wins over 1.
 	if all, err := readSysctl("net/ipv4/conf/all/rp_filter"); err == nil && all != 1 {
-		if lo, err := readSysctl("net/ipv4/conf/lo/rp_filter"); err == nil && lo != 1 {
-			return nil
+		if own, err := readSysctl(filepath.Join(directory, "rp_filter")); err == nil && own != 1 {
+			return undo, nil
 		}
 	}
-	return c.setSysctl("net/ipv4/conf/lo/rp_filter", 2)
+	return undo, set("rp_filter", 2)
 }
 
 func readSysctl(name string) (int, error) {
@@ -111,13 +133,13 @@ func readSysctl(name string) (int, error) {
 	return strconv.Atoi(string(bytes.TrimSpace(b)))
 }
 
-func (c *capture) setSysctl(name string, value int) error {
+func setSysctl(name string, value int) (undo func() error, err error) {
 	old, err := readSysctl(name)
 	if err != nil {
-		return errors.New("failed to read ", name).Base(err)
+		return nil, errors.New("failed to read ", name).Base(err)
 	}
 	if old == value {
-		return nil
+		return func() error { return nil }, nil
 	}
 	write := func(v int) error {
 		if err := os.WriteFile(filepath.Join("/proc/sys", name), []byte(strconv.Itoa(v)), 0o644); err != nil {
@@ -125,11 +147,7 @@ func (c *capture) setSysctl(name string, value int) error {
 		}
 		return nil
 	}
-	if err := write(value); err != nil {
-		return err
-	}
-	c.onClose(func() error { return write(old) })
-	return nil
+	return func() error { return write(old) }, write(value)
 }
 
 // cgroup2Path returns where the root of the cgroup v2 hierarchy is mounted.

@@ -3,15 +3,13 @@ package ebpf
 import (
 	"context"
 	goerrors "errors"
-	"net/netip"
 	"os"
+	"runtime"
 	"strconv"
-	"strings"
 	"syscall"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
-	"github.com/cilium/ebpf/rlimit"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/transport/internet"
@@ -30,12 +28,14 @@ const (
 // even if that is killed. The ip rules and routes stay behind then, but concern no packet, and the next start
 // removes them.
 type capture struct {
-	ctx     context.Context
-	config  *Config
-	objects captureObjects
-	tcp     []*net.TCPListener
-	udp     []*net.UDPConn
-	hooks   *hooks
+	ctx    context.Context
+	config *Config
+	// collection has the programs and maps, which are not the same on every kernel, see variants
+	collection *ebpf.Collection
+	tcp        []*net.TCPListener
+	udp        []*net.UDPConn
+	hooks      *hooks
+	tproxies   []*tproxy // if the kernel is without steer
 
 	// owner is what the programs know the sockets of this process by. markSockets is whether they have to be told
 	// which those are, see recognizeOwnSockets.
@@ -70,18 +70,17 @@ func startCapture(ctx context.Context, config *Config) (_ *capture, err error) {
 	if err := c.listen(ipv6); err != nil {
 		return nil, err
 	}
-
-	// of this thread, where the sockets are: the main thread, which self stands for, may be in another
-	ns, err := os.Open("/proc/thread-self/ns/net")
+	if steer := c.collection.Programs[programSteer]; steer != nil {
+		err = c.attachSteer(steer)
+	} else {
+		ipv6, err = c.startTPROXY(ipv6)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer ns.Close()
-	steer, err := link.AttachNetNs(int(ns.Fd()), c.objects.Steer)
-	if err != nil {
-		return nil, errors.New("failed to attach the socket lookup program").Base(err)
+	if err := c.updateSettings(ipv6); err != nil {
+		return nil, err
 	}
-	c.onClose(steer.Close)
 
 	c.hooks = newHooks(c)
 	c.onClose(c.hooks.Close)
@@ -89,6 +88,22 @@ func startCapture(ctx context.Context, config *Config) (_ *capture, err error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// attachSteer has the kernel ask steer for the sockets of captured packets.
+func (c *capture) attachSteer(steer *ebpf.Program) error {
+	// of this thread, where the sockets are: the main thread, which self stands for, may be in another
+	ns, err := os.Open("/proc/thread-self/ns/net")
+	if err != nil {
+		return err
+	}
+	defer ns.Close()
+	l, err := link.AttachNetNs(int(ns.Fd()), steer)
+	if err != nil {
+		return errors.New("failed to attach the socket lookup program").Base(err)
+	}
+	c.onClose(l.Close)
+	return nil
 }
 
 func (c *capture) onClose(f func() error) { c.closers = append(c.closers, f) }
@@ -117,92 +132,26 @@ func (c *capture) lock() error {
 	return nil
 }
 
-func (c *capture) load() error {
-	excluded := make([]netip.Prefix, 0, len(c.config.ExcludedIp))
-	for _, cidr := range c.config.ExcludedIp {
-		prefix, err := netip.ParsePrefix(cidr)
-		if err != nil {
-			return errors.New("invalid excluded IP ", cidr).Base(err)
-		}
-		excluded = append(excluded, prefix)
-	}
-
-	// kernels before 5.11 count the maps as locked memory
-	if err := rlimit.RemoveMemlock(); err != nil {
-		errors.LogInfoInner(c.ctx, err, "[ebpf] failed to remove the limit of locked memory")
-	}
-	spec, err := loadCapture()
-	if err != nil {
-		return err
-	}
-	spec.Maps[captureMapExcludedAddresses].MaxEntries = uint32(max(len(excluded), 1))
-	for name, value := range map[string]any{
-		captureVarCaptureMark: uint32(captureMark),
-		captureVarCaptureTcp:  net.HasNetwork(c.config.Networks, net.Network_TCP),
-		captureVarCaptureUdp:  net.HasNetwork(c.config.Networks, net.Network_UDP),
-		captureVarCaptureDns:  c.config.CaptureDns,
-	} {
-		if err := spec.Variables[name].Set(value); err != nil {
-			return errors.New("failed to set ", name).Base(err)
-		}
-	}
-	if err := spec.LoadAndAssign(&c.objects, nil); err != nil {
-		if goerrors.Is(err, unix.EPERM) {
-			return errors.New("not permitted to load eBPF programs: run as root, or with CAP_NET_ADMIN and CAP_BPF").Base(err)
-		}
-		var verifierErr *ebpf.VerifierError
-		if goerrors.As(err, &verifierErr) {
-			errors.LogInfo(c.ctx, "[ebpf] the kernel rejects a program: ", strings.Join(verifierErr.Log, "\n"))
-		}
-		return errors.New("failed to load the eBPF programs, which need Linux 5.9 or later").Base(err)
-	}
-	c.onClose(c.objects.Close)
-
-	for _, prefix := range excluded {
-		if err := c.objects.ExcludedAddresses.Put(newAddressKey(prefix), uint8(1)); err != nil {
-			return errors.New("failed to exclude ", prefix).Base(err)
-		}
-	}
-	return nil
-}
-
-// addressKey is struct address_key of capture.c.
-type addressKey struct {
-	PrefixLen uint32
-	Addr      [16]byte
-}
-
-func newAddressKey(prefix netip.Prefix) addressKey {
-	bits := prefix.Bits()
-	if prefix.Addr().Is4() {
-		bits += 96
-	}
-	return addressKey{PrefixLen: uint32(bits), Addr: prefix.Masked().Addr().As16()}
-}
-
 // recognizeOwnSockets makes the programs tell the sockets of this process, whose traffic they must not take: it
 // would go around in circles.
 func (c *capture) recognizeOwnSockets() error {
 	owner, err := c.watchSocketCreation()
 	if err != nil {
-		// Without a cgroup v2 to watch, or on Android, where the system may allow no other program there, the
-		// sockets are marked one by one. That misses those that are not made by the system dialer.
-		errors.LogWarningInner(c.ctx, err, "[ebpf] cannot watch the sockets of Xray, only those of outbounds are told apart: "+
-			"do not use the system resolver (localhost) as a DNS server")
+		// Before Linux 5.9, without a cgroup v2 to watch, or on Android, where the system may allow no other program
+		// there, the sockets are marked one by one. That misses those that are not made by the system dialer.
+		errors.LogWarningInner(c.ctx, err, "[ebpf] cannot watch the sockets of Xray, only those of the system dialer are told apart: "+
+			"do not use an outbound that makes its own, as tailscale does")
 		owner = uint32(os.Getpid())
-		registration, err := internet.AddDialerController(func(_, _ string, raw syscall.RawConn) error {
-			c.ownRaw(raw)
-			return nil
-		})
-		if err != nil {
-			return errors.New("failed to watch the outbound sockets").Base(err)
-		}
-		c.onClose(registration.Close)
 		c.markSockets = true
 	}
 	c.owner = owner
-	if err := c.objects.SelfOwner.Set(owner); err != nil {
-		return errors.New("failed to set the owner of the sockets").Base(err)
+	if err := c.updateSettings(false); err != nil {
+		return err
+	}
+	if c.markSockets {
+		if err := c.watchDialer(); err != nil {
+			return err
+		}
 	}
 
 	// the sockets that are already there
@@ -212,7 +161,7 @@ func (c *capture) recognizeOwnSockets() error {
 	}
 	for _, entry := range entries {
 		if fd, err := strconv.Atoi(entry.Name()); err == nil {
-			_ = c.objects.SocketOwners.Put(int32(fd), owner) // fails for all but sockets
+			c.ownFD(fd) // does nothing for all but sockets
 		}
 	}
 	return nil
@@ -220,6 +169,10 @@ func (c *capture) recognizeOwnSockets() error {
 
 // watchSocketCreation attaches own_socket and returns the ID it knows this process by.
 func (c *capture) watchSocketCreation() (pid uint32, err error) {
+	program := c.collection.Programs[programOwnSocket]
+	if program == nil {
+		return 0, errors.New("the kernel has no way to do that")
+	}
 	path, err := cgroup2Path()
 	if err != nil {
 		return 0, err
@@ -227,14 +180,14 @@ func (c *capture) watchSocketCreation() (pid uint32, err error) {
 	hook, err := link.AttachCgroup(link.CgroupOptions{
 		Path:    path,
 		Attach:  ebpf.AttachCGroupInetSockCreate,
-		Program: c.objects.OwnSocket,
+		Program: program,
 	})
 	if err != nil {
 		return 0, errors.New("failed to attach to the cgroup ", path).Base(err)
 	}
 	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
 	if err == nil {
-		err = c.objects.SocketOwners.Lookup(int32(fd), &pid)
+		err = c.collection.Maps[mapSocketOwners].Lookup(int32(fd), &pid)
 		_ = unix.Close(fd)
 	}
 	if err != nil {
@@ -245,8 +198,41 @@ func (c *capture) watchSocketCreation() (pid uint32, err error) {
 	return pid, nil
 }
 
+// watchDialer has the system dialer tell the programs of its sockets.
+func (c *capture) watchDialer() error {
+	registration, err := internet.AddDialerController(func(_, _ string, raw syscall.RawConn) error {
+		c.ownRaw(raw)
+		return nil
+	})
+	if err != nil {
+		return errors.New("failed to watch the outbound sockets").Base(err)
+	}
+	c.onClose(registration.Close)
+
+	// The dialer resolves the domain of a proxy server with sockets that are not its own. Were they captured, the
+	// answer could take a connection to that very server. Android has no resolver but that of the system.
+	if runtime.GOOS != "android" {
+		dialer := &net.Dialer{Control: func(_, _ string, raw syscall.RawConn) error {
+			c.ownRaw(raw)
+			return nil
+		}}
+		c.onClose(internet.UseSystemResolver(&net.Resolver{PreferGo: true, Dial: dialer.DialContext}))
+	}
+	return nil
+}
+
+func (c *capture) ownFD(fd int) {
+	if cookies := c.collection.Maps[mapOwnCookies]; cookies != nil {
+		if cookie, err := unix.GetsockoptUint64(fd, unix.SOL_SOCKET, unix.SO_COOKIE); err == nil {
+			_ = cookies.Put(cookie, uint8(1))
+		}
+		return
+	}
+	_ = c.collection.Maps[mapSocketOwners].Put(int32(fd), c.owner)
+}
+
 func (c *capture) ownRaw(raw syscall.RawConn) {
-	_ = raw.Control(func(fd uintptr) { _ = c.objects.SocketOwners.Put(int32(fd), c.owner) })
+	_ = raw.Control(func(fd uintptr) { c.ownFD(int(fd)) })
 }
 
 // ownConn tells the programs that conn is a socket of this process, if they cannot know.
@@ -261,8 +247,8 @@ func (c *capture) ownConn(conn net.PacketConn) {
 	}
 }
 
-// listen opens the sockets that take the traffic. Their own address is of no importance, the programs hand them
-// packets to any.
+// listen opens the sockets that take the traffic. Their own address is of no importance, they are handed packets to
+// any.
 func (c *capture) listen(ipv6 bool) error {
 	mark := 0
 	if v, err := readSysctl("net/ipv4/tcp_fwmark_accept"); err == nil && v != 0 {
@@ -338,13 +324,18 @@ func setListenerOptions(fd int, network string, mark int) error {
 	return nil
 }
 
+// useListener has steer hand packets to conn.
 func (c *capture) useListener(slot uint32, conn syscall.Conn) error {
+	listeners := c.collection.Maps[mapListeners]
+	if listeners == nil {
+		return nil
+	}
 	raw, err := conn.SyscallConn()
 	if err != nil {
 		return err
 	}
 	var putErr error
-	err = raw.Control(func(fd uintptr) { putErr = c.objects.Listeners.Put(slot, uint64(fd)) })
+	err = raw.Control(func(fd uintptr) { putErr = listeners.Put(slot, uint64(fd)) })
 	if err := errors.Combine(err, putErr); err != nil {
 		return errors.New("failed to hand the socket to the eBPF programs").Base(err)
 	}

@@ -14,16 +14,19 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/link"
+	"github.com/cilium/ebpf/rlimit"
 	"github.com/vishvananda/netlink"
 	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/common/buf"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
+	"github.com/xtls/xray-core/transport/internet"
 	"golang.org/x/sys/unix"
 )
 
@@ -61,7 +64,7 @@ func isolate(t *testing.T) bool {
 	if os.Getuid() != 0 {
 		t.Skip("needs root")
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v="+fmt.Sprint(testing.Verbose()))
+	cmd := exec.Command(os.Args[0], "-test.run=^"+strings.ReplaceAll(t.Name(), "/", "$/^")+"$", "-test.v="+fmt.Sprint(testing.Verbose()))
 	cmd.Env = append(os.Environ(), namespaceEnv+"=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET}
 	out, err := cmd.CombinedOutput()
@@ -69,12 +72,17 @@ func isolate(t *testing.T) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if bytes.Contains(out, []byte("--- SKIP: "+t.Name()+" ")) {
+		t.Skip("see above")
+	}
 	return false
 }
 
 // helper is what an app does: "tcp <address>" and "udp <address> <size>" print the answer they get, "udpany" is udp
 // with a socket that is not connected, and prints two answers with where they came from. "tcpbound" is tcp with a socket
-// that is bound to wan0. "serve <port>" is a server.
+// that is bound to wan0. "serve <address>..." is a server at each.
+// Servers are not in this process as well: before Linux 5.6 or so, the cookies that tell its sockets apart are only
+// unique in a network namespace.
 func helper(args []string) error {
 	const timeout = time.Second
 	switch args[0] {
@@ -134,8 +142,10 @@ func helper(args []string) error {
 		}
 		return nil
 	case "serve":
-		if err := serve("", args[1]); err != nil {
-			return err
+		for _, address := range args[1:] {
+			if err := serve(address); err != nil {
+				return err
+			}
 		}
 		fmt.Println("ready")
 		select {}
@@ -144,8 +154,8 @@ func helper(args []string) error {
 }
 
 // serve answers "direct" and who asks, on TCP and UDP.
-func serve(ip, port string) error {
-	l, err := net.Listen("tcp", net.JoinHostPort(ip, port))
+func serve(address string) error {
+	l, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
 	}
@@ -159,7 +169,7 @@ func serve(ip, port string) error {
 			_ = conn.Close()
 		}
 	}()
-	pc, err := net.ListenPacket("udp", net.JoinHostPort(ip, port))
+	pc, err := net.ListenPacket("udp", address)
 	if err != nil {
 		return err
 	}
@@ -325,12 +335,9 @@ func newNetwork(t *testing.T) *network {
 			setUp("wan1", "203.0.113.1/24", "2001:db8:1::1/64"),
 			addRoute("192.168.7.0/24", "203.0.113.2"),
 			addRoute("fd00:7::/64", "2001:db8:1::2"),
-			serve("8.8.8.8", "80"),
-			serve("10.8.8.8", "80"),
-			serve("10.8.8.8", "53"),
-			serve("2001:db8:8::8", "80"),
 		)
 	})
+	startTestServer(t, n.internet, "8.8.8.8:80 10.8.8.8:80 10.8.8.8:53 [2001:db8:8::8]:80")
 	n.client.run(t, func() error {
 		return cmpErr(
 			setUp("lo"),
@@ -339,6 +346,9 @@ func newNetwork(t *testing.T) *network {
 			addRoute("::/0", "fd00:7::1"),
 		)
 	})
+	// The first neighbor discovery may take longer than an app waits.
+	eventually(t, nil, "tcp [2001:db8:8::8]:80", "direct 2001:db8:1::2 to 2001:db8:1::2")
+	eventually(t, n.client, "tcp [2001:db8:8::8]:80", "direct fd00:7::2 to fd00:7::2")
 	return n
 }
 
@@ -376,17 +386,16 @@ func check(t *testing.T, ns *namespace, args, want string) {
 	}
 }
 
-func startTestServer(t *testing.T, port string) {
+func startTestServer(t *testing.T, ns *namespace, addresses string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), helperEnv+"=serve "+port)
+	cmd.Env = append(os.Environ(), helperEnv+"=serve "+addresses)
+	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	ns.run(t, cmd.Start)
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
 		t.Fatal(err)
@@ -422,12 +431,9 @@ func eventually(t *testing.T, ns *namespace, args, want string) {
 }
 
 func TestLocal(t *testing.T) {
-	if !isolate(t) {
-		return
-	}
-	testBothHooks(t, func(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
 		n := newNetwork(t)
-		startTestServer(t, "8080")
+		startTestServer(t, nil, ":8080")
 		check(t, nil, "tcp 8.8.8.8:80", "direct 203.0.113.2 to 203.0.113.2")
 		h := startTestInbound(t, &Config{
 			LocalInterfaces: []string{AutoInterface},
@@ -463,7 +469,7 @@ func TestLocal(t *testing.T) {
 		check(t, n.client, "tcp 8.8.8.8:80", "direct 192.168.7.2 to 192.168.7.2")
 
 		// what this process sends is what the inbound would send on
-		checkOwn(t)
+		checkOwn(t, h)
 
 		if err := h.Close(); err != nil {
 			t.Error(err)
@@ -474,9 +480,22 @@ func TestLocal(t *testing.T) {
 	})
 }
 
-func checkOwn(t *testing.T) {
+func checkOwn(t *testing.T, h *Handler) {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp", "8.8.8.8:80", time.Second)
+	dial := func(network string) (net.Conn, error) {
+		if h.capture.markSockets {
+			// only the system dialer is known then
+			destination, err := xnet.ParseDestination(network + ":8.8.8.8:80")
+			if err != nil {
+				return nil, err
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			return internet.DialSystem(ctx, destination, nil)
+		}
+		return net.DialTimeout(network, "8.8.8.8:80", time.Second)
+	}
+	conn, err := dial("tcp")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +503,7 @@ func checkOwn(t *testing.T) {
 	if answer, err := io.ReadAll(conn); string(answer) != "direct 203.0.113.2\n" {
 		t.Errorf("own connection: %q, %v", answer, err)
 	}
-	udp, err := net.Dial("udp", "8.8.8.8:80")
+	udp, err := dial("udp")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,12 +543,9 @@ func checkClean(t *testing.T) {
 }
 
 func TestForward(t *testing.T) {
-	if !isolate(t) {
-		return
-	}
-	testBothHooks(t, func(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
 		n := newNetwork(t)
-		startTestServer(t, "8080")
+		startTestServer(t, nil, ":8080")
 		check(t, n.client, "tcp 8.8.8.8:80", "direct 192.168.7.2 to 192.168.7.2")
 		h := startTestInbound(t, &Config{ForwardInterfaces: []string{"lan0"}, ExcludedIp: []string{"10.0.0.0/8"}})
 
@@ -550,7 +566,7 @@ func TestForward(t *testing.T) {
 		check(t, nil, "tcp 8.8.8.8:80", "direct 203.0.113.2 to 203.0.113.2")
 
 		// a server behind the host answers whom it wants
-		n.client.run(t, func() error { return serve("", "9090") })
+		startTestServer(t, n.client, ":9090")
 		check(t, n.internet, "tcp 192.168.7.2:9090", "direct 203.0.113.1 to 203.0.113.1")
 		check(t, n.internet, "udp 192.168.7.2:9090 5", "direct 203.0.113.1 5")
 
@@ -564,31 +580,25 @@ func TestForward(t *testing.T) {
 
 // TestOneInterface has the host as a gateway beside the one of the network, with one interface for all.
 func TestOneInterface(t *testing.T) {
-	if !isolate(t) {
-		return
-	}
-	testBothHooks(t, func(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
 		n := newNetwork(t)
 		n.internet.run(t, func() error { return addRoute("9.9.9.9/32", "203.0.113.2") })
-		startTestInbound(t, &Config{LocalInterfaces: []string{"wan0"}, ForwardInterfaces: []string{"wan0"}, ExcludedIp: []string{"203.0.113.0/24"}})
+		h := startTestInbound(t, &Config{LocalInterfaces: []string{"wan0"}, ForwardInterfaces: []string{"wan0"}, ExcludedIp: []string{"203.0.113.0/24"}})
 		check(t, n.internet, "tcp 9.9.9.9:80", "proxied 203.0.113.1 9.9.9.9:80 to 203.0.113.1")
 		check(t, n.internet, "udp 9.9.9.9:80 5", "proxied 203.0.113.1 9.9.9.9:80 5")
 		check(t, nil, "tcp 8.8.8.8:80", "proxied 203.0.113.2 8.8.8.8:80 to 203.0.113.2")
 		check(t, nil, "udp 8.8.8.8:80 5", "proxied 203.0.113.2 8.8.8.8:80 5")
-		checkOwn(t)
+		checkOwn(t, h)
 	})
 }
 
 func TestNetworkChanges(t *testing.T) {
-	if !isolate(t) {
-		return
-	}
-	testBothHooks(t, func(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
 		n := newNetwork(t)
-		startTestInbound(t, &Config{LocalInterfaces: []string{AutoInterface, "tunnel0"}, ForwardInterfaces: []string{"lan0"}})
+		startTestInbound(t, &Config{LocalInterfaces: []string{AutoInterface, "tunnel0", "tunnel6"}, ForwardInterfaces: []string{"lan0"}})
 
 		// an address the host gets is its own
-		startTestServer(t, "8080")
+		startTestServer(t, nil, ":8080")
 		check(t, n.client, "tcp 7.7.7.7:8080", "proxied 192.168.7.2 7.7.7.7:8080 to 192.168.7.2")
 		if err := setUp("wan0", "7.7.7.7/32"); err != nil {
 			t.Fatal(err)
@@ -603,7 +613,7 @@ func TestNetworkChanges(t *testing.T) {
 			})
 		}
 		n.internet.run(t, func() error {
-			return cmpErr(tunnel("203.0.113.1", "203.0.113.2"), setUp("tunnel0", "10.9.0.1/24"), setUp("lo", "1.1.1.1/32"), serve("1.1.1.1", "80"))
+			return cmpErr(tunnel("203.0.113.1", "203.0.113.2"), setUp("tunnel0", "10.9.0.1/24"), setUp("lo", "1.1.1.1/32"))
 		})
 		if err := cmpErr(tunnel("203.0.113.2", "203.0.113.1"), setUp("tunnel0", "10.9.0.2/24"), addRoute("1.1.1.1/32", "10.9.0.1")); err != nil {
 			t.Fatal(err)
@@ -611,6 +621,15 @@ func TestNetworkChanges(t *testing.T) {
 		eventually(t, nil, "tcp 1.1.1.1:80", "proxied 10.9.0.2 1.1.1.1:80 to 10.9.0.2")
 		check(t, nil, "udp 1.1.1.1:80 5", "proxied 10.9.0.2 1.1.1.1:80 5")
 		check(t, nil, "udp 1.1.1.1:80 5000", "proxied 10.9.0.2 1.1.1.1:80 5000")
+		// and one for IPv6
+		if err := cmpErr(
+			netlink.LinkAdd(&netlink.Sittun{LinkAttrs: netlink.LinkAttrs{Name: "tunnel6"}, Local: net.ParseIP("203.0.113.2"), Remote: net.ParseIP("203.0.113.1"), Ttl: 64}),
+			setUp("tunnel6", "2001:db8:9::2/64"), addRoute("2001:db8:7::7/128", "2001:db8:9::1"),
+		); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, nil, "tcp [2001:db8:7::7]:80", "proxied [2001:db8:9::2] [2001:db8:7::7]:80 to 2001:db8:9::2")
+		check(t, nil, "udp [2001:db8:7::7]:80 5000", "proxied [2001:db8:9::2] [2001:db8:7::7]:80 5000")
 
 		// the default route goes, and with it the program
 		if err := netlink.RouteDel(&netlink.Route{Dst: &net.IPNet{IP: net.IPv4zero.To4(), Mask: net.CIDRMask(0, 32)}, Gw: net.IPv4(203, 0, 113, 1)}); err != nil {
@@ -623,6 +642,29 @@ func TestNetworkChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		eventually(t, nil, "tcp 8.8.8.8:80", "direct 203.0.113.2 to 203.0.113.2")
+	})
+}
+
+// TestFirewallReload has somebody remove all rules, those of the inbound among them.
+func TestFirewallReload(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		n := newNetwork(t)
+		h := startTestInbound(t, &Config{ForwardInterfaces: []string{"lan0"}})
+		for _, chain := range []string{"", tproxyChain} { // without the second, the chain stays but is empty
+			for _, command := range []string{"iptables", "ip6tables"} {
+				for _, args := range [][]string{{"-F"}, {"-X", chain}} {
+					if h.capture.tproxies == nil || args[len(args)-1] == "" {
+						continue
+					}
+					if out, err := exec.Command(command, append([]string{"-w", "-t", tproxyTable}, args...)...).CombinedOutput(); err != nil {
+						t.Fatalf("%s %v: %s", command, args, out)
+					}
+				}
+			}
+			h.capture.restoreTPROXY()
+			check(t, n.client, "tcp 8.8.8.8:80", "proxied 192.168.7.2 8.8.8.8:80 to 192.168.7.2")
+			check(t, n.client, "udp [2001:db8:8::8]:80 5", "proxied [fd00:7::2] [2001:db8:8::8]:80 5")
+		}
 	})
 }
 
@@ -648,26 +690,43 @@ func TestOneInboundPerNamespace(t *testing.T) {
 	check(t, nil, "tcp 8.8.8.8:80", "proxied 203.0.113.2 8.8.8.8:80 to 203.0.113.2")
 }
 
-// testBothHooks runs f with TCX and with the filters that older kernels have.
-func testBothHooks(t *testing.T, f func(*testing.T)) {
-	for _, tcx := range []bool{true, false} {
-		t.Run(fmt.Sprintf("tcx=%v", tcx), func(t *testing.T) {
-			var once sync.Once
-			old := useTCX
-			useTCX = tcx
-			restore := func() { once.Do(func() { useTCX = old }) }
-			t.Cleanup(restore)
-			t.Cleanup(func() {
-				// the next network is a new one with the same names
-				for _, name := range []string{"wan0", "lan0", "tunnel0"} {
-					if l, err := netlink.LinkByName(name); err == nil {
-						_ = netlink.LinkDel(l)
-					}
+// testEveryWay runs f in each way to run the inbound that the kernel has, which are all on a new one.
+func testEveryWay(t *testing.T, f func(*testing.T)) {
+	for i, v := range variants {
+		for _, tcx := range []bool{true, false} {
+			if tcx && i > 0 {
+				continue // no kernel has the one but not the other
+			}
+			t.Run(fmt.Sprintf("linux=%s,tcx=%v", v.linux, tcx), func(t *testing.T) {
+				t.Parallel()
+				if !isolate(t) {
+					return
 				}
+				if err := try(v, tcx); err != nil {
+					t.Skip("not on this kernel: ", err)
+				}
+				variants, useTCX = []variant{v}, tcx
+				f(t)
 			})
-			f(t)
-		})
+		}
 	}
+}
+
+func try(v variant, tcx bool) error {
+	_ = rlimit.RemoveMemlock()
+	c := &capture{ctx: context.Background()}
+	if err := c.loadVariant(v, 1); err != nil {
+		return err
+	}
+	defer c.collection.Close()
+	if !tcx {
+		return nil
+	}
+	l, err := link.AttachTCX(link.TCXOptions{Interface: loopbackIndex, Program: c.program(programTrackLocal, true), Attach: ebpf.AttachTCXIngress})
+	if err != nil {
+		return err
+	}
+	return l.Close()
 }
 
 func TestLocalPrefixes(t *testing.T) {

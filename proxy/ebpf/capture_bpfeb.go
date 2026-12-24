@@ -16,24 +16,22 @@ import (
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	captureMapExcludedAddresses = "excluded_addresses"
-	captureMapFragments         = "fragments"
-	captureMapListeners         = "listeners"
-	captureMapLocalAddresses    = "local_addresses"
-	captureMapSocketOwners      = "socket_owners"
-	captureMapUdpFlows          = "udp_flows"
-	captureProgCaptureForward   = "capture_forward"
-	captureProgCaptureLocalL2   = "capture_local_l2"
-	captureProgCaptureLocalL3   = "capture_local_l3"
-	captureProgOwnSocket        = "own_socket"
-	captureProgSteer            = "steer"
-	captureProgTrackForward     = "track_forward"
-	captureProgTrackLocal       = "track_local"
-	captureVarCaptureDns        = "capture_dns"
-	captureVarCaptureMark       = "capture_mark"
-	captureVarCaptureTcp        = "capture_tcp"
-	captureVarCaptureUdp        = "capture_udp"
-	captureVarSelfOwner         = "self_owner"
+	captureMapExcludedAddresses   = "excluded_addresses"
+	captureMapFragments           = "fragments"
+	captureMapListeners           = "listeners"
+	captureMapLocalAddresses      = "local_addresses"
+	captureMapSettings            = "settings"
+	captureMapSocketOwners        = "socket_owners"
+	captureMapUdpFlows            = "udp_flows"
+	captureProgCaptureForward     = "capture_forward"
+	captureProgCaptureLocalL2     = "capture_local_l2"
+	captureProgCaptureLocalL3     = "capture_local_l3"
+	captureProgCaptureLocalL3Back = "capture_local_l3_back"
+	captureProgMarkMoved          = "mark_moved"
+	captureProgOwnSocket          = "own_socket"
+	captureProgSteer              = "steer"
+	captureProgTrackForward       = "track_forward"
+	captureProgTrackLocal         = "track_local"
 )
 
 // loadCapture returns the embedded CollectionSpec for capture.
@@ -78,13 +76,15 @@ type captureSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type captureProgramSpecs struct {
-	CaptureForward *ebpf.ProgramSpec `ebpf:"capture_forward"`
-	CaptureLocalL2 *ebpf.ProgramSpec `ebpf:"capture_local_l2"`
-	CaptureLocalL3 *ebpf.ProgramSpec `ebpf:"capture_local_l3"`
-	OwnSocket      *ebpf.ProgramSpec `ebpf:"own_socket"`
-	Steer          *ebpf.ProgramSpec `ebpf:"steer"`
-	TrackForward   *ebpf.ProgramSpec `ebpf:"track_forward"`
-	TrackLocal     *ebpf.ProgramSpec `ebpf:"track_local"`
+	CaptureForward     *ebpf.ProgramSpec `ebpf:"capture_forward"`
+	CaptureLocalL2     *ebpf.ProgramSpec `ebpf:"capture_local_l2"`
+	CaptureLocalL3     *ebpf.ProgramSpec `ebpf:"capture_local_l3"`
+	CaptureLocalL3Back *ebpf.ProgramSpec `ebpf:"capture_local_l3_back"`
+	MarkMoved          *ebpf.ProgramSpec `ebpf:"mark_moved"`
+	OwnSocket          *ebpf.ProgramSpec `ebpf:"own_socket"`
+	Steer              *ebpf.ProgramSpec `ebpf:"steer"`
+	TrackForward       *ebpf.ProgramSpec `ebpf:"track_forward"`
+	TrackLocal         *ebpf.ProgramSpec `ebpf:"track_local"`
 }
 
 // captureMapSpecs contains maps before they are loaded into the kernel.
@@ -95,6 +95,7 @@ type captureMapSpecs struct {
 	Fragments         *ebpf.MapSpec `ebpf:"fragments"`
 	Listeners         *ebpf.MapSpec `ebpf:"listeners"`
 	LocalAddresses    *ebpf.MapSpec `ebpf:"local_addresses"`
+	Settings          *ebpf.MapSpec `ebpf:"settings"`
 	SocketOwners      *ebpf.MapSpec `ebpf:"socket_owners"`
 	UdpFlows          *ebpf.MapSpec `ebpf:"udp_flows"`
 }
@@ -102,13 +103,7 @@ type captureMapSpecs struct {
 // captureVariableSpecs contains global variables before they are loaded into the kernel.
 //
 // It can be passed ebpf.CollectionSpec.Assign.
-type captureVariableSpecs struct {
-	CaptureDns  *ebpf.VariableSpec `ebpf:"capture_dns"`
-	CaptureMark *ebpf.VariableSpec `ebpf:"capture_mark"`
-	CaptureTcp  *ebpf.VariableSpec `ebpf:"capture_tcp"`
-	CaptureUdp  *ebpf.VariableSpec `ebpf:"capture_udp"`
-	SelfOwner   *ebpf.VariableSpec `ebpf:"self_owner"`
-}
+type captureVariableSpecs struct{}
 
 // captureObjects contains all objects after they have been loaded into the kernel.
 //
@@ -134,6 +129,7 @@ type captureMaps struct {
 	Fragments         *ebpf.Map `ebpf:"fragments"`
 	Listeners         *ebpf.Map `ebpf:"listeners"`
 	LocalAddresses    *ebpf.Map `ebpf:"local_addresses"`
+	Settings          *ebpf.Map `ebpf:"settings"`
 	SocketOwners      *ebpf.Map `ebpf:"socket_owners"`
 	UdpFlows          *ebpf.Map `ebpf:"udp_flows"`
 }
@@ -144,6 +140,7 @@ func (m *captureMaps) Close() error {
 		m.Fragments,
 		m.Listeners,
 		m.LocalAddresses,
+		m.Settings,
 		m.SocketOwners,
 		m.UdpFlows,
 	)
@@ -152,25 +149,21 @@ func (m *captureMaps) Close() error {
 // captureVariables contains all global variables after they have been loaded into the kernel.
 //
 // It can be passed to loadCaptureObjects or ebpf.CollectionSpec.LoadAndAssign.
-type captureVariables struct {
-	CaptureDns  *ebpf.Variable `ebpf:"capture_dns"`
-	CaptureMark *ebpf.Variable `ebpf:"capture_mark"`
-	CaptureTcp  *ebpf.Variable `ebpf:"capture_tcp"`
-	CaptureUdp  *ebpf.Variable `ebpf:"capture_udp"`
-	SelfOwner   *ebpf.Variable `ebpf:"self_owner"`
-}
+type captureVariables struct{}
 
 // capturePrograms contains all programs after they have been loaded into the kernel.
 //
 // It can be passed to loadCaptureObjects or ebpf.CollectionSpec.LoadAndAssign.
 type capturePrograms struct {
-	CaptureForward *ebpf.Program `ebpf:"capture_forward"`
-	CaptureLocalL2 *ebpf.Program `ebpf:"capture_local_l2"`
-	CaptureLocalL3 *ebpf.Program `ebpf:"capture_local_l3"`
-	OwnSocket      *ebpf.Program `ebpf:"own_socket"`
-	Steer          *ebpf.Program `ebpf:"steer"`
-	TrackForward   *ebpf.Program `ebpf:"track_forward"`
-	TrackLocal     *ebpf.Program `ebpf:"track_local"`
+	CaptureForward     *ebpf.Program `ebpf:"capture_forward"`
+	CaptureLocalL2     *ebpf.Program `ebpf:"capture_local_l2"`
+	CaptureLocalL3     *ebpf.Program `ebpf:"capture_local_l3"`
+	CaptureLocalL3Back *ebpf.Program `ebpf:"capture_local_l3_back"`
+	MarkMoved          *ebpf.Program `ebpf:"mark_moved"`
+	OwnSocket          *ebpf.Program `ebpf:"own_socket"`
+	Steer              *ebpf.Program `ebpf:"steer"`
+	TrackForward       *ebpf.Program `ebpf:"track_forward"`
+	TrackLocal         *ebpf.Program `ebpf:"track_local"`
 }
 
 func (p *capturePrograms) Close() error {
@@ -178,6 +171,8 @@ func (p *capturePrograms) Close() error {
 		p.CaptureForward,
 		p.CaptureLocalL2,
 		p.CaptureLocalL3,
+		p.CaptureLocalL3Back,
+		p.MarkMoved,
 		p.OwnSocket,
 		p.Steer,
 		p.TrackForward,

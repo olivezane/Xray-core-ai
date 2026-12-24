@@ -5,12 +5,22 @@
 //   capture_forward  tc ingress of a LAN interface     marks what the inbound takes, so that the ip rule of the
 //                                                      inbound delivers it to this host
 //   capture_local_*  tc egress of an outgoing          marks the same way, and moves the packet to the ingress
-//                    interface                         of the loopback interface
+//                    interface                         of the loopback interface, or back to that of its own
+//   mark_moved       tc ingress of the loopback        sets the mark once more, kernels before 5.10 or so lose it when a
+//                    interface                         packet is moved
 //   steer            sk_lookup of the namespace        gives what was delivered that way to the sockets of Xray
 //   track_*          tc, against the above             remembers the UDP flows that the other side began
 //   own_socket       cgroup sock_create                tells the sockets of Xray apart, which are never captured
 //
 // No address is ever rewritten: both ends keep seeing the addresses they used.
+//
+// This is compiled twice. Without LEGACY it is for Linux 5.9, and for 5.2 without steer, own_socket and capture_local_l3,
+// which the inbound can do without. With LEGACY it is for 4.14, which has no way to
+//
+//   ask a packet for its socket, but only for the cookie of that          own_cookies in place of socket_owners
+//   ask for the socket of a connection                                    a table of connections, tcp_flows
+//   read from the network header on                                       a program each for interfaces with and
+//                                                                         without a link layer header, _l2 and _l3
 //
 // After a change, run "go generate ./proxy/ebpf" (needs clang and the headers of libbpf).
 
@@ -42,15 +52,31 @@ char LICENSE[] SEC("license") = "Dual MPL/GPL";
 #define SECOND 1000000000LL
 #define UDP_FLOW_TIMEOUT (180 * SECOND)
 
-// Set before the programs are loaded.
-const volatile __u32 capture_mark = 0;
-const volatile bool capture_tcp = false;
-const volatile bool capture_udp = false;
-// DNS is captured from excluded addresses as well.
-const volatile bool capture_dns = false;
+// What tc_index has for a packet that was moved to the ingress of an interface. Its mark may be lost, this is not.
+#define MOVED 0x0b1f
 
-// The owner that sockets of Xray have in socket_owners.
-volatile __u32 self_owner = 0;
+struct settings {
+	__u32 mark;  // of captured packets
+	__u32 owner; // that sockets of Xray have in socket_owners
+	bool tcp;    // what is captured
+	bool udp;
+	bool ipv6;
+	bool dns; // from excluded addresses as well
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct settings);
+} settings SEC(".maps");
+
+static __always_inline const struct settings *get_settings(void)
+{
+	__u32 zero = 0;
+
+	return bpf_map_lookup_elem(&settings, &zero);
+}
 
 struct address_key {
 	__u32 prefix_len;
@@ -75,8 +101,8 @@ struct {
 	__type(value, __u8);
 } excluded_addresses SEC(".maps");
 
-// The sockets of Xray that take the traffic, see socket_index. The kernel removes a socket that is closed, so
-// whatever happens to Xray, traffic is only captured while somebody is there to take it.
+#ifndef LEGACY
+// The sockets of Xray that take the traffic, see socket_index.
 struct {
 	__uint(type, BPF_MAP_TYPE_SOCKMAP);
 	__uint(max_entries, 4);
@@ -90,8 +116,17 @@ struct {
 	__type(key, int);
 	__type(value, __u32);
 } socket_owners SEC(".maps");
+#else
+// The cookies of the sockets of Xray. Those of closed sockets go when there are too many.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 65536);
+	__type(key, __u64);
+	__type(value, __u8);
+} own_cookies SEC(".maps");
+#endif
 
-struct udp_flow_key {
+struct flow_key {
 	struct in6_addr near; // the app that is captured, or would be
 	struct in6_addr far;
 	__be16 near_port;
@@ -108,9 +143,19 @@ struct udp_flow {
 struct {
 	__uint(type, BPF_MAP_TYPE_LRU_HASH);
 	__uint(max_entries, 65536);
-	__type(key, struct udp_flow_key);
+	__type(key, struct flow_key);
 	__type(value, struct udp_flow);
 } udp_flows SEC(".maps");
+
+#ifdef LEGACY
+// The connections that were captured. Those that are idle for longest go when there are too many.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 65536);
+	__type(key, struct flow_key);
+	__type(value, __u8);
+} tcp_flows SEC(".maps");
+#endif
 
 struct fragment_key {
 	struct in6_addr src;
@@ -147,9 +192,18 @@ static __always_inline void map_ipv4(struct in6_addr *to, __be32 addr)
 	to->s6_addr32[3] = addr;
 }
 
-// parse reads the headers from the network header on, which works alike with and without a link layer header.
-// It returns false for packets that are none of our business.
-static __always_inline bool parse(struct __sk_buff *skb, struct packet *p)
+// load reads from the network header on, before which there may be a link layer header.
+static __always_inline bool load(struct __sk_buff *skb, bool has_link_header, __u32 offset, void *to, __u32 size)
+{
+#ifndef LEGACY
+	return !bpf_skb_load_bytes_relative(skb, offset, to, size, BPF_HDR_START_NET);
+#else
+	return !bpf_skb_load_bytes(skb, offset + (has_link_header ? ETH_HLEN : 0), to, size);
+#endif
+}
+
+// parse returns false for packets that are none of our business.
+static __always_inline bool parse(struct __sk_buff *skb, bool has_link_header, struct packet *p)
 {
 	__u32 offset;
 
@@ -157,7 +211,7 @@ static __always_inline bool parse(struct __sk_buff *skb, struct packet *p)
 	if (skb->protocol == bpf_htons(ETH_P_IP)) {
 		struct iphdr ip;
 
-		if (bpf_skb_load_bytes_relative(skb, 0, &ip, sizeof(ip), BPF_HDR_START_NET))
+		if (!load(skb, has_link_header, 0, &ip, sizeof(ip)))
 			return false;
 		if (ip.version != 4 || ip.ihl < 5)
 			return false;
@@ -171,7 +225,7 @@ static __always_inline bool parse(struct __sk_buff *skb, struct packet *p)
 	} else if (skb->protocol == bpf_htons(ETH_P_IPV6)) {
 		struct ipv6hdr ip;
 
-		if (bpf_skb_load_bytes_relative(skb, 0, &ip, sizeof(ip), BPF_HDR_START_NET))
+		if (!load(skb, has_link_header, 0, &ip, sizeof(ip)))
 			return false;
 		if (ip.version != 6)
 			return false;
@@ -181,6 +235,7 @@ static __always_inline bool parse(struct __sk_buff *skb, struct packet *p)
 		p->protocol = ip.nexthdr;
 		offset = sizeof(ip);
 
+#pragma unroll
 		for (int i = 0; i < MAX_EXTENSION_HEADERS; i++) {
 			struct {
 				__u8 next;
@@ -192,7 +247,7 @@ static __always_inline bool parse(struct __sk_buff *skb, struct packet *p)
 			if (p->protocol != IPPROTO_HOPOPTS && p->protocol != IPPROTO_ROUTING &&
 			    p->protocol != IPPROTO_DSTOPTS && p->protocol != IPPROTO_FRAGMENT)
 				break;
-			if (bpf_skb_load_bytes_relative(skb, offset, &ext, sizeof(ext), BPF_HDR_START_NET))
+			if (!load(skb, has_link_header, offset, &ext, sizeof(ext)))
 				return false;
 			if (p->protocol == IPPROTO_FRAGMENT) {
 				p->fragment = true;
@@ -221,7 +276,7 @@ static __always_inline bool parse(struct __sk_buff *skb, struct packet *p)
 			__u8 flags;
 		} tcp;
 
-		if (bpf_skb_load_bytes_relative(skb, offset, &tcp, sizeof(tcp), BPF_HDR_START_NET))
+		if (!load(skb, has_link_header, offset, &tcp, sizeof(tcp)))
 			return false;
 		p->src_port = tcp.src_port;
 		p->dst_port = tcp.dst_port;
@@ -231,7 +286,7 @@ static __always_inline bool parse(struct __sk_buff *skb, struct packet *p)
 	if (p->protocol == IPPROTO_UDP) {
 		__be16 ports[2];
 
-		if (bpf_skb_load_bytes_relative(skb, offset, ports, sizeof(ports), BPF_HDR_START_NET))
+		if (!load(skb, has_link_header, offset, ports, sizeof(ports)))
 			return false;
 		p->src_port = ports[0];
 		p->dst_port = ports[1];
@@ -260,36 +315,34 @@ static __always_inline bool elsewhere(const struct in6_addr *addr)
 }
 
 // wanted reports whether the config wants what is sent to this destination.
-static __always_inline bool wanted(const struct packet *p)
+static __always_inline bool wanted(const struct settings *s, const struct packet *p)
 {
 	struct address_key key = { .prefix_len = 128, .addr = p->dst };
 
 	if (!elsewhere(&p->dst))
 		return false;
-	if (capture_dns && p->dst_port == bpf_htons(53))
+	if (s->dns && p->dst_port == bpf_htons(53))
 		return true;
 	return !bpf_map_lookup_elem(&excluded_addresses, &key);
 }
 
-static __always_inline __u32 socket_index(bool udp, bool ipv6)
+// sent_flow is the flow of a packet that the near side sent.
+static __always_inline struct flow_key sent_flow(const struct packet *p)
 {
-	return (udp ? 2 : 0) + (ipv6 ? 1 : 0);
+	struct flow_key key = {
+		.near = p->src,
+		.far = p->dst,
+		.near_port = p->src_port,
+		.far_port = p->dst_port,
+	};
+
+	return key;
 }
 
-static __always_inline bool listening(const struct packet *p)
-{
-	__u32 index = socket_index(p->protocol == IPPROTO_UDP, p->ipv6);
-	struct bpf_sock *sk = bpf_map_lookup_elem(&listeners, &index);
-
-	if (!sk)
-		return false;
-	bpf_sk_release(sk);
-	return true;
-}
-
-// tcp_established reports whether this host has the far end of the connection, which it only has for connections
-// that were captured. No table of connections is needed that way, and none that can overflow.
-static __always_inline bool tcp_established(struct __sk_buff *skb, const struct packet *p)
+#ifndef LEGACY
+// tcp_captured reports whether this host has the far end of the connection though that is not one of its addresses,
+// which only goes for connections that were captured. No table of connections is needed that way, and none that can overflow.
+static __always_inline bool tcp_captured(struct __sk_buff *skb, const struct packet *p)
 {
 	struct bpf_sock_tuple tuple = {};
 	struct bpf_sock *sk;
@@ -315,17 +368,36 @@ static __always_inline bool tcp_established(struct __sk_buff *skb, const struct 
 	// a server of this host that listens on the same port of every address is found too
 	found = sk->state != BPF_TCP_LISTEN;
 	bpf_sk_release(sk);
-	return found;
+	// and so is the connection of anybody to a server of this host, or of this host to another
+	return found && elsewhere(&p->dst);
 }
 
-static __always_inline bool udp_captured(const struct packet *p)
+static __always_inline void tcp_begins(const struct packet *p, bool captured)
 {
-	struct udp_flow_key key = {
-		.near = p->src,
-		.far = p->dst,
-		.near_port = p->src_port,
-		.far_port = p->dst_port,
-	};
+}
+#else
+static __always_inline bool tcp_captured(struct __sk_buff *skb, const struct packet *p)
+{
+	struct flow_key key = sent_flow(p);
+
+	return bpf_map_lookup_elem(&tcp_flows, &key);
+}
+
+static __always_inline void tcp_begins(const struct packet *p, bool captured)
+{
+	struct flow_key key = sent_flow(p);
+	__u8 one = 1;
+
+	if (captured)
+		bpf_map_update_elem(&tcp_flows, &key, &one, BPF_ANY);
+	else
+		bpf_map_delete_elem(&tcp_flows, &key);
+}
+#endif
+
+static __always_inline bool udp_captured(const struct settings *s, const struct packet *p)
+{
+	struct flow_key key = sent_flow(p);
 	__u64 now = bpf_ktime_get_ns();
 	struct udp_flow *flow = bpf_map_lookup_elem(&udp_flows, &key);
 
@@ -333,9 +405,9 @@ static __always_inline bool udp_captured(const struct packet *p)
 	if (flow && (__s64)(now - flow->seen) < UDP_FLOW_TIMEOUT) {
 		if ((__s64)(now - flow->seen) > SECOND)
 			flow->seen = now;
-		return flow->captured && listening(p);
+		return flow->captured;
 	}
-	if (!wanted(p) || !listening(p))
+	if (!wanted(s, p))
 		return false;
 
 	struct udp_flow captured = { .seen = now, .captured = 1 };
@@ -345,12 +417,14 @@ static __always_inline bool udp_captured(const struct packet *p)
 }
 
 // captured decides about a packet of an app. first is whether the packet may begin a flow.
-static __always_inline bool captured(struct __sk_buff *skb, const struct packet *p, bool first)
+static __always_inline bool captured(struct __sk_buff *skb, const struct settings *s, const struct packet *p, bool first)
 {
 	struct fragment_key fragment = {};
 	__u8 one = 1;
 	bool result;
 
+	if (p->ipv6 && !s->ipv6)
+		return false;
 	if (p->fragment) {
 		fragment.src = p->src;
 		fragment.dst = p->dst;
@@ -360,16 +434,18 @@ static __always_inline bool captured(struct __sk_buff *skb, const struct packet 
 		return bpf_map_lookup_elem(&fragments, &fragment);
 
 	if (p->protocol == IPPROTO_TCP) {
-		if (!capture_tcp)
+		if (!s->tcp)
 			return false;
-		if (p->syn)
-			result = first && wanted(p) && listening(p);
-		else
-			result = tcp_established(skb, p);
+		if (p->syn) {
+			result = first && wanted(s, p);
+			tcp_begins(p, result);
+		} else {
+			result = tcp_captured(skb, p);
+		}
 	} else {
-		if (!capture_udp)
+		if (!s->udp)
 			return false;
-		result = first && udp_captured(p);
+		result = first && udp_captured(s, p);
 	}
 
 	if (p->fragment) {
@@ -381,82 +457,97 @@ static __always_inline bool captured(struct __sk_buff *skb, const struct packet 
 	return result;
 }
 
-static __always_inline bool own(struct bpf_sock *sk)
-{
-	__u32 *owner = bpf_sk_storage_get(&socket_owners, sk, NULL, 0);
+enum sender {
+	UNKNOWN, // no socket of this host sent the packet, or it is not known which
+	APP,
+	XRAY,
+};
 
-	return owner && *owner == self_owner;
+// sender_of tells who sent a packet that leaves. p is NULL if only XRAY matters.
+static __always_inline enum sender sender_of(struct __sk_buff *skb, const struct settings *s, const struct packet *p)
+{
+#ifndef LEGACY
+	struct bpf_sock *sk = skb->sk;
+	__u32 *owner;
+
+	if (sk)
+		sk = bpf_sk_fullsock(sk);
+	if (!sk)
+		return UNKNOWN;
+	owner = bpf_sk_storage_get(&socket_owners, sk, NULL, 0);
+	if (owner && *owner == s->owner)
+		return XRAY;
+	// A tunnel may leave the socket of what it carries on the packets it sends, which that socket did not send, as
+	// its protocol or port tells.
+	if (p && (sk->protocol != p->protocol || (p->protocol == IPPROTO_UDP && sk->src_port != bpf_ntohs(p->src_port))))
+		return UNKNOWN;
+	return APP;
+#else
+	__u64 cookie = bpf_get_socket_cookie(skb);
+
+	if (!cookie)
+		return UNKNOWN;
+	return bpf_map_lookup_elem(&own_cookies, &cookie) ? XRAY : APP;
+#endif
 }
 
-SEC("tc")
-int capture_forward(struct __sk_buff *skb)
+static __always_inline int do_capture_forward(struct __sk_buff *skb, bool has_link_header)
 {
+	const struct settings *s = get_settings();
 	struct packet p;
 
 	// A tagged packet is for a VLAN interface on top of this one.
-	if (skb->pkt_type != PACKET_HOST || skb->vlan_present)
+	if (!s || skb->pkt_type != PACKET_HOST || skb->vlan_present)
 		return TC_ACT_UNSPEC;
-	if (!parse(skb, &p) || !captured(skb, &p, true))
+	if (!parse(skb, has_link_header, &p) || !captured(skb, s, &p, true))
 		return TC_ACT_UNSPEC;
-	skb->mark = capture_mark;
+	skb->mark = s->mark;
 	return TC_ACT_OK;
 }
 
-static __always_inline int capture_local(struct __sk_buff *skb, bool has_link_header)
+enum link {
+	L2,      // the packets have a link layer header
+	L3,      // they have none
+	L3_BACK, // they have none, and the kernel has no way to add one
+};
+
+static __always_inline int do_capture_local(struct __sk_buff *skb, enum link link)
 {
+	const struct settings *s = get_settings();
 	struct ethhdr eth = {};
-	struct bpf_sock *sk;
+	enum sender sender;
 	struct packet p;
-	bool first = false;
 
-	if (skb->vlan_present || !parse(skb, &p))
+	if (!s || skb->vlan_present || !parse(skb, link == L2, &p))
+		return TC_ACT_UNSPEC;
+	// Only a socket of this host begins a flow here. Packets that end a connection may come without the socket.
+	sender = sender_of(skb, s, &p);
+	if (sender == XRAY || !captured(skb, s, &p, sender == APP))
 		return TC_ACT_UNSPEC;
 
-	// Only a socket of this host begins a flow here. A tunnel may leave the socket of what it carries on the
-	// packets it sends, which that socket did not send, as its protocol or port tells. Packets that end a
-	// connection may come without the socket.
-	sk = skb->sk;
-	if (sk)
-		sk = bpf_sk_fullsock(sk);
-	if (sk) {
-		if (own(sk))
-			return TC_ACT_UNSPEC;
-		first = sk->protocol == p.protocol &&
-			(p.protocol != IPPROTO_UDP || sk->src_port == bpf_ntohs(p.src_port));
-	}
-	if (!captured(skb, &p, first))
-		return TC_ACT_UNSPEC;
-
+	skb->mark = s->mark;
+	skb->tc_index = MOVED;
+	if (link == L3_BACK)
+		return bpf_redirect(skb->ifindex, BPF_F_INGRESS);
 	// The loopback interface takes packets with a link layer header, addressed to 00:00:00:00:00:00.
 	eth.h_proto = skb->protocol;
-	if (!has_link_header && bpf_skb_change_head(skb, sizeof(eth), 0))
+#ifndef LEGACY
+	if (link == L3 && bpf_skb_change_head(skb, sizeof(eth), 0))
 		return TC_ACT_SHOT;
+#endif
 	if (bpf_skb_store_bytes(skb, 0, &eth, sizeof(eth), 0))
 		return TC_ACT_SHOT;
-	skb->mark = capture_mark;
 	return bpf_redirect(LOOPBACK_IFINDEX, BPF_F_INGRESS);
 }
 
-SEC("tc")
-int capture_local_l2(struct __sk_buff *skb)
-{
-	return capture_local(skb, true);
-}
-
-SEC("tc")
-int capture_local_l3(struct __sk_buff *skb)
-{
-	return capture_local(skb, false);
-}
-
-static __always_inline void track(struct __sk_buff *skb)
+static __always_inline int do_track(struct __sk_buff *skb, const struct settings *s, bool has_link_header)
 {
 	struct packet p;
 
-	if (skb->vlan_present || !capture_udp || !parse(skb, &p) || p.protocol != IPPROTO_UDP || p.later_fragment)
-		return;
+	if (skb->vlan_present || !s->udp || !parse(skb, has_link_header, &p) || p.protocol != IPPROTO_UDP || p.later_fragment)
+		return TC_ACT_UNSPEC;
 
-	struct udp_flow_key key = {
+	struct flow_key key = {
 		.near = p.dst,
 		.far = p.src,
 		.near_port = p.dst_port,
@@ -468,36 +559,81 @@ static __always_inline void track(struct __sk_buff *skb)
 	if (flow && (__s64)(now - flow->seen) < UDP_FLOW_TIMEOUT) {
 		if ((__s64)(now - flow->seen) > SECOND)
 			flow->seen = now;
-		return;
+		return TC_ACT_UNSPEC;
 	}
 
 	struct udp_flow direct = { .seen = now, .captured = 0 };
 
 	bpf_map_update_elem(&udp_flows, &key, &direct, BPF_ANY);
-}
-
-// track_local is for the ingress of the interfaces that have capture_local.
-SEC("tc")
-int track_local(struct __sk_buff *skb)
-{
-	if (skb->pkt_type == PACKET_HOST)
-		track(skb);
 	return TC_ACT_UNSPEC;
 }
 
-// track_forward is for the egress of the interfaces that have capture_forward.
-SEC("tc")
-int track_forward(struct __sk_buff *skb)
+// moved reports whether capture_local moved the packet here, and sees to it that it has the mark.
+static __always_inline bool moved(struct __sk_buff *skb)
 {
-	struct bpf_sock *sk = skb->sk;
+	const struct settings *s;
+
+	if (skb->tc_index != MOVED)
+		return false;
+	s = get_settings();
+	if (!s)
+		return false;
+	skb->tc_index = 0;
+	skb->mark = s->mark;
+	return true;
+}
+
+// do_track_local is for the ingress of the interfaces that have capture_local.
+static __always_inline int do_track_local(struct __sk_buff *skb, bool has_link_header)
+{
+	const struct settings *s = get_settings();
+
+	if (!s || moved(skb) || skb->pkt_type != PACKET_HOST)
+		return TC_ACT_UNSPEC;
+	return do_track(skb, s, has_link_header);
+}
+
+// do_track_forward is for the egress of the interfaces that have capture_forward.
+static __always_inline int do_track_forward(struct __sk_buff *skb, bool has_link_header)
+{
+	const struct settings *s = get_settings();
 
 	// what Xray sends there are answers to what was captured
-	if (sk)
-		sk = bpf_sk_fullsock(sk);
-	if (sk && own(sk))
+	if (!s || sender_of(skb, s, NULL) == XRAY)
 		return TC_ACT_UNSPEC;
-	track(skb);
+	return do_track(skb, s, has_link_header);
+}
+
+#ifndef LEGACY
+#define PROGRAM(name)                                                                                                  \
+	SEC("tc") int name(struct __sk_buff *skb) { return do_##name(skb, false); }
+#else
+#define PROGRAM(name)                                                                                                  \
+	SEC("tc") int name##_l2(struct __sk_buff *skb) { return do_##name(skb, true); }                                \
+	SEC("tc") int name##_l3(struct __sk_buff *skb) { return do_##name(skb, false); }
+#endif
+
+PROGRAM(capture_forward)
+PROGRAM(track_local)
+PROGRAM(track_forward)
+
+SEC("tc") int capture_local_l2(struct __sk_buff *skb) { return do_capture_local(skb, L2); }
+#ifndef LEGACY
+SEC("tc") int capture_local_l3(struct __sk_buff *skb) { return do_capture_local(skb, L3); }
+#endif
+SEC("tc") int capture_local_l3_back(struct __sk_buff *skb) { return do_capture_local(skb, L3_BACK); }
+
+// mark_moved is for the ingress of the loopback interface.
+SEC("tc") int mark_moved(struct __sk_buff *skb)
+{
+	moved(skb);
 	return TC_ACT_UNSPEC;
+}
+
+#ifndef LEGACY
+static __always_inline __u32 socket_index(bool udp, bool ipv6)
+{
+	return (udp ? 2 : 0) + (ipv6 ? 1 : 0);
 }
 
 // steer looks at what is delivered to this host and matches no connected socket. The destination of a captured
@@ -507,12 +643,13 @@ int steer(struct bpf_sk_lookup *ctx)
 {
 	bool udp = ctx->protocol == IPPROTO_UDP;
 	bool ipv6 = ctx->family == AF_INET6;
+	const struct settings *s = get_settings();
 	struct bpf_sock *sk;
 	struct in6_addr dst;
 	__be32 ipv4;
 	__u32 index;
 
-	if (udp ? !capture_udp : !capture_tcp)
+	if (!s || (udp ? !s->udp : !s->tcp))
 		return SK_PASS;
 	// The verifier wants constant offsets into ctx. Reads in both branches of an if get merged into one with a
 	// variable offset, so all is read, whichever version it is.
@@ -536,14 +673,15 @@ int steer(struct bpf_sk_lookup *ctx)
 }
 
 // own_socket records which sockets this process creates, by the ID the kernel knows it by. Xray may be in a PID
-// namespace and not know that ID, so it creates a socket while self_owner is 0 and reads the ID off it.
+// namespace and not know that ID, so it creates a socket while the owner is 0 and reads the ID off it.
 SEC("cgroup/sock_create")
 int own_socket(struct bpf_sock *ctx)
 {
+	const struct settings *s = get_settings();
 	__u32 pid = bpf_get_current_pid_tgid() >> 32;
-	__u32 self = self_owner;
 
-	if (self == 0 || self == pid)
+	if (s && (s->owner == 0 || s->owner == pid))
 		bpf_sk_storage_get(&socket_owners, ctx, &pid, BPF_SK_STORAGE_GET_F_CREATE);
 	return 1;
 }
+#endif

@@ -1,7 +1,8 @@
 # eBPF inbound
 
 Takes the traffic of this host, and of the hosts it is the gateway of, without a TUN interface and without firewall
-rules: small programs in the kernel pick the packets, and the kernel's own TCP and UDP deliver them to sockets of Xray.
+rules of yours: small programs in the kernel pick the packets, and the kernel's own TCP and UDP deliver them to sockets
+of Xray.
 
 | | TUN | TPROXY (`dokodemo-door`) | eBPF |
 |---|---|---|---|
@@ -13,14 +14,17 @@ rules: small programs in the kernel pick the packets, and the kernel's own TCP a
 
 ## Requirements
 
-- Linux 5.9 or later, or Android with such a kernel. Other systems have no eBPF, or none that can do this: the inbound
-  says so when the config is loaded.
-- root, or `CAP_NET_ADMIN`, `CAP_BPF` and `CAP_NET_BIND_SERVICE`, the last to answer UDP from ports like 53 and 443.
+- Linux 4.14 or later, or Android with such a kernel. Other systems have no eBPF, or none that can do this: the inbound
+  says so when the config is loaded. Newer kernels need less from elsewhere, see [Older kernels](#older-kernels).
+- before Linux 5.9, `iptables` and its TPROXY target (kernel module `xt_TPROXY`, on OpenWrt `iptables-mod-tproxy`), and
+  `ip6tables` for IPv6.
+- root, or from Linux 5.9 on `CAP_NET_ADMIN`, `CAP_BPF` and `CAP_NET_BIND_SERVICE`, the last to answer UDP from ports like
+  53 and 443.
   `/proc/sys/net/ipv4/conf/lo` has to be writable if `localInterfaces` is used, which it may not be in a container.
 - One eBPF inbound per network namespace. A second one fails to start.
 
-It has been run on Linux 7.3 (x86_64), with both ways to attach to an interface. Older kernels, other architectures and
-Android are built but have not been run.
+The tests pass on x86_64 with Linux 4.14.200, 4.19.316, 5.4.293, 5.8.18, 5.10.262, 6.1.195 and 7.4.0. Other architectures
+and Android are built but have not been run.
 
 ## Configuration
 
@@ -66,11 +70,13 @@ it asks others is.
   datagram counts: answers to clients elsewhere are not taken, until neither side sent anything for three minutes.
 - **Connections from before the start** go on as they were.
 - **ICMP** is not taken. `ping` shows the direct path.
-- **Traffic of Xray itself is never taken**, whatever part of it sends it. This needs a cgroup v2 hierarchy. Without one,
-  only the sockets of outbounds are recognized: do not use `localhost` as a DNS server then. The log warns about it.
-- **Everything is undone** when Xray stops. If it is killed, an ip rule (priority 200, mark `0x2b0e0b1f`) and a route
-  (table 3775) for packets that no longer exist stay behind until the next start. Two settings of `lo`, `accept_local`
-  and `rp_filter`, stay changed as well.
+- **Traffic of Xray itself is never taken**, whatever part of it sends it. This needs Linux 5.9 and a cgroup v2 hierarchy.
+  Without them, only the sockets of the system dialer are recognized, which is what outbounds and DNS servers use, but
+  not `tailscale`: do not use that then. The log warns about it.
+- **Everything is undone** when Xray stops. If it is killed, or stopped before it has started, an ip rule (priority 200,
+  mark `0x2b0e0b1f`) and a route (table 3775) for packets that no longer exist stay behind until the next start, and so
+  do the filters and the iptables chain `XRAY_EBPF` of older kernels, which do nothing then. Two settings of `lo`,
+  `accept_local` and `rp_filter`, stay changed as well.
 
 ## How it works
 
@@ -90,14 +96,31 @@ No address is rewritten, so there is nothing to translate back, apps see the add
 made a connection can be found for routing. Whether a TCP segment belongs to a captured connection is asked of the
 socket table of the kernel, not of a table that could overflow. Fragments follow the first one.
 
-Programs are attached with TCX, or on kernels before 6.6 as filters of a `clsact` qdisc.
+Programs are attached with TCX.
+
+### Older kernels
+
+The inbound loads the first set of programs that the kernel takes, so what counts is what the kernel has, not its
+version. The log tells which it is.
+
+| Before | there is no | so |
+|---|---|---|
+| 6.6 | TCX | the programs are filters of a `clsact` qdisc. Those stay when Xray is killed, but call the programs through an array that the kernel empties then, so traffic is direct all the same |
+| 5.9 | `sk_lookup` | a chain `XRAY_EBPF` in the `mangle` table of iptables hands packets with the mark to Xray with TPROXY. If somebody flushes it, it is back within 10 seconds |
+| 5.9 | socket storage for `sock_create` | sockets of Xray are recognized one by one, see above |
+| 5.9 | sure way to add a link layer header | packets that leave by an interface without one, like WireGuard, come back in on that interface instead of `lo`, where a firewall has to accept them by the mark. `accept_local` and `rp_filter` of it are changed while Xray runs |
+| 5.2 | socket storage, socket lookup by connection | tables of 65536 sockets and connections are used, from which the longest unused go first |
+
+Linux 4.9 has neither the kinds of table for that nor a way to tell sockets apart.
 
 ## Development
 
-The programs are in [bpf/capture.c](bpf/capture.c). The compiled objects are checked in, so that building Xray takes
-nothing but Go. After a change run `go generate ./proxy/ebpf`, with clang and the headers of libbpf installed.
+The programs are in [bpf/capture.c](bpf/capture.c), which is compiled twice, as `capture` and, for Linux before 5.2, as
+`legacy`. The compiled objects are checked in, so that building Xray takes nothing but Go. After a change run
+`go generate ./proxy/ebpf`, with clang and the headers of libbpf installed, and then `go run ./infra/vformat/main.go`.
 
-The tests set up network namespaces and need root:
+The tests set up network namespaces and need root. They run in every way that the kernel has, so a new one covers what is
+done on the older ones, but not what those would reject:
 
 ```
 go test -c -o ebpf.test ./proxy/ebpf && sudo ./ebpf.test -test.v

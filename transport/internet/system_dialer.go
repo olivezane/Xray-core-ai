@@ -4,6 +4,8 @@ import (
 	"context"
 	go_errors "errors"
 	"runtime"
+	"slices"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -13,6 +15,34 @@ import (
 )
 
 var effectiveSystemDialer SystemDialer = &DefaultSystemDialer{}
+
+// systemResolver resolves the domains that the default system dialer is given, nil stands for net.DefaultResolver.
+var systemResolver atomic.Pointer[net.Resolver]
+
+// UseSystemResolver has the default system dialer resolve domains with resolver, until the function it returns is
+// called. It is for inbounds that take the traffic of this host: the sockets net.DefaultResolver makes are not known
+// to the dialer controllers.
+func UseSystemResolver(resolver *net.Resolver) (undo func() error) {
+	systemResolver.Store(resolver)
+	return func() error {
+		systemResolver.CompareAndSwap(resolver, nil)
+		return nil
+	}
+}
+
+func resolveUDPAddr(ctx context.Context, dest net.Destination) (*net.UDPAddr, error) {
+	resolver := systemResolver.Load()
+	if resolver == nil || !dest.Address.Family().IsDomain() {
+		return net.ResolveUDPAddr("udp", dest.NetAddr())
+	}
+	ips, err := resolver.LookupIP(ctx, "ip", dest.Address.Domain())
+	if err != nil {
+		return nil, err
+	}
+	// IPv4 is preferred, as by net.ResolveUDPAddr. There is one at least if there is no error.
+	ip := ips[max(slices.IndexFunc(ips, func(ip net.IP) bool { return ip.To4() != nil }), 0)]
+	return &net.UDPAddr{IP: ip, Port: int(dest.Port)}, nil
+}
 
 type SystemDialer interface {
 	Dial(ctx context.Context, source net.Address, destination net.Destination, sockopt *SocketConfig) (net.Conn, error)
@@ -43,7 +73,7 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 	errors.LogDebug(ctx, "dialing to "+dest.String())
 
 	if dest.Network == net.Network_UDP {
-		destAddr, err := net.ResolveUDPAddr("udp", dest.NetAddr())
+		destAddr, err := resolveUDPAddr(ctx, dest)
 		if err != nil {
 			return nil, err
 		}
@@ -136,6 +166,7 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 		LocalAddr:       resolveSrcAddr(dest.Network, src),
 		KeepAlive:       keepAlive,
 		KeepAliveConfig: keepAliveConfig,
+		Resolver:        systemResolver.Load(),
 	}
 
 	if controllers := DialerControllers(); sockopt != nil || len(controllers) > 0 {
