@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/xtls/xray-core/common/androidapp"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/proxy/tun"
@@ -84,7 +85,7 @@ func (v *TunConfig) Build() (proto.Message, error) {
 		return nil, err
 	}
 	config.AutoSystemRoutingTable = routes
-	if err := tun.CheckAndroidApps(v.AutoSystemIncludePackage, v.AutoSystemExcludePackage, v.AutoSystemAndroidUser); err != nil {
+	if err := androidapp.Check(v.AutoSystemIncludePackage, v.AutoSystemExcludePackage, v.AutoSystemAndroidUser); err != nil {
 		return nil, err
 	}
 	config.AutoSystemIncludePackage = v.AutoSystemIncludePackage

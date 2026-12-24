@@ -14,6 +14,7 @@ import (
 
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netlink/nl"
+	"github.com/xtls/xray-core/common/androidapp"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/platform"
 	"golang.org/x/sys/unix"
@@ -336,20 +337,16 @@ func (t *AndroidTun) setRules() error {
 }
 
 // selection reads the apps and users there are, for the configuration to choose from.
-func (t *AndroidTun) selection() (androidSelection, error) {
+func (t *AndroidTun) selection() (androidapp.Selection, error) {
 	if !selectsApps(t.options) {
-		return androidSelection{all: true}, nil
+		return androidapp.Selection{All: true}, nil
 	}
-	f, err := os.Open(androidPackagesList)
+	apps, users, err := androidapp.Installed()
 	if err != nil {
-		return androidSelection{}, errors.New("failed to read the installed apps").Base(err)
+		return androidapp.Selection{}, err
 	}
-	defer f.Close()
-	apps, err := parsePackagesList(f)
-	if err != nil {
-		return androidSelection{}, errors.New("failed to read the installed apps").Base(err)
-	}
-	selection, missing := buildAndroidSelection(t.options, apps, androidUsers(androidUsersDir))
+	c := t.options
+	selection, missing := androidapp.Select(c.AutoSystemIncludePackage, c.AutoSystemExcludePackage, c.AutoSystemAndroidUser, apps, users)
 	if len(missing) > 0 {
 		errors.LogInfo(context.Background(), "[tun] android: not installed, chosen once they are: ", strings.Join(missing, ", "))
 	}
@@ -429,22 +426,9 @@ func clearStaleAndroidRules() {
 }
 
 // watchApps follows the apps that are installed or removed, and the Android users that are added or removed,
-// and updates the rules when they change what the configuration chooses. packages.list is rewritten as a whole
-// when an app is installed, so its size and time tell a change.
+// and updates the rules when they change what the configuration chooses.
 func (t *AndroidTun) watchApps() {
-	state := func() string {
-		var b strings.Builder
-		if fi, err := os.Stat(androidPackagesList); err == nil {
-			b.WriteString(fi.ModTime().String())
-			b.WriteString(strconv.FormatInt(fi.Size(), 10))
-		}
-		for _, u := range androidUsers(androidUsersDir) {
-			b.WriteString(" ")
-			b.WriteString(strconv.FormatUint(uint64(u), 10))
-		}
-		return b.String()
-	}
-	last := state()
+	last := androidapp.State()
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -453,7 +437,7 @@ func (t *AndroidTun) watchApps() {
 		case <-t.routeMonitorStop:
 			return
 		}
-		now := state()
+		now := androidapp.State()
 		if now == last {
 			continue
 		}
