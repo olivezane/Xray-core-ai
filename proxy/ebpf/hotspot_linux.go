@@ -16,6 +16,9 @@ const androidTetherDNS = 1052
 // androidNetworkTables is where the tables of networks begin on Android, which have the index of their interface added.
 const androidNetworkTables = 1000
 
+// androidLocalTable is the table of the interfaces that Android has devices of its own network on (local_network).
+const androidLocalTable = 97
+
 // listAccessPoints is replaced by tests.
 var listAccessPoints = accessPoints
 
@@ -24,18 +27,26 @@ func (c *Config) forwards() bool {
 	return c.Hotspot || len(c.ForwardInterfaces) > 0
 }
 
-// hotspotInterfaces returns which of links other devices are connected to, to share the network of this host.
-func hotspotInterfaces(links []netlink.Link) (map[int]struct{}, error) {
+// hotspotInterfaces returns which of links other devices are connected to, to share the network of this host. was tells
+// those that were among them the last time.
+func hotspotInterfaces(links []netlink.Link, was func(index int) bool) (map[int]struct{}, error) {
 	interfaces := make(map[int]struct{})
 	if onAndroid {
 		rules, err := listRules()
 		if err != nil {
 			return nil, err
 		}
-		names := androidTetheredInterfaces(rules)
+		tethered, local := androidTetheredInterfaces(rules)
 		for _, l := range links {
-			if _, found := names[l.Attrs().Name]; found {
-				interfaces[l.Attrs().Index] = struct{}{}
+			attrs := l.Attrs()
+			_, found := tethered[attrs.Name]
+			if !found && was(attrs.Index) {
+				// Another network is about to be shared, or there is none for now. The devices would get past the inbound
+				// until the new rule is seen.
+				_, found = local[attrs.Name]
+			}
+			if found {
+				interfaces[attrs.Index] = struct{}{}
 			}
 		}
 		return interfaces, nil
@@ -74,15 +85,22 @@ func hotspotInterfaces(links []netlink.Link) (map[int]struct{}, error) {
 // The rule for what comes out of a VPN is alike, but leads to a table with a small number:
 //
 //	12000: from all iif tun0 lookup local_network
-func androidTetheredInterfaces(rules []netlink.Rule) map[string]struct{} {
-	names := make(map[string]struct{})
+//
+// local has those that devices are on, whether a network is shared with them or not:
+//
+//	14000: from all iif lo oif wlan2 lookup local_network
+func androidTetheredInterfaces(rules []netlink.Rule) (tethered, local map[string]struct{}) {
+	tethered, local = make(map[string]struct{}), make(map[string]struct{})
 	for _, rule := range rules {
+		if rule.OifName != "" && rule.Table == androidLocalTable {
+			local[rule.OifName] = struct{}{}
+		}
 		if rule.IifName != "" && rule.IifName != "lo" && rule.OifName == "" && rule.Mark == 0 && rule.Src == nil && rule.Dst == nil &&
 			rule.Table >= androidNetworkTables {
-			names[rule.IifName] = struct{}{}
+			tethered[rule.IifName] = struct{}{}
 		}
 	}
-	return names
+	return tethered, local
 }
 
 // accessPoints returns the indexes of the Wi-Fi interfaces that are an access point.

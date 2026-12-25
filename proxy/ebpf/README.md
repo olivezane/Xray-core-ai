@@ -23,8 +23,8 @@ of Xray.
   `/proc/sys/net/ipv4/conf/lo` has to be writable if `localInterfaces` is used, which it may not be in a container.
 - One eBPF inbound per network namespace. A second one fails to start.
 
-The tests pass on x86_64 with Linux 4.14.200, 4.19.316, 5.4.293, 5.8.18, 5.10.262, 6.1.195 and 7.4.0. Other architectures
-are built but have not been run. For Android, see [below](#android).
+The tests pass on x86_64 with Linux 7.4.0, and an earlier state of the inbound, whose programs in the kernel are the same,
+passed them with 4.14.200, 4.19.316, 5.4.293, 5.8.18, 5.10.262 and 6.1.195. For Android, see [below](#android).
 
 ## Configuration
 
@@ -65,8 +65,8 @@ The inbound has no `listen` and `port`. `sniffing` works as with any other. `str
 - `includeUser`, `excludeUser`: the apps on this host to take and to leave alone, by the user they run as: a name, an ID,
   or a range of IDs like `"1000-1999"`. What is in both is left alone. Default: everyone.
 - `includePackage`, `excludePackage`, `androidUser`: the same by app on Android, see [there](#android).
-- `includeSource`, `excludeSource`: the hosts behind `forwardInterfaces` or `hotspot` to take and to leave alone, by address, as in the
-  `ip` field of a routing rule, or by MAC address. What is in both is left alone. Default: every host.
+- `includeSource`, `excludeSource`: the hosts behind `forwardInterfaces` or `hotspot` to take and to leave alone, by
+  address, as in the `ip` field of a routing rule, or by MAC address. What is in both is left alone. Default: every host.
 - `captureDNS`: takes port 53 even if `excludeIP` or `excludePort` has it, as when the DNS server is the router, or if the
   app is not in `includeUser` or `includePackage`, as a resolver asks on behalf of others. That takes the DNS of all apps
   then. What `excludeUser`, `excludePackage` and the sources leave alone stays so. Default: `false`.
@@ -166,7 +166,7 @@ programs. Everything above goes for Android too, and besides:
 - Kernels before 5.9 need TPROXY, which is taken from `/system/bin/iptables` if it is not in `PATH`.
 - If Xray is killed, traffic is direct, as elsewhere.
 
-It has been tested on Linux with the routes, rules and filters of Android, not on a device.
+The tests run on Linux with the routes, rules and filters of Android. On a device (arm64) it has been tried by hand.
 
 ## How it works
 

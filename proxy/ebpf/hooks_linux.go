@@ -33,6 +33,8 @@ type hooks struct {
 type interfaceHooks struct {
 	name           string
 	local, forward bool
+	hotspot        bool                 // whether forward is so as devices of a hotspot are there
+	filters        []*netlink.BpfFilter // without TCX
 	closers        []func() error
 }
 
@@ -56,11 +58,6 @@ func (h *hooks) Start() error {
 		return errors.New("failed to watch the interfaces and routes").Base(err)
 	}
 	h.socket = socket
-	if len(h.c.config.LocalInterfaces) > 0 {
-		if err := h.loopback.attach(loopbackIndex, true, 0, h.c.collection.Programs[programMarkMoved]); err != nil {
-			return errors.New("failed to attach to the loopback interface").Base(err)
-		}
-	}
 	if err := h.sync(); err != nil {
 		return err
 	}
@@ -158,14 +155,16 @@ func (h *hooks) follow(changed <-chan struct{}) {
 			return
 		case <-changed:
 		}
+		start := time.Now()
 		if err := h.sync(); err != nil {
 			errors.LogWarningInner(h.c.ctx, err, "[ebpf] failed to follow a change of the network")
 		}
-		// Changes come in bursts. The first is followed at once, the others together.
+		// Changes come in bursts. The first is followed at once, the others together. What is sent in the meantime may be
+		// direct, so the wait is short, unless there are so many routes that it takes long to list them.
 		select {
 		case <-h.done:
 			return
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(min(max(4*time.Since(start), 20*time.Millisecond), 200*time.Millisecond)):
 		}
 	}
 }
@@ -180,7 +179,22 @@ func (h *hooks) sync() error {
 	if err := h.syncAddresses(); err != nil {
 		return err
 	}
+	if err := h.syncLoopback(); err != nil {
+		return err
+	}
 	return h.syncInterfaces()
+}
+
+func (h *hooks) syncLoopback() error {
+	if len(h.c.config.LocalInterfaces) == 0 || (len(h.loopback.closers) > 0 && h.loopback.intact()) {
+		return nil
+	}
+	_ = h.loopback.Close()
+	if err := h.loopback.attach(loopbackIndex, true, 0, h.c.collection.Programs[programMarkMoved]); err != nil {
+		_ = h.loopback.Close()
+		return errors.New("failed to attach to the loopback interface").Base(err)
+	}
+	return nil
 }
 
 func (h *hooks) syncAddresses() error {
@@ -218,7 +232,7 @@ func (h *hooks) syncInterfaces() error {
 	}
 	var hotspots map[int]struct{}
 	if h.c.config.Hotspot {
-		if hotspots, err = hotspotInterfaces(links); err != nil {
+		if hotspots, err = hotspotInterfaces(links, h.isHotspot); err != nil {
 			return err
 		}
 	}
@@ -239,7 +253,8 @@ func (h *hooks) syncInterfaces() error {
 		}
 		present[attrs.Index] = struct{}{}
 		if old := h.attached[attrs.Index]; old != nil {
-			if old.local == local && old.forward == forward {
+			if old.local == local && old.forward == forward && old.intact() {
+				old.hotspot = isHotspot
 				continue
 			}
 			_ = old.Close()
@@ -250,6 +265,7 @@ func (h *hooks) syncInterfaces() error {
 			errs = append(errs, errors.New("failed to attach to ", attrs.Name).Base(err))
 			continue
 		}
+		i.hotspot = isHotspot
 		h.attached[attrs.Index] = i
 		errors.LogInfo(h.c.ctx, "[ebpf] attached to ", attrs.Name, ", local: ", local, ", forward: ", forward)
 	}
@@ -263,12 +279,37 @@ func (h *hooks) syncInterfaces() error {
 	return errors.Combine(errs...)
 }
 
+// isHotspot reports whether devices of a hotspot were on the interface the last time.
+func (h *hooks) isHotspot(index int) bool {
+	i := h.attached[index]
+	return i != nil && i.hotspot
+}
+
+// intact reports whether the filters are still there. Android removes them with their qdisc when the interface leaves a
+// network, and it may be back in one before anything else about it is seen to change.
+func (i *interfaceHooks) intact() bool {
+	for _, filter := range i.filters {
+		link := &netlink.GenericLink{LinkAttrs: netlink.LinkAttrs{Index: filter.LinkIndex}}
+		found, err := netlink.FilterList(link, filter.Parent)
+		if err != nil {
+			continue // it is not known, and the next change is soon enough
+		}
+		if !slices.ContainsFunc(found, func(f netlink.Filter) bool {
+			other, ok := f.(*netlink.BpfFilter)
+			return ok && other.Priority == filter.Priority && other.Name == filter.Name
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
 func (i *interfaceHooks) Close() error {
 	var errs []error
 	for _, f := range slices.Backward(i.closers) {
 		errs = append(errs, f())
 	}
-	i.closers = nil
+	i.closers, i.filters = nil, nil
 	return errors.Combine(errs...)
 }
 
@@ -385,7 +426,14 @@ func (i *interfaceHooks) attach(index int, ingress bool, order uint16, program *
 	if err != nil {
 		return errors.New("failed to add the filter").Base(err)
 	}
-	i.closers = append(i.closers, func() error { return ignoreGone(netlink.FilterDel(filter)) })
+	i.filters = append(i.filters, filter)
+	i.closers = append(i.closers, func() error {
+		err := netlink.FilterDel(filter)
+		if goerrors.Is(err, unix.EINVAL) {
+			return nil // the qdisc is gone
+		}
+		return ignoreGone(err)
+	})
 	return nil
 }
 

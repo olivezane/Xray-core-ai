@@ -708,6 +708,48 @@ func TestNetworkChanges(t *testing.T) {
 }
 
 // TestFirewallReload has somebody remove all rules, those of the inbound among them.
+// Android removes the clsact qdisc, and all filters with it, when an interface leaves a network, and it may be back in one
+// before that is noticed.
+func TestFiltersRemoved(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		n := newNetwork(t)
+		h := startTestInbound(t, &Config{LocalInterfaces: []string{"wan0"}, ForwardInterfaces: []string{"lan0"}})
+		hooks := h.capture.hooks
+		hooks.mu.Lock()
+		for _, i := range hooks.attached {
+			if !i.intact() || (len(i.filters) == 0) != useTCX {
+				t.Error(i.name, " is not intact: ", len(i.filters))
+			}
+		}
+		if !hooks.loopback.intact() {
+			t.Error("lo is not intact")
+		}
+		hooks.mu.Unlock()
+		for _, name := range []string{"lo", "wan0", "lan0"} {
+			l, err := netlink.LinkByName(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			qdisc := &netlink.GenericQdisc{
+				QdiscAttrs: netlink.QdiscAttrs{LinkIndex: l.Attrs().Index, Handle: netlink.MakeHandle(0xffff, 0), Parent: netlink.HANDLE_CLSACT}, QdiscType: "clsact",
+			}
+			if err := netlink.QdiscDel(qdisc); err != nil && !useTCX {
+				t.Fatal(err)
+			}
+		}
+		if err := addRoute("198.51.100.0/24", "203.0.113.1"); err != nil { // any change of the network
+			t.Fatal(err)
+		}
+		eventually(t, nil, "tcp 8.8.8.8:80", "proxied 203.0.113.2 8.8.8.8:80 to 203.0.113.2")
+		eventually(t, n.client, "tcp 8.8.8.8:80", "proxied 192.168.7.2 8.8.8.8:80 to 192.168.7.2")
+		check(t, nil, "udp 8.8.8.8:80 5", "proxied 203.0.113.2 8.8.8.8:80 5")
+		if err := h.Close(); err != nil {
+			t.Error(err)
+		}
+		checkClean(t)
+	})
+}
+
 func TestFirewallReload(t *testing.T) {
 	testEveryWay(t, func(t *testing.T) {
 		n := newNetwork(t)
@@ -1178,11 +1220,23 @@ func TestAndroidHotspot(t *testing.T) {
 			}
 		}
 
-		// and off again
+		// another network is shared: there is no rule for a moment, but the interface is still one of the hotspot
+		local := netlink.NewRule()
+		local.Family, local.Priority, local.Table, local.IifName, local.OifName = netlink.FAMILY_V4, 14000, 97, "lo", "lan0"
+		if err := netlink.RuleAdd(local); err != nil {
+			t.Fatal(err)
+		}
 		for _, rule := range rules {
 			if err := netlink.RuleDel(rule); err != nil {
 				t.Fatal(err)
 			}
+		}
+		time.Sleep(500 * time.Millisecond)
+		check(t, n.client, "tcp 8.8.8.8:80", proxied)
+
+		// and off again
+		if err := netlink.RuleDel(local); err != nil {
+			t.Fatal(err)
 		}
 		eventually(t, n.client, "tcp 8.8.8.8:80", direct)
 		check(t, n.client, "tcp [2001:db8:8::8]:80", direct6)
@@ -1194,8 +1248,9 @@ func TestAndroidHotspot(t *testing.T) {
 
 func TestAndroidTetheredInterfaces(t *testing.T) {
 	zero, mask := uint32(0), uint32(0x10000)
-	got := androidTetheredInterfaces([]netlink.Rule{
+	tethered, local := androidTetheredInterfaces([]netlink.Rule{
 		{Priority: 10500, IifName: "lo", OifName: "wlan0", Table: 1030},
+		{Priority: 14000, IifName: "lo", OifName: "wlan2", Table: 97},
 		{Priority: 12000, IifName: "tun0", Table: 97},                  // out of a VPN
 		{Priority: 9000, IifName: "tun1", Goto: 9002},                  // and out of the TUN inbound
 		{Priority: 18000, IifName: "wlan2", Table: 1030},               // Android 9
@@ -1203,8 +1258,11 @@ func TestAndroidTetheredInterfaces(t *testing.T) {
 		{Priority: 20000, Mask: &mask, Table: 97},
 		{Priority: 31000, IifName: "lo", Mask: &mask, Table: 1030},
 	})
-	if want := map[string]struct{}{"wlan2": {}, "rndis0": {}}; !maps.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
+	if want := map[string]struct{}{"wlan2": {}, "rndis0": {}}; !maps.Equal(tethered, want) {
+		t.Errorf("got %v, want %v", tethered, want)
+	}
+	if want := map[string]struct{}{"wlan2": {}}; !maps.Equal(local, want) {
+		t.Errorf("got %v, want %v", local, want)
 	}
 }
 
