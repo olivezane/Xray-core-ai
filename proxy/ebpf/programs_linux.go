@@ -172,7 +172,7 @@ func (c *capture) updateSettings(ipv6 bool) error {
 		IPv6:  ipv6,
 		DNS:   c.config.CaptureDns,
 
-		Users:       packages || len(config.IncludedUser) > 0 || len(config.ExcludedUser) > 0,
+		Users:       packages || (onAndroid && !config.forwards()) || len(config.IncludedUser) > 0 || len(config.ExcludedUser) > 0,
 		OnlyUsers:   len(config.IncludedUser) > 0 || (packages && (len(config.IncludedPackage) > 0 || len(config.AndroidUser) > 0)),
 		Sources:     len(config.IncludedSource) > 0 || len(config.ExcludedSource) > 0,
 		OnlySources: len(config.IncludedSource) > 0,

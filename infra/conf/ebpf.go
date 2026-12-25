@@ -27,8 +27,10 @@ type EBPFConfig struct {
 	// default route. That is the default if ForwardInterfaces is not set either.
 	LocalInterfaces *StringList `json:"localInterfaces"`
 	// ForwardInterfaces are the interfaces whose incoming traffic to elsewhere is taken.
-	ForwardInterfaces StringList   `json:"forwardInterfaces"`
-	Network           *NetworkList `json:"network"`
+	ForwardInterfaces StringList `json:"forwardInterfaces"`
+	// Hotspot takes the traffic of the devices this host shares its network with, on the interfaces these are on.
+	Hotspot bool         `json:"hotspot"`
+	Network *NetworkList `json:"network"`
 	// IncludeIP and ExcludeIP choose the destinations, as the ip field of a routing rule does. What is in both is
 	// excluded.
 	IncludeIP  StringList  `json:"includeIP"`
@@ -56,6 +58,7 @@ type EBPFConfig struct {
 func (v *EBPFConfig) Build() (proto.Message, error) {
 	config := &ebpf.Config{
 		ForwardInterfaces: v.ForwardInterfaces,
+		Hotspot:           v.Hotspot,
 		Networks:          []net.Network{net.Network_TCP, net.Network_UDP},
 		CaptureDns:        v.CaptureDNS,
 		UserLevel:         v.UserLevel,
@@ -66,8 +69,9 @@ func (v *EBPFConfig) Build() (proto.Message, error) {
 	case len(v.ForwardInterfaces) == 0:
 		config.LocalInterfaces = []string{ebpf.AutoInterface}
 	}
-	if len(config.LocalInterfaces) == 0 && len(config.ForwardInterfaces) == 0 {
-		return nil, errors.New("localInterfaces or forwardInterfaces needs to be set")
+	forwards := config.Hotspot || len(config.ForwardInterfaces) > 0
+	if len(config.LocalInterfaces) == 0 && !forwards {
+		return nil, errors.New("localInterfaces, forwardInterfaces or hotspot needs to be set")
 	}
 	if slices.Contains(config.LocalInterfaces, "") || slices.Contains(config.ForwardInterfaces, "") {
 		return nil, errors.New("localInterfaces and forwardInterfaces take no empty names")
@@ -108,8 +112,8 @@ func (v *EBPFConfig) Build() (proto.Message, error) {
 	}
 	config.IncludedPackage, config.ExcludedPackage, config.AndroidUser = v.IncludePackage, v.ExcludePackage, v.AndroidUser
 
-	if len(config.ForwardInterfaces) == 0 && len(v.IncludeSource)+len(v.ExcludeSource) > 0 {
-		return nil, errors.New("includeSource and excludeSource are of the traffic of other hosts, which needs forwardInterfaces")
+	if !forwards && len(v.IncludeSource)+len(v.ExcludeSource) > 0 {
+		return nil, errors.New("includeSource and excludeSource are of the traffic of other hosts, which needs forwardInterfaces or hotspot")
 	}
 	if config.IncludedSource, config.ExcludedSource, err = parseSources(v.IncludeSource, v.ExcludeSource); err != nil {
 		return nil, err

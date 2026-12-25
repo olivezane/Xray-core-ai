@@ -38,4 +38,6 @@ message Config {
   repeated string excluded_source = 13;
   // Destination ports that are left alone.
   repeated xray.common.net.PortRange excluded_port = 14;
+  // Take the traffic of the devices that this host shares its network with, whatever the interface.
+  bool hotspot = 15;
 }

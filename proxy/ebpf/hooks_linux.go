@@ -72,6 +72,9 @@ func (h *hooks) Start() error {
 	if slices.Contains(h.c.config.LocalInterfaces, AutoInterface) && !h.hasLocal() {
 		errors.LogWarning(h.c.ctx, "[ebpf] this host has no default route yet, its traffic is taken once it does")
 	}
+	if h.c.config.Hotspot && !h.hasForward() {
+		errors.LogInfo(h.c.ctx, "[ebpf] there is no hotspot yet, its traffic is taken once there is")
+	}
 
 	changed := make(chan struct{}, 1)
 	go h.receive(changed)
@@ -114,6 +117,17 @@ func (h *hooks) hasLocal() bool {
 	defer h.mu.Unlock()
 	for _, i := range h.attached {
 		if i.local {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *hooks) hasForward() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, i := range h.attached {
+		if i.forward {
 			return true
 		}
 	}
@@ -202,6 +216,12 @@ func (h *hooks) syncInterfaces() error {
 		}
 		defaults = defaultInterfaces(routes)
 	}
+	var hotspots map[int]struct{}
+	if h.c.config.Hotspot {
+		if hotspots, err = hotspotInterfaces(links); err != nil {
+			return err
+		}
+	}
 
 	var errs []error
 	present := make(map[int]struct{}, len(links))
@@ -212,7 +232,8 @@ func (h *hooks) syncInterfaces() error {
 		}
 		_, hasDefault := defaults[attrs.Index]
 		local := hasDefault || slices.Contains(h.c.config.LocalInterfaces, attrs.Name)
-		forward := slices.Contains(h.c.config.ForwardInterfaces, attrs.Name)
+		_, isHotspot := hotspots[attrs.Index]
+		forward := isHotspot || slices.Contains(h.c.config.ForwardInterfaces, attrs.Name)
 		if !local && !forward {
 			continue
 		}
@@ -296,9 +317,10 @@ const loopbackIndex = 1 // in every network namespace
 // filterPriority is where the programs are among other filters of the interface, on kernels without TCX.
 const filterPriority = 0xeb0
 
-// androidEgressPriority is where they are on egress on Android. The filter that turns IPv4 into IPv6 for networks
-// without IPv4 (464xlat) has priority 4, and what it took does not get to those after it.
-const androidEgressPriority = 1
+// androidPriority is where they are on Android, before filters of the system that do not pass on what they took. On egress
+// that is the one that turns IPv4 into IPv6 for networks without IPv4 (464xlat), with priority 4. On ingress of a hotspot
+// it is those that forward packets past the network stack (BPF offload of tethering), with 2 for IPv6 and 3 for IPv4.
+const androidPriority = 1
 
 // useTCX is off in tests of what is used without it.
 var useTCX = true
@@ -350,8 +372,9 @@ func (i *interfaceHooks) attach(index int, ingress bool, order uint16, program *
 		Name:         "xray_ebpf",
 		DirectAction: true,
 	}
-	if onAndroid && !ingress {
-		filter.Priority = androidEgressPriority + order
+	// Those that only track packets stay behind the others on ingress: 2 is taken there.
+	if onAndroid && (!ingress || (order == 0 && index != loopbackIndex)) {
+		filter.Priority = androidPriority + order
 	}
 	err = netlink.FilterReplace(filter)
 	if err != nil && filter.Priority < filterPriority {

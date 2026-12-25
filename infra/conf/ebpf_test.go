@@ -120,6 +120,26 @@ func TestEBPFConfigSources(t *testing.T) {
 	}
 }
 
+func TestEBPFConfigHotspot(t *testing.T) {
+	for settings, local := range map[string][]string{
+		`{"hotspot": true, "excludeSource": "192.168.1.2"}`: {"auto"},
+		`{"hotspot": true, "localInterfaces": []}`:          nil,
+		`{"hotspot": true, "forwardInterfaces": "br-lan"}`:  nil,
+	} {
+		config, err := buildEBPF(t, settings)
+		if err != nil {
+			t.Error(settings, err)
+			continue
+		}
+		if !config.Hotspot || !slices.Equal(config.LocalInterfaces, local) {
+			t.Errorf("%s: got %v, %v", settings, config.Hotspot, config.LocalInterfaces)
+		}
+	}
+	if config, err := buildEBPF(t, `{}`); err != nil || config.Hotspot {
+		t.Error("on by default: ", config, err)
+	}
+}
+
 func TestEBPFConfigInvalid(t *testing.T) {
 	for _, settings := range []string{
 		`{"localInterfaces": []}`,

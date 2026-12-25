@@ -21,19 +21,9 @@ func exists(path string) bool {
 // each network, with a default route of its own, and rules that choose one. The others must be left alone: calls and
 // text messages go through one of them (IMS).
 func androidDefaultRoutes(routes []netlink.Route) ([]netlink.Route, error) {
-	var rules []netlink.Rule
-	for attempt := 0; ; attempt++ {
-		var err error
-		if rules, err = netlink.RuleList(netlink.FAMILY_ALL); err == nil {
-			break
-		}
-		// the rules changed while they were listed
-		if !goerrors.Is(err, netlink.ErrDumpInterrupted) {
-			return nil, errors.New("failed to list the ip rules").Base(err)
-		}
-		if attempt == 3 {
-			break
-		}
+	rules, err := listRules()
+	if err != nil {
+		return nil, err
 	}
 	tables := androidDefaultTables(rules)
 	var kept []netlink.Route
@@ -43,6 +33,20 @@ func androidDefaultRoutes(routes []netlink.Route) ([]netlink.Route, error) {
 		}
 	}
 	return kept, nil
+}
+
+func listRules() ([]netlink.Rule, error) {
+	for attempt := 0; ; attempt++ {
+		rules, err := netlink.RuleList(netlink.FAMILY_ALL)
+		// the rules changed while they were listed
+		if goerrors.Is(err, netlink.ErrDumpInterrupted) && attempt < 3 {
+			continue
+		}
+		if err != nil && !goerrors.Is(err, netlink.ErrDumpInterrupted) {
+			return nil, errors.New("failed to list the ip rules").Base(err)
+		}
+		return rules, nil
+	}
 }
 
 // androidDefaultTables returns the tables of the default network, and of a VPN if there is one. Their rules are like

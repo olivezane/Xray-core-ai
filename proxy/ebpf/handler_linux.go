@@ -48,7 +48,7 @@ func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
 	if deps.Dispatcher == nil {
 		return nil, errors.New("eBPF inbound requires a dispatcher")
 	}
-	if len(config.LocalInterfaces) == 0 && len(config.ForwardInterfaces) == 0 {
+	if len(config.LocalInterfaces) == 0 && !config.forwards() {
 		return nil, errors.New("eBPF inbound requires an interface")
 	}
 	if !net.HasNetwork(config.Networks, net.Network_TCP) && !net.HasNetwork(config.Networks, net.Network_UDP) {

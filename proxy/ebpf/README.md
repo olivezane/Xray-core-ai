@@ -49,6 +49,12 @@ The inbound has no `listen` and `port`. `sniffing` works as with any other. `str
   have a default route, and follows them as they change. Default: `["auto"]`, or nothing if `forwardInterfaces` is set.
 - `forwardInterfaces`: takes what other hosts send in through these interfaces to be forwarded: a LAN bridge, `docker0`,
   a WireGuard server. Set both for a gateway that proxies itself as well. The two may share an interface.
+- `hotspot`: `true` takes what the devices send that this host shares its network with, without naming an interface. It
+  follows as the hotspot is turned on and off. With `false`, the default, they are left alone, unless `forwardInterfaces`
+  has their interface. It does not change the default of `localInterfaces`. What counts as a hotspot:
+  - on Android, everything that it shares its network by: Wi-Fi, USB, Bluetooth and Ethernet, see [there](#android);
+  - on Linux, Wi-Fi interfaces that are an access point, or the bridge that such a one is part of, with all that is
+    connected to it. For others, as when the network is shared by cable, use `forwardInterfaces`.
 - `network`: `"tcp"`, `"udp"`, or both, which is the default.
 - `includeIP`, `excludeIP`: the destinations to take and to leave alone, as in the `ip` field of a routing rule. What is
   in both is left alone. `includeIP` is everything by default. `excludeIP` is `10.0.0.0/8`, `100.64.0.0/10`,
@@ -59,7 +65,7 @@ The inbound has no `listen` and `port`. `sniffing` works as with any other. `str
 - `includeUser`, `excludeUser`: the apps on this host to take and to leave alone, by the user they run as: a name, an ID,
   or a range of IDs like `"1000-1999"`. What is in both is left alone. Default: everyone.
 - `includePackage`, `excludePackage`, `androidUser`: the same by app on Android, see [there](#android).
-- `includeSource`, `excludeSource`: the hosts behind `forwardInterfaces` to take and to leave alone, by address, as in the
+- `includeSource`, `excludeSource`: the hosts behind `forwardInterfaces` or `hotspot` to take and to leave alone, by address, as in the
   `ip` field of a routing rule, or by MAC address. What is in both is left alone. Default: every host.
 - `captureDNS`: takes port 53 even if `excludeIP` or `excludePort` has it, as when the DNS server is the router, or if the
   app is not in `includeUser` or `includePackage`, as a resolver asks on behalf of others. That takes the DNS of all apps
@@ -86,7 +92,8 @@ it asks others is.
 ## What to know
 
 - **Firewall.** Captured packets go through `INPUT`. Those of this host come in on `lo`, which firewalls accept. Those of
-  `forwardInterfaces` have to be accepted if the policy is to drop, by their mark:
+  `forwardInterfaces` and `hotspot` have to be accepted if the firewall does not do so, by their mark. That may go for
+  hotspots of NetworkManager with firewalld, whose zone `nm-shared` rejects most of what is for this host:
   `nft add rule inet filter input meta mark 0x2b0e0b1f accept`
 - **Servers go on working.** TCP is taken from the first packet of a connection on only. For UDP, who sent the first
   datagram counts: answers to clients elsewhere are not taken, until neither side sent anything for three minutes.
@@ -110,8 +117,22 @@ programs. Everything above goes for Android too, and besides:
 
 - `"auto"` is the network that Android uses by default, Wi-Fi or mobile data, and that of a VPN. It follows when that
   changes. Networks for calls and text messages (IMS) are left alone.
-- For a hotspot, name its interface in `forwardInterfaces`, as `ip addr` shows it: `wlan1`, `wlan2`, `ap0` or `swlan0` for
-  Wi-Fi, `rndis0` or `ncm0` for USB, often. As `localInterfaces` is nothing by default then, set both.
+- **Hotspot.** `hotspot` decides about the devices that are connected to the phone, apart from its own apps:
+
+  | | the phone | the devices |
+  |---|---|---|
+  | `{}` | proxied | direct |
+  | `{ "hotspot": true }` | proxied | proxied |
+  | `{ "hotspot": true, "localInterfaces": [] }` | direct | proxied |
+
+  - The phone itself asks DNS servers for the devices. Those queries go where the traffic of the devices does, so that
+    FakeDNS does not give them addresses they cannot reach. In the last case they are direct, as all of the phone is.
+    `includePackage` and the like do not concern the devices; `excludeSource` leaves single ones alone.
+  - The interface is found by the rule that Android adds for it, `iif wlan2 lookup …` in the output of `ip rule`. If
+    a system does without, name the interface in `forwardInterfaces`, and set `localInterfaces` to `"auto"` as well.
+  - The programs come before those with which Android forwards packets past the network stack. Offload to the hardware
+    may still do so with IPv6, before any program sees a packet. If IPv6 of the devices is direct, turn off "Tethering
+    hardware acceleration" in the developer options.
 - `includePackage` and `excludePackage` choose apps by the names of their packages, for every Android user, or only those in
   `androidUser`: `0` is the owner, a work profile is often `10`. `androidUser` alone takes all apps of these. Apps that are
   installed or removed later are followed within seconds.

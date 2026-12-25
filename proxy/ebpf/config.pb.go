@@ -98,7 +98,9 @@ type Config struct {
 	IncludedSource []string `protobuf:"bytes,12,rep,name=included_source,json=includedSource,proto3" json:"included_source,omitempty"`
 	ExcludedSource []string `protobuf:"bytes,13,rep,name=excluded_source,json=excludedSource,proto3" json:"excluded_source,omitempty"`
 	// Destination ports that are left alone.
-	ExcludedPort  []*net.PortRange `protobuf:"bytes,14,rep,name=excluded_port,json=excludedPort,proto3" json:"excluded_port,omitempty"`
+	ExcludedPort []*net.PortRange `protobuf:"bytes,14,rep,name=excluded_port,json=excludedPort,proto3" json:"excluded_port,omitempty"`
+	// Take the traffic of the devices that this host shares its network with, whatever the interface.
+	Hotspot       bool `protobuf:"varint,15,opt,name=hotspot,proto3" json:"hotspot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -231,6 +233,13 @@ func (x *Config) GetExcludedPort() []*net.PortRange {
 	return nil
 }
 
+func (x *Config) GetHotspot() bool {
+	if x != nil {
+		return x.Hotspot
+	}
+	return false
+}
+
 var File_proxy_ebpf_config_proto protoreflect.FileDescriptor
 
 const file_proxy_ebpf_config_proto_rawDesc = "" +
@@ -238,7 +247,7 @@ const file_proxy_ebpf_config_proto_rawDesc = "" +
 	"\x17proxy/ebpf/config.proto\x12\x0fxray.proxy.ebpf\x1a\x18common/net/network.proto\x1a\x15common/net/port.proto\"/\n" +
 	"\tUserRange\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\rR\x04from\x12\x0e\n" +
-	"\x02to\x18\x02 \x01(\rR\x02to\"\x87\x05\n" +
+	"\x02to\x18\x02 \x01(\rR\x02to\"\xa1\x05\n" +
 	"\x06Config\x12)\n" +
 	"\x10local_interfaces\x18\x01 \x03(\tR\x0flocalInterfaces\x12-\n" +
 	"\x12forward_interfaces\x18\x02 \x03(\tR\x11forwardInterfaces\x124\n" +
@@ -257,7 +266,8 @@ const file_proxy_ebpf_config_proto_rawDesc = "" +
 	"\fandroid_user\x18\v \x03(\rR\vandroidUser\x12'\n" +
 	"\x0fincluded_source\x18\f \x03(\tR\x0eincludedSource\x12'\n" +
 	"\x0fexcluded_source\x18\r \x03(\tR\x0eexcludedSource\x12?\n" +
-	"\rexcluded_port\x18\x0e \x03(\v2\x1a.xray.common.net.PortRangeR\fexcludedPortBO\n" +
+	"\rexcluded_port\x18\x0e \x03(\v2\x1a.xray.common.net.PortRangeR\fexcludedPort\x12\x18\n" +
+	"\ahotspot\x18\x0f \x01(\bR\ahotspotBO\n" +
 	"\x13com.xray.proxy.ebpfP\x01Z$github.com/xtls/xray-core/proxy/ebpf\xaa\x02\x0fXray.Proxy.Ebpfb\x06proto3"
 
 var (

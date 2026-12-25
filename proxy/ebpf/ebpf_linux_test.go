@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -1079,6 +1080,158 @@ func TestAndroidApps(t *testing.T) {
 		mu.Unlock()
 		eventually(t, nil, "as 10003 tcp 8.8.8.8:80", proxied)
 		check(t, nil, "as 10001 tcp 8.8.8.8:80", direct)
+	})
+}
+
+func TestAndroidHotspot(t *testing.T) {
+	const (
+		direct, proxied   = "direct 192.168.7.2 to 192.168.7.2", "proxied 192.168.7.2 8.8.8.8:80 to 192.168.7.2"
+		direct6, proxied6 = "direct fd00:7::2 to fd00:7::2", "proxied [fd00:7::2] [2001:db8:8::8]:80 to fd00:7::2"
+		asksDNS           = "as 1052 udp 8.8.8.8:80 5"
+	)
+	testEveryWay(t, func(t *testing.T) {
+		onAndroid = true
+		n := newNetwork(t)
+		for _, name := range []string{"ipv4/tcp_fwmark_accept", "ipv4/fwmark_reflect", "ipv6/fwmark_reflect"} {
+			if err := os.WriteFile("/proc/sys/net/"+name, []byte("1"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		installedApps = func() (map[string]uint32, []uint32, error) {
+			return map[string]uint32{"com.example.a": 10001}, []uint32{0}, nil
+		}
+		installedState = func() string { return "" }
+
+		// off: neither the devices nor what is asked for them, but the rest
+		h := startTestInbound(t, &Config{LocalInterfaces: []string{"wan0"}})
+		check(t, nil, "udp 8.8.8.8:80 5", "proxied 203.0.113.2 8.8.8.8:80 5")
+		check(t, nil, asksDNS, "direct 203.0.113.2 5")
+		check(t, n.client, "tcp 8.8.8.8:80", direct)
+		if err := h.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		h = startTestInbound(t, &Config{LocalInterfaces: []string{"wan0"}, Hotspot: true, IncludedPackage: []string{"com.example.a"}})
+		check(t, nil, "udp 8.8.8.8:80 5", "direct 203.0.113.2 5")
+		check(t, nil, asksDNS, "proxied 203.0.113.2 8.8.8.8:80 5")
+		check(t, n.client, "tcp 8.8.8.8:80", direct)
+
+		// the hotspot is turned on
+		const upstream = 1003
+		wan, err := netlink.LinkByName("wan0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		lan, err := netlink.LinkByName("lan0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rules []*netlink.Rule
+		for family, via := range map[int]*netlink.Route{
+			netlink.FAMILY_V4: {Dst: &net.IPNet{IP: net.IPv4zero.To4(), Mask: net.CIDRMask(0, 32)}, Gw: net.IPv4(203, 0, 113, 1)},
+			netlink.FAMILY_V6: {Dst: &net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)}, Gw: net.ParseIP("2001:db8:1::1")},
+		} {
+			via.LinkIndex, via.Table = wan.Attrs().Index, upstream
+			rule := netlink.NewRule()
+			rule.Family, rule.Priority, rule.Table, rule.IifName = family, 21000, upstream, "lan0"
+			if err := cmpErr(netlink.RouteAdd(via), netlink.RuleAdd(rule)); err != nil {
+				t.Fatal(err)
+			}
+			rules = append(rules, rule)
+		}
+		eventually(t, n.client, "tcp 8.8.8.8:80", proxied)
+		check(t, n.client, "tcp [2001:db8:8::8]:80", proxied6)
+		check(t, n.client, "udp 8.8.8.8:80 5", "proxied 192.168.7.2 8.8.8.8:80 5")
+
+		// as those that forward past the network stack, these take the packets from the filters after them
+		drop, err := ebpf.NewProgram(&ebpf.ProgramSpec{
+			Type: ebpf.SchedCLS, License: "MPL-2.0", Instructions: asm.Instructions{asm.Mov.Imm(asm.R0, 2), asm.Return()},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer drop.Close()
+		qdisc := &netlink.GenericQdisc{
+			QdiscAttrs: netlink.QdiscAttrs{LinkIndex: lan.Attrs().Index, Handle: netlink.MakeHandle(0xffff, 0), Parent: netlink.HANDLE_CLSACT}, QdiscType: "clsact",
+		}
+		if err := netlink.QdiscAdd(qdisc); err != nil && !errors.Is(err, unix.EEXIST) {
+			t.Fatal(err)
+		}
+		var filters []netlink.Filter
+		for priority, protocol := range map[uint16]uint16{2: unix.ETH_P_IPV6, 3: unix.ETH_P_IP} {
+			filter := &netlink.BpfFilter{
+				FilterAttrs: netlink.FilterAttrs{LinkIndex: lan.Attrs().Index, Parent: netlink.HANDLE_MIN_INGRESS, Handle: 1, Protocol: protocol, Priority: priority},
+				Fd:          drop.FD(), Name: "tether", DirectAction: true,
+			}
+			if err := netlink.FilterAdd(filter); err != nil {
+				t.Fatal(err)
+			}
+			filters = append(filters, filter)
+		}
+		check(t, n.client, "tcp 8.8.8.8:80", proxied)
+		check(t, n.client, "tcp [2001:db8:8::8]:80", proxied6)
+		check(t, n.client, "udp [2001:db8:8::8]:80 5", "proxied [fd00:7::2] [2001:db8:8::8]:80 5")
+		for _, filter := range filters {
+			if err := netlink.FilterDel(filter); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// and off again
+		for _, rule := range rules {
+			if err := netlink.RuleDel(rule); err != nil {
+				t.Fatal(err)
+			}
+		}
+		eventually(t, n.client, "tcp 8.8.8.8:80", direct)
+		check(t, n.client, "tcp [2001:db8:8::8]:80", direct6)
+		if h.capture.hooks.has("lan0") {
+			t.Error("still attached")
+		}
+	})
+}
+
+func TestAndroidTetheredInterfaces(t *testing.T) {
+	zero, mask := uint32(0), uint32(0x10000)
+	got := androidTetheredInterfaces([]netlink.Rule{
+		{Priority: 10500, IifName: "lo", OifName: "wlan0", Table: 1030},
+		{Priority: 12000, IifName: "tun0", Table: 97},                  // out of a VPN
+		{Priority: 9000, IifName: "tun1", Goto: 9002},                  // and out of the TUN inbound
+		{Priority: 18000, IifName: "wlan2", Table: 1030},               // Android 9
+		{Priority: 21000, IifName: "rndis0", Table: 1012, Mask: &zero}, // and later
+		{Priority: 20000, Mask: &mask, Table: 97},
+		{Priority: 31000, IifName: "lo", Mask: &mask, Table: 1030},
+	})
+	if want := map[string]struct{}{"wlan2": {}, "rndis0": {}}; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestHotspot(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		n := newNetwork(t)
+		lan, err := netlink.LinkByName("lan0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listAccessPoints = func() (map[int]struct{}, error) { return map[int]struct{}{lan.Attrs().Index: {}}, nil }
+		startTestInbound(t, &Config{Hotspot: true, ExcludedSource: []string{"fd00:7::2/128"}})
+		check(t, n.client, "tcp 8.8.8.8:80", "proxied 192.168.7.2 8.8.8.8:80 to 192.168.7.2")
+		check(t, n.client, "udp 8.8.8.8:80 5", "proxied 192.168.7.2 8.8.8.8:80 5")
+		check(t, n.client, "tcp [2001:db8:8::8]:80", "direct fd00:7::2 to fd00:7::2")
+		check(t, nil, "tcp 8.8.8.8:80", "direct 203.0.113.2 to 203.0.113.2")
+
+		// it becomes part of a bridge
+		bridge := &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Name: "br0"}}
+		address, err := netlink.ParseAddr("192.168.7.1/24")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmpErr(netlink.LinkAdd(bridge), netlink.AddrDel(lan, address), netlink.LinkSetMaster(lan, bridge), setUp("br0", "192.168.7.1/24")); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, n.client, "tcp 8.8.8.8:80", "proxied 192.168.7.2 8.8.8.8:80 to 192.168.7.2")
 	})
 }
 

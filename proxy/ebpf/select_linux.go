@@ -150,6 +150,17 @@ func (c *capture) syncUsers() error {
 		excluded = append(excluded, selection.Exclude...)
 	}
 
+	if onAndroid {
+		// What it asks is for the devices of a hotspot, so it goes where their traffic does. They could not use the
+		// addresses of FakeDNS otherwise.
+		dns := androidapp.UIDRange{From: androidTetherDNS, To: androidTetherDNS}
+		if c.config.forwards() {
+			included = append(included, dns)
+		} else {
+			excluded = append(excluded, dns)
+		}
+	}
+
 	choices := userChoices(included, excluded)
 	if err := syncPrefixes(c.collection.Maps[mapUsers], c.users, choices); err != nil {
 		return errors.New("failed to choose the apps").Base(err)
