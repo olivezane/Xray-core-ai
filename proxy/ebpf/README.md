@@ -19,11 +19,11 @@ of Xray.
 - before Linux 5.9, `iptables` and its TPROXY target (kernel module `xt_TPROXY`, on OpenWrt `iptables-mod-tproxy`), and
   `ip6tables` for IPv6.
 - root, or from Linux 5.9 on `CAP_NET_ADMIN`, `CAP_BPF` and `CAP_NET_BIND_SERVICE`, the last to answer UDP from ports like
-  53 and 443.
+  53 and 443. With `CAP_NET_RAW`, apps also learn [when their UDP is blocked](#what-to-know).
   `/proc/sys/net/ipv4/conf/lo` has to be writable if `localInterfaces` is used, which it may not be in a container.
 - One eBPF inbound per network namespace. A second one fails to start.
 
-The tests pass on x86_64 with Linux 7.4.0, and an earlier state of the inbound, whose programs in the kernel are the same,
+The tests pass on x86_64 with Linux 7.4.0. An earlier state of the inbound, whose programs in the kernel differ a little,
 passed them with 4.14.200, 4.19.316, 5.4.293, 5.8.18, 5.10.262 and 6.1.195. For Android, see [below](#android).
 
 ## Configuration
@@ -97,7 +97,14 @@ it asks others is.
   `nft add rule inet filter input meta mark 0x2b0e0b1f accept`
 - **Servers go on working.** TCP is taken from the first packet of a connection on only. For UDP, who sent the first
   datagram counts: answers to clients elsewhere are not taken, until neither side sent anything for three minutes.
-- **Connections from before the start** go on as they were.
+- **Connections from before the start** go on as they were. Nobody saw who began a UDP flow then, so what an app sends is
+  taken at first, but left alone once the other side is seen to send to it directly. That goes for the first three
+  minutes, and keeps calls, games and the clients of a WireGuard server connected when Xray restarts.
+- **Blocked UDP** is reported: if a flow ends without an answer, as with an outbound that blocks, and the app sent something
+  in the last 5 seconds, it gets an ICMP port unreachable. A browser whose QUIC is blocked goes on with TCP at once. This
+  needs `CAP_NET_RAW`.
+- **Files.** Each address and port that UDP answers come from takes a socket, which all apps share. There are up to 4096, or a
+  quarter of the files that Xray may have open if that is less, and unused ones are closed after half a minute or so.
 - **Routing by `process`** costs little: the kernel side notes which process made the socket of each flow it takes, so Xray
   does not have to search the open files of every process. This needs Linux 5.9, a cgroup v2 hierarchy, and that Xray is
   not in a PID namespace of its own. Without, it works as with other inbounds.

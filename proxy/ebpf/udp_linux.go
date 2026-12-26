@@ -4,7 +4,9 @@ import (
 	"context"
 	goerrors "errors"
 	gonet "net"
+	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/xtls/xray-core/common/buf"
@@ -12,13 +14,16 @@ import (
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/pipe"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/proxy/dokodemo"
 	"github.com/xtls/xray-core/transport/internet"
 	"golang.org/x/sys/unix"
 )
 
 // udpQueueSize bounds the bytes that wait for the outbound of one session, more are dropped.
 const udpQueueSize = 256 * 1024
+
+// udpUnanswered is how recent the last datagram of a session without an answer has to be when the session ends for the app
+// to be told that there will be none. One that has not sent anything for longer does not wait for one.
+const udpUnanswered = 5 * time.Second
 
 // udpServer takes the captured datagrams of one IP version. All that come from one address and port are one session,
 // wherever they go to, and the session takes answers from anywhere, which makes the inbound a full cone NAT.
@@ -33,6 +38,7 @@ type udpServer struct {
 type udpSession struct {
 	reader *pipe.Reader
 	writer *pipe.Writer
+	last   atomic.Int64 // when the app sent something, in Unix nanoseconds
 }
 
 func (s *udpServer) serve() {
@@ -71,6 +77,7 @@ func (s *udpServer) handle(source, destination net.Destination, payload *buf.Buf
 	}
 	s.mu.Unlock()
 
+	current.last.Store(time.Now().UnixNano())
 	_ = current.writer.WriteMultiBuffer(buf.MultiBuffer{payload})
 	if !found {
 		go s.run(current, source, destination)
@@ -80,10 +87,9 @@ func (s *udpServer) handle(source, destination net.Destination, payload *buf.Buf
 func (s *udpServer) run(current *udpSession, source, destination net.Destination) {
 	h := s.handler
 	replies := &udpReplies{
-		own:    h.capture.ownConn,
-		client: source.RawNetAddr().(*net.UDPAddr),
-		remote: destination,
-		conns:  make(map[net.Destination]net.PacketConn),
+		sockets: h.capture.replies,
+		client:  addrPort(source),
+		remote:  destination,
 	}
 	if h.downlinkCounter != nil {
 		replies.count = func(n int) { h.downlinkCounter.Add(int64(n)) }
@@ -110,18 +116,21 @@ func (s *udpServer) run(current *udpSession, source, destination net.Destination
 			Writer: replies,
 		},
 	)
+	if h.ctx.Err() != nil || replies.answered.Load() || time.Since(time.Unix(0, current.last.Load())) >= udpUnanswered {
+		return
+	}
+	end() // the app may try again as soon as it knows
+	h.capture.unreachable.report(addrPort(source), addrPort(destination))
 }
 
-// udpReplies sends datagrams to a client from the addresses they come from, each of which takes a socket.
+// udpReplies sends datagrams to a client from the addresses they come from.
 type udpReplies struct {
-	own    func(net.PacketConn)
-	client *net.UDPAddr
-	remote net.Destination // of datagrams that do not say where they come from
-	count  func(int)
+	sockets *replySockets
+	client  netip.AddrPort
+	remote  net.Destination // of datagrams that do not say where they come from
+	count   func(int)
 
-	mu     sync.Mutex
-	conns  map[net.Destination]net.PacketConn
-	closed bool
+	answered, closed atomic.Bool
 }
 
 func (w *udpReplies) WriteMultiBuffer(mb buf.MultiBuffer) error {
@@ -130,16 +139,17 @@ func (w *udpReplies) WriteMultiBuffer(mb buf.MultiBuffer) error {
 		if b == nil || b.IsEmpty() {
 			continue
 		}
+		if w.closed.Load() {
+			return gonet.ErrClosed
+		}
 		from := w.remote
 		if b.UDP != nil && b.UDP.Address.Family().IsIP() {
 			from = *b.UDP
 		}
-		conn, err := w.conn(from)
+		w.answered.Store(true)
+		err := w.sockets.send(addrPort(from), w.client, b.Bytes())
 		if goerrors.Is(err, gonet.ErrClosed) {
 			return err
-		}
-		if err == nil {
-			_, err = conn.WriteTo(b.Bytes(), w.client)
 		}
 		if err != nil {
 			// one datagram is lost, as it might be anywhere on its way
@@ -153,34 +163,13 @@ func (w *udpReplies) WriteMultiBuffer(mb buf.MultiBuffer) error {
 	return nil
 }
 
-func (w *udpReplies) conn(from net.Destination) (net.PacketConn, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.closed {
-		return nil, gonet.ErrClosed
-	}
-	if conn := w.conns[from]; conn != nil {
-		return conn, nil
-	}
-	if from.Address.Family().IsIPv4() != w.remote.Address.Family().IsIPv4() {
-		return nil, errors.New("the client uses the other IP version")
-	}
-	conn, err := dokodemo.FakeUDP(&net.UDPAddr{IP: from.Address.IP(), Port: int(from.Port)}, 0)
-	if err != nil {
-		return nil, err
-	}
-	w.own(conn)
-	w.conns[from] = conn
-	return conn, nil
+func (w *udpReplies) Close() error {
+	w.closed.Store(true)
+	return nil
 }
 
-func (w *udpReplies) Close() error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.closed = true
-	for from, conn := range w.conns {
-		_ = conn.Close()
-		delete(w.conns, from)
-	}
-	return nil
+// addrPort returns the address and port of d, which has an IP.
+func addrPort(d net.Destination) netip.AddrPort {
+	addr, _ := netip.AddrFromSlice(d.Address.IP())
+	return netip.AddrPortFrom(addr.Unmap(), uint16(d.Port))
 }

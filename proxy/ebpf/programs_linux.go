@@ -151,20 +151,27 @@ func (c *capture) program(name string, linkHeader bool) *ebpf.Program {
 
 // settings is struct settings of capture.c.
 type settings struct {
+	Started              uint64
 	Mark, Owner          uint32
 	TCP, UDP, IPv6, DNS  bool
 	Users, OnlyUsers     bool
 	Sources, OnlySources bool
 	Ports                bool
 	UDPMask              uint8
-	_                    [2]uint8
+	_                    [6]uint8
 }
 
 func (c *capture) updateSettings(ipv6 bool) error {
 	config := c.config
 	// packages are chosen by users too
 	packages := onAndroid && config.choosesPackages()
+	var now unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
+		return errors.New("failed to read the clock").Base(err)
+	}
 	err := c.collection.Maps[mapSettings].Put(uint32(0), settings{
+		Started: uint64(now.Nano()),
+
 		Mark:  captureMark,
 		Owner: c.owner,
 		TCP:   net.HasNetwork(c.config.Networks, net.Network_TCP),
