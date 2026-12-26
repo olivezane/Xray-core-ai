@@ -91,7 +91,8 @@ func isolate(t *testing.T) bool {
 
 // helper is what an app does, as the user in "as <user> ..." if there is one: "tcp <address>" and "udp <address> <size>" print the answer they get, "udpany" is udp
 // with a socket that is not connected, and prints two answers with where they came from. "tcpbound" is tcp with a socket
-// that is bound to wan0. "udpfrom <port> <address>" is udp from that port. "serve <address>..." is a server at each.
+// that is bound to wan0. "udpfrom <port> <address>" is udp from that port. "udpsend <port> <address>" sends
+// from that port to there until it is killed. "serve <address>..." is a server at each.
 // Servers are not in this process as well: before Linux 5.6 or so, the cookies that tell its sockets apart are only
 // unique in a network namespace.
 func helper(args []string) error {
@@ -184,6 +185,24 @@ func helper(args []string) error {
 			fmt.Print(string(b[:n]), " from ", from, "; ")
 		}
 		return nil
+	case "udpsend":
+		port, err := strconv.Atoi(args[1])
+		if err != nil {
+			return err
+		}
+		to, err := net.ResolveUDPAddr("udp", args[2])
+		if err != nil {
+			return err
+		}
+		conn, err := net.DialUDP("udp", &net.UDPAddr{Port: port}, to)
+		if err != nil {
+			return err
+		}
+		fmt.Println("ready")
+		for {
+			_, _ = conn.Write([]byte("hello"))
+			time.Sleep(20 * time.Millisecond)
+		}
 	case "serve":
 		for _, address := range args[1:] {
 			if err := serve(address); err != nil {
@@ -231,6 +250,9 @@ func serve(address string) error {
 
 type testDispatcher struct{}
 
+// blockedPort is where UDP gets no answer, as with an outbound that blocks.
+const blockedPort = 4433
+
 func (testDispatcher) Dispatch(context.Context, xnet.Destination) (*buf.Link, error) {
 	panic("not used")
 }
@@ -245,6 +267,9 @@ func (testDispatcher) DispatchLink(ctx context.Context, destination xnet.Destina
 	source := session.InboundFromContext(ctx).Source.Address
 	if destination.Network == xnet.Network_TCP {
 		return link.Writer.WriteMultiBuffer(buf.MergeBytes(nil, fmt.Appendf(nil, "proxied %v %v\n", source, destination.NetAddr())))
+	}
+	if destination.Port == blockedPort {
+		return nil
 	}
 	for {
 		mb, err := link.Reader.ReadMultiBuffer()
@@ -437,8 +462,14 @@ func check(t *testing.T, ns *namespace, args, want string) {
 
 func startTestServer(t *testing.T, ns *namespace, addresses string) {
 	t.Helper()
+	startApp(t, ns, "serve "+addresses)
+}
+
+// startApp starts a helper process that runs until the end of the test, and waits until it is ready.
+func startApp(t *testing.T, ns *namespace, args string) {
+	t.Helper()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), helperEnv+"=serve "+addresses)
+	cmd.Env = append(os.Environ(), helperEnv+"="+args)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -625,6 +656,164 @@ func TestForward(t *testing.T) {
 		check(t, n.client, "tcp 8.8.8.8:80", "direct 192.168.7.2 to 192.168.7.2")
 		checkClean(t)
 	})
+}
+
+// TestBlockedUDP has the app learn at once that there will be no answer, instead of waiting for one.
+func TestBlockedUDP(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		n := newNetwork(t)
+		startTestInbound(t, &Config{LocalInterfaces: []string{AutoInterface}, ForwardInterfaces: []string{"lan0"}})
+		for _, ns := range []*namespace{nil, n.client} {
+			for _, address := range []string{"8.8.8.8:4433", "[2001:db8:8::8]:4433"} {
+				if got := app(t, ns, "udp "+address+" 5"); !strings.Contains(got, "connection refused") {
+					t.Errorf("%s: got %q", address, got)
+				}
+			}
+			check(t, ns, "udp 8.8.8.8:80 5", map[bool]string{true: "proxied 203.0.113.2 8.8.8.8:80 5", false: "proxied 192.168.7.2 8.8.8.8:80 5"}[ns == nil])
+		}
+	})
+}
+
+// TestUDPFromBefore has flows that both sides send in when the inbound starts, which go on as they were.
+func TestUDPFromBefore(t *testing.T) {
+	testEveryWay(t, func(t *testing.T) {
+		n := newNetwork(t)
+		type flow struct {
+			ns        *namespace
+			near, far string
+		}
+		flows := []flow{
+			{nil, "203.0.113.2:5555", "8.8.8.8:5001"},
+			{nil, "[2001:db8:1::2]:5556", "[2001:db8:8::8]:5002"},
+			{n.client, "192.168.7.2:5557", "8.8.8.8:5003"},
+			{n.client, "[fd00:7::2]:5558", "[2001:db8:8::8]:5004"},
+		}
+		received := make([]atomic.Int64, len(flows))
+		var silent atomic.Bool
+		for i, f := range flows {
+			var conn net.PacketConn
+			n.internet.run(t, func() (err error) {
+				conn, err = net.ListenPacket("udp", f.far)
+				return err
+			})
+			t.Cleanup(func() { _ = conn.Close() })
+			near := net.UDPAddrFromAddrPort(netip.MustParseAddrPort(f.near))
+			go func() {
+				b := make([]byte, 100)
+				for {
+					if _, _, err := conn.ReadFrom(b); err != nil {
+						return
+					}
+					received[i].Add(1)
+				}
+			}()
+			go func() {
+				for t.Context().Err() == nil {
+					if !silent.Load() {
+						_, _ = conn.WriteTo([]byte("hello"), near)
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+			}()
+			startApp(t, f.ns, fmt.Sprint("udpsend ", near.Port, " ", f.far))
+		}
+		arrives := func(want bool) {
+			t.Helper()
+			time.Sleep(300 * time.Millisecond) // until it is settled
+			for i := range received {
+				received[i].Store(0)
+			}
+			time.Sleep(300 * time.Millisecond)
+			for i, f := range flows {
+				if got := received[i].Load(); (got > 0) != want {
+					t.Errorf("%s received %d datagrams from %s, want any: %v", f.far, got, f.near, want)
+				}
+			}
+		}
+		arrives(true)
+		config := &Config{LocalInterfaces: []string{AutoInterface}, ForwardInterfaces: []string{"lan0"}}
+		h := startTestInbound(t, config)
+		arrives(true)
+		if err := h.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// what began under the inbound stays with it, even if the other side finds a way past it later
+		silent.Store(true)
+		h = startTestInbound(t, config)
+		arrives(false)
+		var s settings
+		if err := h.capture.collection.Maps[mapSettings].Lookup(uint32(0), &s); err != nil {
+			t.Fatal(err)
+		}
+		s.Started = 0
+		if err := h.capture.collection.Maps[mapSettings].Put(uint32(0), s); err != nil {
+			t.Fatal(err)
+		}
+		silent.Store(false)
+		arrives(false)
+	})
+}
+
+// TestManyAnswers has one app hear from more addresses than there may be sockets for.
+func TestManyAnswers(t *testing.T) {
+	if !isolate(t) {
+		return
+	}
+	if err := setUp("lo"); err != nil {
+		t.Fatal(err)
+	}
+	app, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	client := app.LocalAddr().(*net.UDPAddr).AddrPort()
+	s := &replySockets{own: func(xnet.PacketConn) {}, limit: 10, idle: 200 * time.Millisecond}
+	count := func() int {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if len(s.sockets) != s.recent.Len() {
+			t.Fatal(len(s.sockets), " sockets, but ", s.recent.Len(), " in order")
+		}
+		return len(s.sockets)
+	}
+	answer := func(from netip.AddrPort) {
+		t.Helper()
+		if err := s.send(from, client, []byte("hello")); err != nil {
+			t.Fatal(err)
+		}
+		_ = app.SetReadDeadline(time.Now().Add(time.Second))
+		if _, got, err := app.ReadFromUDPAddrPort(make([]byte, 10)); err != nil || got != from {
+			t.Fatal("from ", got, ", want ", from, ": ", err)
+		}
+	}
+	first := netip.MustParseAddrPort("8.8.8.8:53")
+	answer(first)
+	kept := s.sockets[first]
+	for i := range 100 {
+		answer(netip.AddrPortFrom(netip.AddrFrom4([4]byte{9, 9, 9, byte(i)}), 1000))
+		answer(first)
+	}
+	if s.sockets[first] != kept {
+		t.Error("the socket that is used most was replaced")
+	}
+	if n := count(); n != 10 {
+		t.Error(n, " sockets")
+	}
+	for deadline := time.Now().Add(5 * time.Second); count() > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("idle sockets stay")
+		}
+	}
+	answer(first)
+	_ = s.Close()
+	if n := count(); n != 0 {
+		t.Error(n, " sockets are left")
+	}
+	if err := s.send(first, client, []byte("hello")); !errors.Is(err, net.ErrClosed) {
+		t.Error("sent after the end: ", err)
+	}
 }
 
 // TestOneInterface has the host as a gateway beside the one of the network, with one interface for all.

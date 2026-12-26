@@ -58,6 +58,7 @@ char LICENSE[] SEC("license") = "Dual MPL/GPL";
 #define MOVED 0x0b1f
 
 struct settings {
+	__u64 started; // when the inbound did, as bpf_ktime_get_ns has it
 	__u32 mark;  // of captured packets
 	__u32 owner; // the process that is Xray, as in socket_owners
 	bool tcp;    // what is captured
@@ -215,11 +216,12 @@ struct flow_key {
 struct udp_flow {
 	__u64 seen;
 	__u64 captured;
-	__u64 cookie; // of the socket on this host that began it, if it was captured there
+	__u64 cookie; // of the socket on this host that it is about, 0 if it is about any or another host
 };
 
 // Who sent the first datagram decides about a UDP flow: what an app begins is captured, what comes in from
-// elsewhere, to a server on this host or behind it, is not, nor are the answers to it.
+// elsewhere, to a server on this host or behind it, is not, nor are the answers to it. See do_track for flows from before
+// the inbound started.
 struct {
 	__uint(type, BPF_MAP_TYPE_LRU_HASH);
 	__uint(max_entries, 65536);
@@ -566,9 +568,10 @@ static __always_inline bool udp_captured(struct __sk_buff *skb, const struct set
 	__u64 cookie = side == LOCAL ? bpf_get_socket_cookie(skb) : 0;
 	struct udp_flow *flow = bpf_map_lookup_elem(&udp_flows, &key);
 
-	// Another app may get the port soon after, which is another flow then.
+	// Another app may get the port soon after, which is another flow then, unless the other side began this one.
 	// seen may be a little ahead of now, if another CPU wrote it.
-	if (flow && (__s64)(now - flow->seen) < UDP_FLOW_TIMEOUT && (!flow->captured || flow->cookie == cookie)) {
+	if (flow && (__s64)(now - flow->seen) < UDP_FLOW_TIMEOUT &&
+	    (flow->cookie == cookie || (!flow->captured && !flow->cookie))) {
 		if ((__s64)(now - flow->seen) > SECOND)
 			flow->seen = now;
 		return flow->captured;
@@ -729,6 +732,11 @@ static __always_inline int do_track(struct __sk_buff *skb, const struct settings
 	if (flow && (__s64)(now - flow->seen) < UDP_FLOW_TIMEOUT) {
 		if ((__s64)(now - flow->seen) > SECOND)
 			flow->seen = now;
+		// What is captured gets its answers from Xray. If the other side sends any past it, it knows the app from
+		// before the inbound started, when nobody saw who began the flow: that socket is left alone from here on.
+		// Later that would let the other side undo the capture.
+		if (flow->captured && (__s64)(now - s->started) < UDP_FLOW_TIMEOUT)
+			flow->captured = 0;
 		return TC_ACT_UNSPEC;
 	}
 

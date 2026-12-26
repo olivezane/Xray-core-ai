@@ -48,8 +48,12 @@ type capture struct {
 	collection *ebpf.Collection
 	tcp        []*net.TCPListener
 	udp        []*net.UDPConn
+	replies    *replySockets
 	hooks      *hooks
-	tproxies   []*tproxy // if the kernel is without steer
+
+	unreachable *unreachable
+
+	tproxies []*tproxy // if the kernel is without steer
 
 	// owner is what the programs know the sockets of this process by. markSockets is whether they have to be told
 	// which those are, see recognizeOwnSockets.
@@ -106,6 +110,11 @@ func startCapture(ctx context.Context, config *Config) (_ *capture, err error) {
 	if err := c.updateSettings(ipv6); err != nil {
 		return nil, err
 	}
+
+	c.replies = newReplySockets(c.ownConn)
+	c.onClose(c.replies.Close)
+	c.unreachable = newUnreachable(ctx, ipv6)
+	c.onClose(c.unreachable.Close)
 
 	c.hooks = newHooks(c)
 	c.onClose(c.hooks.Close)
