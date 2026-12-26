@@ -113,6 +113,8 @@ type Firewall struct {
 	delay    *Range
 	logLevel *log.Severity
 	reply    []byte
+	// httpReply is whether reply is HTTP, which says nothing to who sent UDP
+	httpReply bool
 }
 
 // Handler handles Freedom connections.
@@ -139,6 +141,7 @@ func buildRule(config *FirewallConfig) (*Firewall, error) {
 			var data bytes.Buffer
 			common.Must(http403response.Write(&data))
 			rule.reply = data.Bytes()
+			rule.httpReply = true
 		case "custom":
 			rule.reply = config.Reply.CustomResponseData
 		default:
@@ -334,7 +337,7 @@ func (h *Handler) blackhole(ctx context.Context, input buf.Reader, output buf.Wr
 	delay := rule.blockDuration()
 	rule.log(ctx, "target blocked by a firewall rule: ", *dest, ", blackholing connection for ", delay)
 	defer common.Close(output)
-	if len(rule.reply) > 0 {
+	if len(rule.reply) > 0 && !(rule.httpReply && dest.Network == net.Network_UDP) {
 		mbc := buf.MultiBufferContainer{}
 		common.Must2(mbc.Write(rule.reply))
 		output.WriteMultiBuffer(mbc.MultiBuffer)

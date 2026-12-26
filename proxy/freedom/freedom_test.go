@@ -84,3 +84,19 @@ func TestFirewallReply(t *testing.T) {
 		})
 	}
 }
+
+// An app that sent UDP cannot make anything of an HTTP response, and has not been answered then, which inbounds report.
+func TestNoHTTPReplyOverUDP(t *testing.T) {
+	rule, err := buildRule(&FirewallConfig{Action: RuleAction_Block, Delay: &Range{}, Reply: &Reply{Type: "http"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	dest := net.UDPDestination(net.LocalHostIP, 443)
+	if err := new(Handler).blackhole(context.Background(), buf.NewReader(bytes.NewReader(nil)), &buf.BufferToBytesWriter{Writer: &output}, rule, &dest); err != nil {
+		t.Fatal(err)
+	}
+	if output.Len() > 0 {
+		t.Fatalf("replied %q", output.String())
+	}
+}
