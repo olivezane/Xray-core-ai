@@ -89,11 +89,14 @@ func executeWatch(cmd *base.Command, args []string) {
 		if !filter.match(msg) {
 			continue
 		}
+		line := ""
 		if apiJSON {
-			fmt.Println(decisionJSON(time.Now(), msg))
+			line = decisionJSON(time.Now(), msg)
 		} else {
-			fmt.Println(formatDecision(time.Now(), msg))
+			line = formatDecision(time.Now(), msg)
 		}
+		_, err = fmt.Println(line)
+		base.CheckWrite(err)
 	}
 }
 

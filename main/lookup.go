@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	gonet "net"
 	"os"
 	"sort"
@@ -13,6 +14,7 @@ import (
 
 	appdns "github.com/xtls/xray-core/app/dns"
 	dns "github.com/xtls/xray-core/app/dns/types"
+	applog "github.com/xtls/xray-core/app/log"
 	"github.com/xtls/xray-core/app/proxyman"
 	"github.com/xtls/xray-core/app/router"
 	routercommand "github.com/xtls/xray-core/app/router/command"
@@ -23,6 +25,7 @@ import (
 	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf/source"
 	"github.com/xtls/xray-core/main/commands/base"
@@ -132,8 +135,7 @@ func executeLookup(cmd *base.Command, args []string) {
 	source.SetDefaultPolicy(source.Policy{Extensions: source.ConfigExtensions})
 	targets, err := lookupTargets(args)
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(2)
+		usageError(cmd, "%v", err)
 	}
 	network := net.Network_TCP
 	switch strings.ToLower(*lookupNetwork) {
@@ -141,39 +143,33 @@ func executeLookup(cmd *base.Command, args []string) {
 	case "udp":
 		network = net.Network_UDP
 	default:
-		fmt.Println("Unsupported network:", *lookupNetwork)
-		os.Exit(2)
+		usageError(cmd, "unsupported network %q", *lookupNetwork)
 	}
 	if *lookupPort < 1 || *lookupPort > 65535 {
-		fmt.Println("Illegal port:", *lookupPort)
-		os.Exit(2)
+		usageError(cmd, "illegal port %d", *lookupPort)
 	}
 	for name, value := range map[string]string{"-source": *lookupSource, "-local": *lookupLocal} {
 		if value != "" && net.ParseIP(value) == nil {
-			fmt.Println("Illegal "+name+" IP:", value)
-			os.Exit(2)
+			usageError(cmd, "illegal %s IP %q", name, value)
 		}
 	}
 	attrs, err := lookupAttributes()
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(2)
+		usageError(cmd, "%v", err)
 	}
-	if *lookupJSON {
-		// Keep stdout parseable: config loading and DNS decisions log to stderr.
-		log.RegisterHandler(log.NewLogger(log.CreateStderrLogWriter()))
-	}
+	// Only results go to stdout, as with run -dump and convert.
+	log.ReplaceWithSeverityLogger(log.Severity_Warning)
 
 	c, err := core.LoadConfig(getConfigFormat(), getConfigFilePath(true))
 	if err != nil {
-		fmt.Println("Failed to load config:", err)
-		os.Exit(1)
+		base.Fatalf("failed to load config: %s", err)
 	}
+	silenceInstanceLog(c)
 	inst, err := core.New(c)
 	if err != nil {
-		fmt.Println("Failed to create instance:", err)
-		os.Exit(1)
+		base.Fatalf("failed to create instance: %s", err)
 	}
+	log.ReplaceWithSeverityLogger(log.Severity_Warning) // the instance put its own in place
 	defer inst.Close()
 	if *lookupInbound != "" {
 		found := false
@@ -185,8 +181,7 @@ func executeLookup(cmd *base.Command, args []string) {
 		}
 		if !found {
 			inst.Close()
-			fmt.Println("Unknown inbound tag:", *lookupInbound)
-			os.Exit(2)
+			usageError(cmd, "unknown inbound tag %q", *lookupInbound)
 		}
 	}
 	// Scripts are compiled when their component starts. Start only those two:
@@ -195,13 +190,11 @@ func executeLookup(cmd *base.Command, args []string) {
 		dnsClient, ok := inst.DNS.(*appdns.DNS)
 		if !ok {
 			inst.Close()
-			fmt.Println("Failed to initialize DNS script: no DNS")
-			os.Exit(1)
+			base.Fatalf("failed to initialize DNS script: no DNS")
 		}
 		if err := dnsClient.Start(); err != nil {
 			inst.Close()
-			fmt.Println("Failed to initialize DNS script:", err)
-			os.Exit(1)
+			base.Fatalf("failed to initialize DNS script: %s", err)
 		}
 	}
 	if rc := routerConfig(c); rc != nil && rc.GetScript() != "" {
@@ -209,31 +202,46 @@ func executeLookup(cmd *base.Command, args []string) {
 		r := inst.Router
 		if r == nil {
 			inst.Close()
-			fmt.Println("Failed to initialize routing script: no router")
-			os.Exit(1)
+			base.Fatalf("failed to initialize routing script: no router")
 		}
 		if err := r.Start(); err != nil {
 			inst.Close()
-			fmt.Println("Failed to initialize routing script:", err)
-			os.Exit(1)
+			base.Fatalf("failed to initialize routing script: %s", err)
 		}
 	}
 
-	encoder := json.NewEncoder(os.Stdout)
+	out := bufio.NewWriter(os.Stdout)
+	encoder := json.NewEncoder(out)
 	encoder.SetEscapeHTML(false)
 	for i, target := range targets {
 		result := lookup(inst, c, target, network, attrs)
 		if *lookupJSON {
-			if err := encoder.Encode(result); err != nil {
-				fmt.Println("Failed to write json:", err)
-				os.Exit(1)
+			base.CheckWrite(encoder.Encode(result))
+		} else {
+			if i > 0 {
+				fmt.Fprintln(out)
 			}
-			continue
+			result.print(out)
 		}
-		if i > 0 {
-			fmt.Println()
+		base.CheckWrite(out.Flush())
+	}
+}
+
+// usageError reports a mistake on the command line and exits with code 2.
+func usageError(cmd *base.Command, format string, args ...any) {
+	base.Errorf(format, args...)
+	cmd.Usage()
+}
+
+// silenceInstanceLog keeps the instance from logging to stdout or to the log
+// files of the config: those belong to the Xray that runs with it.
+func silenceInstanceLog(c *core.Config) {
+	for i, app := range c.App {
+		if inst, err := app.GetInstance(); err == nil {
+			if _, ok := inst.(*applog.Config); ok {
+				c.App[i] = serial.ToTypedMessage(&applog.Config{})
+			}
 		}
-		result.print()
 	}
 }
 
@@ -596,11 +604,11 @@ func unverifiableRules(rc *router.Config) []int {
 	return indices
 }
 
-func (r *lookupResult) print() {
-	fmt.Printf("target:   %s/%s\n", gonet.JoinHostPort(r.Target, strconv.Itoa(r.Port)), r.Network)
+func (r *lookupResult) print(w io.Writer) {
+	fmt.Fprintf(w, "target:   %s/%s\n", gonet.JoinHostPort(r.Target, strconv.Itoa(r.Port)), r.Network)
 	switch {
 	case r.PickError != "":
-		fmt.Println("rule:     pick failed: " + r.PickError)
+		fmt.Fprintln(w, "rule:     pick failed: "+r.PickError)
 	case r.Rule != nil:
 		line := fmt.Sprintf("rule:     #%d", r.Rule.Index)
 		if r.Rule.Tag != "" {
@@ -609,17 +617,17 @@ func (r *lookupResult) print() {
 		if r.Rule.Match != "" {
 			line += " " + r.Rule.Match
 		}
-		fmt.Println(line)
+		fmt.Fprintln(w, line)
 	default:
-		fmt.Println("rule:     none (no rule matched)")
+		fmt.Fprintln(w, "rule:     none (no rule matched)")
 	}
 	if b := r.Balancer; b != nil {
 		line := fmt.Sprintf("balancer: %s (strategy=%s", b.Tag, b.Strategy)
 		if b.Fallback != "" {
 			line += ", fallback=" + b.Fallback
 		}
-		fmt.Println(line + ")")
-		fmt.Println("members:  " + strings.Join(b.Members, ", "))
+		fmt.Fprintln(w, line+")")
+		fmt.Fprintln(w, "members:  "+strings.Join(b.Members, ", "))
 	}
 	if r.Outbound != "" || r.OutboundState != "" {
 		tag := r.Outbound
@@ -627,59 +635,59 @@ func (r *lookupResult) print() {
 			tag = "<untagged>"
 		}
 		if r.OutboundState != "" {
-			fmt.Printf("outbound: %s (%s)\n", tag, r.OutboundState)
+			fmt.Fprintf(w, "outbound: %s (%s)\n", tag, r.OutboundState)
 		} else {
-			fmt.Println("outbound: " + tag)
+			fmt.Fprintln(w, "outbound: "+tag)
 		}
 	}
 	if len(r.Resolved) > 0 {
-		fmt.Println("resolved: " + strings.Join(r.Resolved, ", "))
+		fmt.Fprintln(w, "resolved: "+strings.Join(r.Resolved, ", "))
 	}
 	if f := r.Final; f != nil {
 		switch {
 		case f.Default && f.Inbound == "vless-reverse":
-			fmt.Println("firewall: blocked by the implicit rule of a vless-reverse inbound (all destinations)")
+			fmt.Fprintln(w, "firewall: blocked by the implicit rule of a vless-reverse inbound (all destinations)")
 		case f.Default:
-			fmt.Printf("firewall: blocked by the implicit rule of a %s inbound (private IP)\n", f.Inbound)
+			fmt.Fprintf(w, "firewall: blocked by the implicit rule of a %s inbound (private IP)\n", f.Inbound)
 		case f.Index < 0:
-			fmt.Printf("firewall: passes %d firewall rules\n", f.Total)
+			fmt.Fprintf(w, "firewall: passes %d firewall rules\n", f.Total)
 		case f.Block:
-			fmt.Printf("firewall: blocked by firewall rule #%d%s\n", f.Index, ofOutbound(r.Outbound))
+			fmt.Fprintf(w, "firewall: blocked by firewall rule #%d%s\n", f.Index, ofOutbound(r.Outbound))
 		default:
-			fmt.Printf("firewall: allowed by firewall rule #%d%s\n", f.Index, ofOutbound(r.Outbound))
+			fmt.Fprintf(w, "firewall: allowed by firewall rule #%d%s\n", f.Index, ofOutbound(r.Outbound))
 		}
 	}
 	if d := r.DNS; d != nil {
 		if len(d.Rules) > 0 {
-			fmt.Println("dns rule: " + strings.Join(d.Rules, ", "))
+			fmt.Fprintln(w, "dns rule: "+strings.Join(d.Rules, ", "))
 		}
 		switch {
 		case d.StaticError != "":
-			fmt.Println("dns:      static hosts -> " + d.StaticError + " (no upstream query)")
+			fmt.Fprintln(w, "dns:      static hosts -> "+d.StaticError+" (no upstream query)")
 		case len(d.Hosts) > 0 && allIPs(d.Hosts):
-			fmt.Println("dns:      static hosts -> " + strings.Join(d.Hosts, ", ") + " (no upstream query)")
+			fmt.Fprintln(w, "dns:      static hosts -> "+strings.Join(d.Hosts, ", ")+" (no upstream query)")
 		default:
 			if d.QueryDomain != "" {
-				fmt.Println("dns:      static hosts replaced the domain with " + d.QueryDomain)
+				fmt.Fprintln(w, "dns:      static hosts replaced the domain with "+d.QueryDomain)
 			}
 			line := "dns:      " + strings.Join(d.Servers, ", ")
 			if d.QueryStrategy != "" {
 				line += " (" + d.QueryStrategy + ")"
 			}
-			fmt.Println(line)
+			fmt.Fprintln(w, line)
 		}
 		if d.FakeIP {
-			fmt.Println("note:     fakeip answers take part in IP-based routing too")
+			fmt.Fprintln(w, "note:     fakeip answers take part in IP-based routing too")
 		}
 	}
 	switch {
 	case r.AnswerErr != "":
-		fmt.Println("answers:  failed: " + r.AnswerErr)
+		fmt.Fprintln(w, "answers:  failed: "+r.AnswerErr)
 	case len(r.Answers) > 0:
-		fmt.Println("answers:  " + strings.Join(r.Answers, ", "))
+		fmt.Fprintln(w, "answers:  "+strings.Join(r.Answers, ", "))
 	}
 	for _, note := range r.Notes {
-		fmt.Println("note:     " + note)
+		fmt.Fprintln(w, "note:     "+note)
 	}
 }
 

@@ -124,6 +124,14 @@ end`
   "routing": {"script": ` + mustMarshalString(script) + `},
   "outbounds": [{"protocol": "freedom", "tag": "direct"}, {"protocol": "blackhole", "tag": "block"}]
 }`
+	// The logs of the config belong to the Xray that runs with it.
+	accessLog := filepath.Join(dir, "access.log")
+	logging := filepath.Join(dir, "logging.json")
+	loggingBody := `{
+  "log": {"loglevel": "debug", "access": ` + mustMarshalString(accessLog) + `},
+  "dns": {"hosts": {"host.test": "203.0.113.9"}},
+  "outbounds": [{"protocol": "freedom", "tag": "direct"}]
+}`
 	// A diagnosis routes no connection, so it must not notify the webhook.
 	var webhookEvents atomic.Int32
 	webhookServer := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -141,7 +149,7 @@ end`
 		config: body, balancer: balancerBody, final: finalBody, server: serverBody, list: listBody,
 		script: scriptBody, scriptConfig: scriptConfigBody, untagged: untaggedBody, replace: replaceBody,
 		replaceServers: replaceServersBody, dnsScript: dnsScriptBody, dnsScriptConfig: dnsScriptConfigBody,
-		webhook: webhookBody,
+		webhook: webhookBody, logging: loggingBody,
 	}
 	for path, payload := range fixtures {
 		if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
@@ -288,6 +296,23 @@ end`
 			json: true,
 		},
 		{
+			name: "json batch with a debug log",
+			args: []string{"lookup", "-c", logging, "-json", "-resolve", "-f", list},
+			json: true,
+		},
+		{
+			name:      "text with a debug log",
+			args:      []string{"lookup", "-c", logging, "-resolve", "host.test"},
+			wants:     []string{"answers:  203.0.113.9"},
+			wantsNone: []string{"[Info]", "[Debug]"},
+		},
+		{
+			name:  "no config",
+			args:  []string{"lookup", "-c", filepath.Join(dir, "missing.json"), "www.baidu.cn"},
+			wants: []string{"failed to load config"},
+			code:  1,
+		},
+		{
 			name: "routing script",
 			args: []string{"lookup", "-c", scriptConfig, "www.example.com"},
 			wants: []string{
@@ -371,6 +396,12 @@ end`
 			if code := cmd.ProcessState.ExitCode(); code != tc.code {
 				t.Fatalf("exit code = %d, want %d: %v\n%s", code, tc.code, err, output)
 			}
+			if tc.code != 0 && stdout.Len() > 0 {
+				t.Errorf("an error left output on stdout:\n%s", stdout.String())
+			}
+			if tc.code == 2 && !strings.Contains(stderr.String(), "usage: ") {
+				t.Errorf("no usage on stderr:\n%s", stderr.String())
+			}
 			for _, want := range tc.wants {
 				if !strings.Contains(output, want) {
 					t.Errorf("output missing %q:\n%s", want, output)
@@ -395,6 +426,9 @@ end`
 				}
 			}
 		})
+	}
+	if _, err := os.Stat(accessLog); !os.IsNotExist(err) {
+		t.Errorf("lookup touched the access log of the config: %v", err)
 	}
 	// The lookup process has exited, so any event it sent has arrived.
 	if n := webhookEvents.Load(); n != 0 {
