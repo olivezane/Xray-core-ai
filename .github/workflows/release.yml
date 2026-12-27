@@ -127,6 +127,7 @@ jobs:
           [ -n "$_NAME" ] || _NAME=$(jq ".[\"$GOOS-$GOARCH\"].friendlyName" -r < .github/build/friendly-filenames.json)
           echo "GOOS: $GOOS, GOARCH: $GOARCH, RELEASE_NAME: $_NAME"
           echo "ASSET_NAME=$_NAME" >> $GITHUB_ENV
+          echo "SHORT_SHA=${GITHUB_SHA::8}" >> $GITHUB_ENV
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -204,7 +205,7 @@ jobs:
       - name: Upload files to Artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: Xray-${{ env.ASSET_NAME }}
+          name: Xray-${{ env.ASSET_NAME }}-${{ env.SHORT_SHA }}
           path: |
             ./build_assets/*
 
@@ -295,6 +296,7 @@ jobs:
             echo "GOOS: $GOOS, GOARCH: $GOARCH, RELEASE_NAME: $_NAME"
           fi
           echo "ASSET_NAME=$_NAME" >> $GITHUB_ENV
+          echo "SHORT_SHA=${GITHUB_SHA::8}" >> $GITHUB_ENV
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -358,7 +360,7 @@ jobs:
       - name: Upload files to Artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: Xray-${{ env.ASSET_NAME }}
+          name: Xray-${{ env.ASSET_NAME }}-${{ env.SHORT_SHA }}
           path: |
             ./build_assets/*
 
