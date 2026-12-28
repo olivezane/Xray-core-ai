@@ -43,6 +43,8 @@ const (
 	tcpStamps = 12
 	// tcpOpening is how many connections that the other side opens can be waiting for the answer to their SYN-ACK
 	tcpOpening = 65535
+	// tcpDeclining is how many of them can be waiting to be refused. More are refused at once
+	tcpDeclining = 4096
 	// tcpStart is how many segments are sent before any of them is acknowledged
 	tcpStart = 10
 	// tcpSegment is the largest payload of a segment that the tun splits by itself,
@@ -150,6 +152,10 @@ type tcpConn struct {
 	writable sync.Cond
 
 	established bool
+	// undecided is set until it is known that the connection is not refused: its SYN is not answered before that.
+	// declineAt is when it is refused, once that is known
+	undecided bool
+	declineAt time.Time
 	// opened is there while DialTCP waits for the answer to its SYN, and closed when that wait is over
 	opened chan struct{}
 	// closed is set when Close is called
@@ -319,6 +325,34 @@ func (s *stack) DialTCP(ctx context.Context, remote netip.AddrPort) (net.Conn, e
 	return c, nil
 }
 
+// decide answers the SYN of the other side, or refuses the connection if it goes nowhere
+func (c *tcpConn) decide() {
+	delay, refused := c.stack.preMatch(c.src, c.dst, nil)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case c.err != nil:
+		// the other side has given it up, or the stack is closed
+	case !refused:
+		c.undecided = false
+		c.timedAt = time.Now()
+		c.sendSyn()
+		c.arm(tcpTick)
+	case delay <= 0 || c.stack.declining.Load() >= tcpDeclining:
+		c.decline()
+	default:
+		c.stack.declining.Add(1)
+		c.declineAt = time.Now().Add(delay)
+		c.arm(delay)
+	}
+}
+
+// decline refuses a connection whose SYN was not answered, as a host does whose port is closed. c.mu is held
+func (c *tcpConn) decline() {
+	c.stack.refuse(c.flow, segment{seq: c.rcvNxt - 1, flags: tcpSyn})
+	c.abort(errTCPRefused)
+}
+
 // header writes the headers of a segment with size bytes of payload into b and returns their size.
 // The checksum of the segment is left to write. c.mu is held
 func (c *tcpConn) header(b []byte, seq uint32, flags byte, options []byte, size int) int {
@@ -483,6 +517,20 @@ func (c *tcpConn) input(s segment) bool {
 			c.opened = nil
 			c.sendAck()
 		}
+		return true
+	}
+	if c.undecided {
+		switch {
+		case s.flags&tcpRst != 0:
+			if s.seq == c.rcvNxt {
+				c.abort(errTCPReset)
+			}
+		case s.flags&(tcpSyn|tcpAck) == tcpSyn && s.seq+1 != c.rcvNxt:
+			// the other side has given this one up and opens another
+			c.abort(errTCPReset)
+			return false
+		}
+		// a SYN that is sent again waits as the first one does
 		return true
 	}
 	if s.flags&tcpRst != 0 {
@@ -979,6 +1027,15 @@ func (c *tcpConn) tick() {
 	defer c.mu.Unlock()
 	c.armed = false
 	if c.err != nil {
+		return
+	}
+	if c.undecided {
+		// a tick may come early, and the clock does not go as far ahead as every delay
+		if left := time.Until(c.declineAt); left > 0 {
+			c.arm(left)
+		} else {
+			c.decline()
+		}
 		return
 	}
 	if c.rcvAcked != c.rcvNxt {

@@ -389,6 +389,11 @@ func (d *DefaultDispatcher) sniff(ctx context.Context, cReader *cachedReader, me
 			}
 		}
 	}()
+	return joinSniffed(metaresult, metadataErr, contentResult, contentErr)
+}
+
+// joinSniffed is the result of sniffing from that of the metadata and that of the content.
+func joinSniffed(metaresult SniffResult, metadataErr error, contentResult SniffResult, contentErr error) (SniffResult, error) {
 	if contentErr != nil && metadataErr == nil {
 		return metaresult, nil
 	}
@@ -456,16 +461,22 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 		routeDesc = describeRoute(decisions.ByDefault, "", -1)
 		d.publishDecision(routingLink, decisions.ByDefault, handler.Tag(), nil, false)
 	}
-	if tag := handler.Tag(); tag != "" {
+	ob.Tag = handler.Tag()
+	logRoute(ctx, destination, inTag, handler.Tag(), routeDesc)
+	handler.Dispatch(ctx, link)
+}
+
+// logRoute writes the routing line of the error log and the line of the access log.
+func logRoute(ctx context.Context, destination net.Destination, inTag, tag, routeDesc string) {
+	if tag != "" {
 		errors.LogInfo(ctx, "routing ", destination, " to [", tag, "]: ", routeDesc)
 	} else {
 		errors.LogInfo(ctx, "routing ", destination, " to the untagged outbound: ", routeDesc)
 	}
 
-	ob.Tag = handler.Tag()
 	if accessMessage := log.AccessMessageFromContext(ctx); accessMessage != nil {
 		accessMessage.ID = uint32(c.IDFromContext(ctx))
-		if tag := handler.Tag(); tag != "" {
+		if tag != "" {
 			if inTag == "" {
 				accessMessage.Detour = tag
 			} else {
@@ -475,6 +486,4 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 		accessMessage.Route = routeDesc
 		log.Record(accessMessage)
 	}
-
-	handler.Dispatch(ctx, link)
 }

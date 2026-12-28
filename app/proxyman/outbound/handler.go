@@ -7,6 +7,7 @@ import (
 	"io"
 	"math/big"
 	"sync"
+	"time"
 
 	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/app/policy"
@@ -135,6 +136,20 @@ func NewHandler(ctx context.Context, config *configpb.OutboundHandlerConfig, pm 
 // Tag implements outbound.Handler.
 func (h *Handler) Tag() string {
 	return h.tag
+}
+
+// MayRefuse implements outbound.Refuser.
+func (h *Handler) MayRefuse(inboundName string) bool {
+	refuser, ok := h.Proxy.(outbound.Refuser)
+	return ok && refuser.MayRefuse(inboundName)
+}
+
+// Refuse implements outbound.Refuser.
+func (h *Handler) Refuse(ctx context.Context, target net.Destination) (time.Duration, bool) {
+	if refuser, ok := h.Proxy.(outbound.Refuser); ok && h.Ctx.Err() == nil {
+		return refuser.Refuse(ctx, target)
+	}
+	return 0, false
 }
 
 // Dispatch implements outbound.Handler.

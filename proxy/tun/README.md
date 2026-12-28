@@ -174,6 +174,7 @@ It is ignored on other platforms.
 - TCP and UDP
 - ICMP Echo (ping), answered by the TUN itself or, with `forwardEcho`, by the destination, see [PING](#ping-forwardecho)
 - ICMP port unreachable for UDP: when the outbound gives up on a flow that got no answer, as one that blocks it does at once, the app is told right away instead of waiting until it times out. A browser whose QUIC is blocked goes on with TCP immediately. That is so for a `blackhole` outbound, and for a `freedom` one with a blocking `firewall` rule whose `delay` is `0`; by default such a rule waits 30 to 90 seconds. An app that has sent nothing for 5 seconds is not told.
+- Blocked connections are refused before they are opened, see [REFUSING CONNECTIONS](#refusing-connections-pre-match)
 - On Linux and rooted Android, a queue for every core, and segmentation offloads for TCP and, since Linux 6.2, for UDP: the datagrams that an app sends at once (`UDP_SEGMENT`, as QUIC implementations do) reach Xray in one read. The queueing discipline `cake`, the default of some distributions, would split all of that again, so on Linux Xray replaces it with `noqueue` on a TUN that it creates.
 
 ### PING (`forwardEcho`)
@@ -187,6 +188,22 @@ By default the TUN answers every ping itself, for any address, in well under a m
 A routing rule with `"network": "udp"` does not apply to pings, one with `"network": "tcp"` and `"port": 443` does. One with `process` never does, as the system does not tell whose a ping is. Pings are in the log, but not in the access log or the traffic statistics.
 
 Xray needs no privileges for that on macOS, iOS and Android, nor on Linux when `net.ipv4.ping_group_range` has its group. Otherwise it needs root or `CAP_NET_RAW`, and on Windows an administrator, which creating a TUN takes anyway. Without them the TUN answers, with a warning in the log. Only the replies come back: a router's word that the time to live was exceeded does not, so `traceroute` shows no hops.
+
+### REFUSING CONNECTIONS (pre-match)
+
+An app's connection is accepted before anything is known about its destination, as what it sends may decide where it goes. A connection that is blocked whatever it sends is not: the TUN goes through the routing rules when the first packet arrives, and refuses it as a closed port does, TCP with a reset for an answer to the SYN, UDP with ICMP port unreachable. The app sees `connection refused` at once, rather than a connection that opens and then ends. The WireGuard and MASQUE inbounds do the same for their peers. There is nothing to turn on.
+
+What blocks is the outbound, as always: a `blackhole`, or a `freedom` whose `firewall` has a rule that blocks the destination. Its `delay` is kept: with `0`, as `blackhole` has it, the answer comes at once, otherwise the SYN goes unanswered for that long, 30 to 90 seconds by default. With a `reply` other than `none` the connection is opened, as that is the only way to send it; an `http` one is not sent over UDP, so UDP is refused.
+
+The rules are gone through in their order, and it ends undecided at the first one that depends on something that is not there yet. The connection is then opened and routed as it always was:
+
+- With `sniffing`, TCP has no domain and no protocol yet: a rule with `domain`, `protocol` or `attrs` is undecided, unless something else in it does not match. So is one with `ip`, if `destOverride` can replace the address. Without `sniffing` nothing is going to come, and all rules are decided. An address of FakeDNS has its domain from the start.
+- UDP is sniffed by its first packet. If that is not enough, as with a QUIC handshake in several packets, it is like TCP.
+- A rule for which a domain is resolved (`domainStrategy`), one with a `balancerTag`, and a routing `script` are always undecided.
+
+So rules that block by address, port, network, inbound or process work best before those that go by domain, and `"routeOnly": true` keeps rules with `ip` decided. A refused connection is in the access log, and fires the `webhook` of its rule, like any other that is blocked.
+
+Pre-matching in sing-box does more in two cases: it can bypass connections in the kernel with `auto_redirect`, for which there is `autoSystemRoutingTableExclude` and `autoSystemExclude*` here, and hand them on as packets to an outbound of layer 3, which no outbound of Xray takes.
 
 ## COMING FROM MIHOMO
 
@@ -221,7 +238,7 @@ Most of what the `tun` section of mihomo has is here as well, some of it under a
 
 - Of ICMP, only Echo is forwarded; other ICMP message types are not
 - Without `forwardEcho`, and for what goes through a proxy, ICMP Echo replies are generated locally by the TUN stack; they do not validate real remote ICMP reachability
-- Connections are established to any host, as connection success is only a mark of successful accepting packet for proxying. Hosts that are not accepting connections or don't even exists, will look like they opened a connection (SYN-ACK), and never send back a single byte, closing connection (RST) after some time. This is the side effect of the whole process actually being a proxy, and not real network layer 3 vpn
+- Connections are established to any host that routing does not block, as connection success is only a mark of successful accepting packet for proxying. Hosts that are not accepting connections or don't even exists, will look like they opened a connection (SYN-ACK), and never send back a single byte, closing connection (RST) after some time. This is the side effect of the whole process actually being a proxy, and not real network layer 3 vpn
 
 ## CONSIDERATIONS
 

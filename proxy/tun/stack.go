@@ -74,6 +74,8 @@ type stack struct {
 	stamps bool
 	// handle is given every new connection that the other side opens. Without it those are refused
 	handle func(conn net.Conn, destination net.Destination)
+	// preMatch tells which of those are refused instead, and after how long, if it is set. See PreMatcher
+	preMatch func(source, destination net.Destination, payload []byte) (delay time.Duration, refused bool)
 	// echo takes the echo requests that it wants answered by their destination, if there is one
 	echo EchoHandler
 	udp  *udpConnectionHandler
@@ -89,6 +91,8 @@ type stack struct {
 	closed  bool
 	// opening is how many of conns wait for the answer to their SYN or SYN-ACK
 	opening atomic.Int32
+	// declining is how many of those wait to be refused, see tcpConn.decline
+	declining atomic.Int32
 	// fragments are the packets that are larger than a link on their way and come in parts.
 	// identification numbers the ones that leave like that: a counter for each of a few groups of destinations,
 	// each from a start of its own, so that no two of them that go one way meet, and no destination learns how much
@@ -128,6 +132,9 @@ func NewStack(ctx context.Context, options StackOptions, handler ConnectionHandl
 		s.udp = newUdpConnectionHandler(s.handle, s.writeUDP)
 		s.udp.unreachable = s.unreachableUDP
 		s.echo, _ = handler.(EchoHandler)
+		if m, ok := handler.(PreMatcher); ok {
+			s.preMatch, s.udp.preMatch = m.PreMatch, m.PreMatch
+		}
 	}
 	return s, nil
 }
@@ -387,6 +394,7 @@ func (s *stack) handleTCP(r *reader, p packet) {
 	}
 	c := newTCPConn(s, f)
 	c.synchronize(seg)
+	c.undecided = s.preMatch != nil
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -401,6 +409,11 @@ func (s *stack) handleTCP(r *reader, p packet) {
 	s.conns[f] = c
 	s.mu.Unlock()
 	s.opening.Add(1)
+	if s.preMatch != nil {
+		// what decides may take a while, and the packets of others wait for this one
+		go c.decide()
+		return
+	}
 	c.mu.Lock()
 	c.sendSyn()
 	c.arm(tcpTick)
@@ -435,6 +448,9 @@ func (s *stack) refuse(f flow, seg segment) {
 func (s *stack) remove(c *tcpConn) {
 	if !c.established {
 		s.opening.Add(-1)
+	}
+	if !c.declineAt.IsZero() {
+		s.declining.Add(-1)
 	}
 	s.mu.Lock()
 	if s.conns[c.flow] == c {

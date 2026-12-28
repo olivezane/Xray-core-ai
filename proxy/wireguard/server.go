@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 
 	proxyman "github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/app/routing"
@@ -29,6 +30,8 @@ import (
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
 )
+
+var _ xtun.PreMatcher = (*Server)(nil)
 
 type Server struct {
 	conf          *DeviceConfig
@@ -336,9 +339,41 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 
 	ctx, cancel := context.WithCancel(user.Account.(*MemoryAccount).Ctx)
 	defer cancel()
+	source := net.DestinationFromAddr(remote)
+	ctx = s.sessionContext(ctx, user, source, dest)
+	errors.LogInfo(ctx, "processing from ", source, " to ", dest)
+
+	writer := buf.NewWriter(conn)
+	if dest.Network == net.Network_TCP {
+		writer = &xtun.TCPWriter{Writer: writer}
+	}
+	link := &buf.Link{
+		Reader: &buf.TimeoutWrapperReader{Reader: buf.NewReader(conn)},
+		Writer: writer,
+	}
+	if err := s.dispatcher.DispatchLink(ctx, dest, link); err != nil {
+		errors.LogError(ctx, errors.New("connection closed").Base(err))
+	}
+}
+
+// PreMatch implements tun.PreMatcher with what routing says about the connection.
+func (s *Server) PreMatch(source, dest net.Destination, payload []byte) (time.Duration, bool) {
+	matcher, ok := s.dispatcher.(routing.PreMatcher)
+	if !ok {
+		return 0, false
+	}
+	addr, _ := netip.AddrFromSlice(source.Address.IP())
+	user := s.GetUserByAddr(s.ctx, addr)
+	if user == nil {
+		return 0, false
+	}
+	return matcher.PreMatch(s.sessionContext(user.Account.(*MemoryAccount).Ctx, user, source, dest), dest, payload)
+}
+
+// sessionContext returns ctx with what the dispatcher is told about a connection of user.
+func (s *Server) sessionContext(ctx context.Context, user *protocol.MemoryUser, source, dest net.Destination) context.Context {
 	ctx = c.ContextWithID(ctx, session.NewID())
 
-	source := net.DestinationFromAddr(remote)
 	inbound := session.Inbound{
 		Name:          "wireguard",
 		Tag:           s.tag,
@@ -353,25 +388,12 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 	})
 	ctx = session.SubContextFromMuxInbound(ctx)
 
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+	return log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 		From:   inbound.Source,
 		To:     dest,
 		Status: log.AccessAccepted,
 		Reason: "",
 	})
-	errors.LogInfo(ctx, "processing from ", source, " to ", dest)
-
-	writer := buf.NewWriter(conn)
-	if dest.Network == net.Network_TCP {
-		writer = &xtun.TCPWriter{Writer: writer}
-	}
-	link := &buf.Link{
-		Reader: &buf.TimeoutWrapperReader{Reader: buf.NewReader(conn)},
-		Writer: writer,
-	}
-	if err := s.dispatcher.DispatchLink(ctx, dest, link); err != nil {
-		errors.LogError(ctx, errors.New("connection closed").Base(err))
-	}
 }
 
 func ParseKey(str string) (*[32]byte, error) {

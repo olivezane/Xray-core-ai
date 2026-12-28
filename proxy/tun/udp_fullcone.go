@@ -22,6 +22,8 @@ type udpConnectionHandler struct {
 
 	handleConnection func(conn net.Conn, dest net.Destination)
 	writePacket      func(data []byte, src net.Destination, dst net.Destination) error
+	// preMatch tells which flows are refused by their first packet, and after how long, if it is set. See PreMatcher
+	preMatch func(src, dst net.Destination, payload []byte) (delay time.Duration, refused bool)
 	// unreachable is called when a flow ends that got no answer from dst, if it is set
 	unreachable func(src net.Destination, dst net.Destination)
 }
@@ -71,7 +73,12 @@ func (u *udpConnectionHandler) HandlePacket(src net.Destination, dst net.Destina
 		conn = &udpConn{handler: u, queue: newPacketQueue(udpQueueLimit), src: src, dst: dst}
 		u.udpConns[src] = conn
 
-		go u.handleConnection(conn, dst)
+		if u.preMatch == nil {
+			go u.handleConnection(conn, dst)
+		} else {
+			// data is the first packet of the queue, and nobody takes it from there before this has seen it
+			go u.decide(conn, data.Bytes())
+		}
 	}
 
 	conn.sent()
@@ -80,6 +87,30 @@ func (u *udpConnectionHandler) HandlePacket(src net.Destination, dst net.Destina
 		errors.LogDebug(context.Background(), "drop udp with size ", data.Len(), " to ", dst.NetAddr(), " original ", conn.dst.NetAddr(), " > queue full 2")
 		data.Release()
 	}
+}
+
+// decide hands a new flow on, or refuses it if it goes nowhere
+func (u *udpConnectionHandler) decide(conn *udpConn, first []byte) {
+	delay, refused := u.preMatch(conn.src, conn.dst, first)
+	if !refused {
+		u.handleConnection(conn, conn.dst)
+		return
+	}
+	if delay > 0 {
+		// the packets that come until then are dropped
+		timer := time.AfterFunc(delay, conn.queue.close)
+		defer timer.Stop()
+	} else {
+		conn.Close()
+	}
+	for {
+		b, ok := conn.queue.pop()
+		if !ok {
+			break
+		}
+		b.Release()
+	}
+	conn.Close()
 }
 
 // closeAll ends every UDP flow and takes no new ones: the readers get EOF, so the dispatch of each flow

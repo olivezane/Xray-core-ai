@@ -46,6 +46,9 @@ type Route struct {
 	// RuleIndex is the position of the matched rule in the router's rule list
 	// at the time, or -1 when no rule matched or it is not known.
 	RuleIndex int
+
+	// webhook is that of the rule if it is still to be fired, see Commit.
+	webhook *WebhookNotifier
 }
 
 // Init initializes the Router.

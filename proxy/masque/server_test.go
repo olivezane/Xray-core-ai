@@ -17,6 +17,7 @@ import (
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/common/session"
 	"golang.zx2c4.com/wireguard/tun"
 )
 
@@ -384,4 +385,45 @@ func TestServerKeepsConnectionOpenWhenWriterCloses(t *testing.T) {
 	if got := conn.closed.Load(); got != 1 {
 		t.Fatalf("connection closed %d times, want 1", got)
 	}
+}
+
+type preMatchingDispatcher struct {
+	routing.Dispatcher
+	ctx     context.Context
+	dest    net.Destination
+	payload []byte
+}
+
+func (d *preMatchingDispatcher) PreMatch(ctx context.Context, dest net.Destination, payload []byte) (time.Duration, bool) {
+	d.ctx, d.dest, d.payload = ctx, dest, payload
+	return time.Second, true
+}
+
+func TestServerPreMatch(t *testing.T) {
+	s, _ := newTestServer(t)
+	d := &preMatchingDispatcher{}
+	s.ctx, s.tag, s.dispatcher = t.Context(), "masque-in", d
+	user := &protocol.MemoryUser{Email: "love@xray.com", Account: &MemoryAccount{Ctx: t.Context()}}
+	tunnel, _ := addUserTunnel(t, s, user)
+	dest := net.UDPDestination(net.ParseAddress("192.0.2.1"), 443)
+
+	for _, addr := range tunnel.addrs {
+		source := net.UDPDestination(net.IPAddress(addr.AsSlice()), 1234)
+		delay, refused := s.PreMatch(source, dest, []byte("abc"))
+		require.True(t, refused)
+		require.Equal(t, time.Second, delay)
+		require.Equal(t, dest, d.dest)
+		require.Equal(t, "abc", string(d.payload))
+		inbound := session.InboundFromContext(d.ctx)
+		require.Equal(t, "masque", inbound.Name)
+		require.Equal(t, "masque-in", inbound.Tag)
+		require.Equal(t, source, inbound.Source)
+		require.Same(t, user, inbound.User)
+	}
+
+	_, refused := s.PreMatch(net.UDPDestination(net.ParseAddress("10.14.0.200"), 1234), dest, nil)
+	require.False(t, refused, "asked about an address without a tunnel")
+	s.dispatcher = &closingDispatcher{}
+	_, refused = s.PreMatch(net.UDPDestination(net.IPAddress(tunnel.addrs[0].AsSlice()), 1234), dest, nil)
+	require.False(t, refused, "refused without a dispatcher that knows")
 }

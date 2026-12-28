@@ -181,19 +181,8 @@ func (testServer) HandleConnection(conn net.Conn, dest net.Destination) {
 	}
 }
 
-// A client and a server, each with a stack on its device and the two devices joined as a tunnel joins them:
-// names are resolved, and TCP and UDP go through, as the outbound and the inbound use them.
-func TestNetTUNClientAndServer(t *testing.T) {
-	server, _, err := CreateNetTUN(t.Context(), []netip.Addr{netip.MustParseAddr("10.66.0.1")}, nil, 1420, testServer{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, tnet, err := CreateNetTUN(t.Context(), []netip.Addr{netip.MustParseAddr("10.66.0.2")}, []netip.Addr{netip.MustParseAddr("10.66.0.53")}, 1420, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer server.Close()
-	defer client.Close()
+// join gives each of two devices what the other sends, as a tunnel does.
+func join(client, server tun.Device) {
 	// As in a tunnel, what reads a device does not wait for the other end to take the packet: a stack answers
 	// inside Write, and its answer has to be read meanwhile.
 	for _, pair := range [][2]tun.Device{{client, server}, {server, client}} {
@@ -217,6 +206,22 @@ func TestNetTUNClientAndServer(t *testing.T) {
 			}
 		}()
 	}
+}
+
+// A client and a server, each with a stack on its device and the two devices joined as a tunnel joins them:
+// names are resolved, and TCP and UDP go through, as the outbound and the inbound use them.
+func TestNetTUNClientAndServer(t *testing.T) {
+	server, _, err := CreateNetTUN(t.Context(), []netip.Addr{netip.MustParseAddr("10.66.0.1")}, nil, 1420, testServer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, tnet, err := CreateNetTUN(t.Context(), []netip.Addr{netip.MustParseAddr("10.66.0.2")}, []netip.Addr{netip.MustParseAddr("10.66.0.53")}, 1420, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	defer client.Close()
+	join(client, server)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	proxyman "github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/app/routing"
@@ -102,6 +103,17 @@ func (w *TCPWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 type ConnectionHandler interface {
 	HandleConnection(conn net.Conn, destination net.Destination)
 }
+
+// PreMatcher is a ConnectionHandler that is asked about a connection before it is opened
+type PreMatcher interface {
+	// PreMatch reports whether a connection goes nowhere, and how long the one who opens it is to wait for being told.
+	// payload is the first packet of UDP, which it may not keep. A connection that it refuses is not handed on to
+	// HandleConnection: TCP gets a reset for an answer to its SYN, UDP the word that the port is closed
+	PreMatch(source, destination net.Destination, payload []byte) (delay time.Duration, refused bool)
+}
+
+// Handler implements PreMatcher
+var _ PreMatcher = (*Handler)(nil)
 
 // Handler implements ConnectionHandler
 var _ ConnectionHandler = (*Handler)(nil)
@@ -266,30 +278,7 @@ func (t *Handler) HandleConnection(conn net.Conn, destination net.Destination) {
 
 	ctx, cancel := context.WithCancel(t.ctx)
 	defer cancel()
-	ctx = c.ContextWithID(ctx, session.NewID())
-
-	inbound := session.Inbound{
-		Name:          "tun",
-		Tag:           t.tag,
-		CanSpliceCopy: 3,
-		Source:        source,
-		User: &protocol.MemoryUser{
-			Level: t.config.UserLevel,
-		},
-	}
-
-	ctx = session.ContextWithInbound(ctx, &inbound)
-	ctx = session.ContextWithContent(ctx, &session.Content{
-		SniffingRequest: t.sniffingRequest,
-	})
-	ctx = session.SubContextFromMuxInbound(ctx)
-
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-		From:   inbound.Source,
-		To:     destination,
-		Status: log.AccessAccepted,
-		Reason: "",
-	})
+	ctx = t.sessionContext(ctx, source, destination)
 	errors.LogInfo(ctx, "processing from ", source, " to ", destination)
 
 	// both kinds of connection are buf.Reader and buf.Writer, what they carry is counted on the way
@@ -308,6 +297,44 @@ func (t *Handler) HandleConnection(conn net.Conn, destination net.Destination) {
 	if err := t.dispatcher.DispatchLink(ctx, destination, link); err != nil {
 		errors.LogError(ctx, errors.New("connection closed").Base(err))
 	}
+}
+
+// PreMatch implements PreMatcher with what routing says about the connection
+func (t *Handler) PreMatch(source, destination net.Destination, payload []byte) (time.Duration, bool) {
+	matcher, ok := t.dispatcher.(routing.PreMatcher)
+	if !ok || t.flowAdmission.Load() != nil {
+		// the admission goes before routing, and is only asked once about a connection
+		return 0, false
+	}
+	return matcher.PreMatch(t.sessionContext(t.ctx, source, destination), destination, payload)
+}
+
+// sessionContext returns ctx with what the dispatcher is told about a connection
+func (t *Handler) sessionContext(ctx context.Context, source, destination net.Destination) context.Context {
+	ctx = c.ContextWithID(ctx, session.NewID())
+
+	inbound := session.Inbound{
+		Name:          "tun",
+		Tag:           t.tag,
+		CanSpliceCopy: 3,
+		Source:        source,
+		User: &protocol.MemoryUser{
+			Level: t.config.UserLevel,
+		},
+	}
+
+	ctx = session.ContextWithInbound(ctx, &inbound)
+	ctx = session.ContextWithContent(ctx, &session.Content{
+		SniffingRequest: t.sniffingRequest,
+	})
+	ctx = session.SubContextFromMuxInbound(ctx)
+
+	return log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+		From:   inbound.Source,
+		To:     destination,
+		Status: log.AccessAccepted,
+		Reason: "",
+	})
 }
 
 // Close implements common.Closable.

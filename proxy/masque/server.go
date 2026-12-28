@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"time"
 
 	proxyman "github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/app/routing"
@@ -511,25 +512,7 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 
 	ctx, cancel := context.WithCancel(t.user.Account.(*MemoryAccount).Ctx)
 	defer cancel()
-	ctx = c.ContextWithID(ctx, session.NewID())
-	inbound := session.Inbound{
-		Name:          "masque",
-		Tag:           s.tag,
-		CanSpliceCopy: 3,
-		Source:        source,
-		User:          t.user,
-	}
-	ctx = session.ContextWithInbound(ctx, &inbound)
-	ctx = session.ContextWithContent(ctx, &session.Content{
-		SniffingRequest: s.sniffing,
-	})
-	ctx = session.SubContextFromMuxInbound(ctx)
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-		From:   source,
-		To:     dest,
-		Status: log.AccessAccepted,
-		Email:  t.user.Email,
-	})
+	ctx = s.sessionContext(ctx, t.user, source, dest)
 	errors.LogInfo(ctx, "processing from ", source, " to ", dest)
 
 	writer := buf.NewWriter(conn)
@@ -543,4 +526,43 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 	if err := s.dispatcher.DispatchLink(ctx, dest, link); err != nil {
 		errors.LogError(ctx, errors.New("connection closed").Base(err))
 	}
+}
+
+var _ xtun.PreMatcher = (*Server)(nil)
+
+// PreMatch implements tun.PreMatcher with what routing says about the connection.
+func (s *Server) PreMatch(source, dest net.Destination, payload []byte) (time.Duration, bool) {
+	matcher, ok := s.dispatcher.(routing.PreMatcher)
+	if !ok {
+		return 0, false
+	}
+	addr, _ := netip.AddrFromSlice(source.Address.IP())
+	t := s.lookup(addr.Unmap())
+	if t == nil {
+		return 0, false
+	}
+	return matcher.PreMatch(s.sessionContext(t.user.Account.(*MemoryAccount).Ctx, t.user, source, dest), dest, payload)
+}
+
+// sessionContext returns ctx with what the dispatcher is told about a connection of user.
+func (s *Server) sessionContext(ctx context.Context, user *protocol.MemoryUser, source, dest net.Destination) context.Context {
+	ctx = c.ContextWithID(ctx, session.NewID())
+	inbound := session.Inbound{
+		Name:          "masque",
+		Tag:           s.tag,
+		CanSpliceCopy: 3,
+		Source:        source,
+		User:          user,
+	}
+	ctx = session.ContextWithInbound(ctx, &inbound)
+	ctx = session.ContextWithContent(ctx, &session.Content{
+		SniffingRequest: s.sniffing,
+	})
+	ctx = session.SubContextFromMuxInbound(ctx)
+	return log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+		From:   source,
+		To:     dest,
+		Status: log.AccessAccepted,
+		Email:  user.Email,
+	})
 }

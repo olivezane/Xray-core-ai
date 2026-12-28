@@ -316,6 +316,11 @@ func (r *Firewall) blockDuration() time.Duration {
 	return time.Duration(min+uint64(dice.Roll(int(span+1)))) * time.Second
 }
 
+// replies reports whether something is sent back before the connection is closed.
+func (r *Firewall) replies(network net.Network) bool {
+	return len(r.reply) > 0 && !(r.httpReply && network == net.Network_UDP)
+}
+
 func (r *Firewall) log(ctx context.Context, msg ...interface{}) {
 	level := log.Severity_Info
 	if r.logLevel != nil {
@@ -337,7 +342,7 @@ func (h *Handler) blackhole(ctx context.Context, input buf.Reader, output buf.Wr
 	delay := rule.blockDuration()
 	rule.log(ctx, "target blocked by a firewall rule: ", *dest, ", blackholing connection for ", delay)
 	defer common.Close(output)
-	if len(rule.reply) > 0 && !(rule.httpReply && dest.Network == net.Network_UDP) {
+	if rule.replies(dest.Network) {
 		mbc := buf.MultiBufferContainer{}
 		common.Must2(mbc.Write(rule.reply))
 		output.WriteMultiBuffer(mbc.MultiBuffer)
@@ -368,6 +373,74 @@ func isValidAddress(addr *net.IPOrDomain) bool {
 	return a != net.AnyIP && a != net.AnyIPv6
 }
 
+// destinationOverride returns what goes in the place of the address and the port of every destination, nil and zero
+// where nothing does.
+func (h *Handler) destinationOverride() net.Destination {
+	override := net.UDPDestination(nil, 0)
+	if h.config.DestinationOverride != nil {
+		server := h.config.DestinationOverride.Server
+		if isValidAddress(server.Address) {
+			override.Address = server.Address.AsAddress()
+		}
+		override.Port = net.Port(server.Port)
+	}
+	return override
+}
+
+// MayRefuse implements outbound.Refuser.
+func (h *Handler) MayRefuse(inboundName string) bool {
+	if h.usesDialerProxy {
+		return false
+	}
+	for _, rule := range h.firewall {
+		if rule.action == RuleAction_Block {
+			return true
+		}
+	}
+	return defaultFirewall(inboundName) != nil
+}
+
+// Refuse implements outbound.Refuser: it is what Process does with a connection as far as that is certain without
+// resolving a domain.
+func (h *Handler) Refuse(ctx context.Context, target net.Destination) (time.Duration, bool) {
+	if h.usesDialerProxy {
+		return 0, false
+	}
+	override := h.destinationOverride()
+	if override.Address != nil {
+		target.Address = override.Address
+	}
+	if override.Port != 0 {
+		target.Port = override.Port
+	}
+	rule := h.certainRule(target, getDefaultRule(session.InboundFromContext(ctx)))
+	if rule == nil || rule.action != RuleAction_Block || rule.replies(target.Network) {
+		return 0, false
+	}
+	delay := rule.blockDuration()
+	outbounds := session.OutboundsFromContext(ctx)
+	rule.log(ctx, "target blocked by a firewall rule: ", outbounds[len(outbounds)-1].Target, ", refusing the connection after ", delay)
+	return delay, true
+}
+
+// certainRule is matchRule for a target whose address may be a domain or not known. It returns nil where the rule
+// depends on the address then.
+func (h *Handler) certainRule(target net.Destination, defaultRule *Firewall) *Firewall {
+	if target.Address != nil && target.Address.Family().IsIP() {
+		return h.matchRule(target.Network, target.Address, target.Port, defaultRule)
+	}
+	for _, rule := range append(h.firewall[:len(h.firewall):len(h.firewall)], defaultRule) {
+		if rule == nil || !rule.matchNetwork(target.Network) || !rule.matchPort(target.Port) {
+			continue
+		}
+		if rule.ip != nil {
+			return nil
+		}
+		return rule
+	}
+	return nil
+}
+
 // Process implements proxy.Outbound.
 func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 	outbounds := session.OutboundsFromContext(ctx)
@@ -396,17 +469,12 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 		origTargetAddr = ob.Target.Address
 	}
 	outGateway := ob.Gateway
-	UDPOverride := net.UDPDestination(nil, 0)
-	if h.config.DestinationOverride != nil {
-		server := h.config.DestinationOverride.Server
-		if isValidAddress(server.Address) {
-			destination.Address = server.Address.AsAddress()
-			UDPOverride.Address = destination.Address
-		}
-		if server.Port != 0 {
-			destination.Port = net.Port(server.Port)
-			UDPOverride.Port = destination.Port
-		}
+	UDPOverride := h.destinationOverride()
+	if UDPOverride.Address != nil {
+		destination.Address = UDPOverride.Address
+	}
+	if UDPOverride.Port != 0 {
+		destination.Port = UDPOverride.Port
 	}
 
 	if h.resolveStrategy.HasStrategy() && session.SkipDNSResolveFromContext(ctx) {
