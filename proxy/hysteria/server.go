@@ -31,6 +31,9 @@ func NewServer(ctx context.Context, config *ServerConfig, deps Deps) (*Server, e
 	if deps.Policy == nil {
 		return nil, errors.New("Hysteria inbound requires a policy manager")
 	}
+	if parent == nil {
+		return nil, errors.New("Hysteria inbound requires an inbound handler")
+	}
 	streamSettings := parent.StreamSettings
 	if _, ok := streamSettings.ProtocolSettings.(*hysteria.Config); !ok {
 		return nil, errors.New("not hysteria transport")

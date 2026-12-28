@@ -32,6 +32,9 @@ func NewClient(ctx context.Context, config *ClientConfig, deps Deps) (*Client, e
 	if deps.Policy == nil {
 		return nil, errors.New("Hysteria outbound requires a policy manager")
 	}
+	if parent == nil {
+		return nil, errors.New("Hysteria outbound requires an outbound handler")
+	}
 	streamSettings := parent.StreamSettings
 	if streamSettings == nil {
 		return nil, errors.New("not hysteria transport")
