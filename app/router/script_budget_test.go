@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	routing_session "github.com/xtls/xray-core/app/router/session"
 	xlua "github.com/xtls/xray-core/common/lua"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
@@ -25,12 +24,10 @@ func TestRouterScriptReentryUsesNestedBudget(t *testing.T) {
 			t.Error("dns.Query from a routing script is not marked as inside a Lua call")
 		}
 		// As the dispatcher builds it for the query's UDP connection.
-		reentry := &routing_session.Context{
-			Ctx:      ctx,
-			Inbound:  &session.Inbound{Tag: "dns"},
-			Outbound: &session.Outbound{Target: net.UDPDestination(net.LocalHostIP, 53)},
-			Content:  &session.Content{},
-		}
+		ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: "dns"})
+		reentry := ContextFromSession(session.ContextWithOutbounds(ctx, []*session.Outbound{{
+			Target: net.UDPDestination(net.LocalHostIP, 53),
+		}}))
 		started := time.Now()
 		_, inner = r.PickRoute(reentry)
 		if elapsed := time.Since(started); elapsed > time.Second {
@@ -59,8 +56,8 @@ end`)}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if route.GetOutboundTag() != "direct" || route.GetRuleTag() != "outer-route" {
-		t.Fatalf("route = %s/%s, want direct/outer-route", route.GetOutboundTag(), route.GetRuleTag())
+	if route.OutboundTag != "direct" || route.RuleTag != "outer-route" {
+		t.Fatalf("route = %s/%s, want direct/outer-route", route.OutboundTag, route.RuleTag)
 	}
 	if !errors.Is(inner, xlua.ErrNestedBudget) {
 		t.Fatalf("nested route call error = %v, want ErrNestedBudget", inner)

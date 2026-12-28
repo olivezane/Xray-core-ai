@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/xtls/xray-core/app/outbound"
-	routing_session "github.com/xtls/xray-core/app/router/session"
-	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
 )
@@ -24,11 +22,11 @@ func (m *staticOutboundManager) Select([]string) []string {
 	return append([]string(nil), m.tags...)
 }
 
-func tcpRoutingContext() routing.Context {
+func tcpRoutingContext() *Context {
 	ctx := session.ContextWithOutbounds(context.Background(), []*session.Outbound{{
 		Target: net.TCPDestination(net.DomainAddress("example.com"), 80),
 	}})
-	return routing_session.AsRoutingContext(ctx)
+	return ContextFromSession(ctx)
 }
 
 func roundRobinConfig() *Config {
@@ -52,7 +50,7 @@ func TestEvaluateRouteKeepsRoundRobinTurn(t *testing.T) {
 	}
 	pick := func(evaluate bool) string {
 		t.Helper()
-		var route routing.Route
+		var route *Route
 		var err error
 		if evaluate {
 			route, err = r.EvaluateRoute(tcpRoutingContext())
@@ -62,7 +60,7 @@ func TestEvaluateRouteKeepsRoundRobinTurn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return route.GetOutboundTag()
+		return route.OutboundTag
 	}
 
 	if got := pick(false); got != "out-a" {
@@ -101,7 +99,7 @@ func TestEvaluateRouteFiresNoWebhook(t *testing.T) {
 
 	for range 3 {
 		route, err := r.EvaluateRoute(tcpRoutingContext())
-		if err != nil || route.GetOutboundTag() != "direct" {
+		if err != nil || route.OutboundTag != "direct" {
 			t.Fatalf("EvaluateRoute = %v, %v", route, err)
 		}
 	}
@@ -147,7 +145,7 @@ func TestReloadRulesFailureKeepsRouting(t *testing.T) {
 		t.Fatal("a failed reload published its balancers")
 	}
 	route, err := r.PickRoute(tcpRoutingContext())
-	if err != nil || route.GetOutboundTag() != "out-a" {
+	if err != nil || route.OutboundTag != "out-a" {
 		t.Fatalf("route after a failed reload = %v, %v", route, err)
 	}
 }
@@ -174,14 +172,14 @@ end`)
 		evaluate bool
 		want     string
 	}{{false, "out-a"}, {true, "out-b"}, {true, "out-b"}, {false, "out-b"}, {false, "out-a"}} {
-		var route routing.Route
+		var route *Route
 		var err error
 		if step.evaluate {
 			route, err = r.EvaluateRoute(tcpRoutingContext())
 		} else {
 			route, err = r.PickRoute(tcpRoutingContext())
 		}
-		if err != nil || route.GetOutboundTag() != step.want {
+		if err != nil || route.OutboundTag != step.want {
 			t.Fatalf("evaluate=%v: route %v, %v, want %s", step.evaluate, route, err, step.want)
 		}
 	}

@@ -7,21 +7,14 @@ import (
 
 	"github.com/xtls/xray-core/app/router"
 	. "github.com/xtls/xray-core/app/router/command"
-	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/common/net"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 )
-
-type indexedRoute struct {
-	routing.Route
-	index int
-}
-
-func (r indexedRoute) GetRuleIndex() int { return r.index }
 
 func dialRoutingService(t *testing.T, deps Deps) RoutingServiceClient {
 	t.Helper()
@@ -65,9 +58,9 @@ func TestSubscribeRoutingStatsStreamsTheDecisionFeed(t *testing.T) {
 	}
 	waitFor(t, "the stream to subscribe", feed.Active)
 
-	ruled := AsRoutingRoute(&RoutingContext{InboundTag: "socks", TargetDomain: "example.com", TargetPort: 443, OutboundTag: "proxy"})
-	feed.Publish(decisions.Snapshot(ruled, decisions.ByRule, "proxy", indexedRoute{ruled, 2}))
-	feed.Publish(decisions.Snapshot(AsRoutingRoute(&RoutingContext{TargetPort: 80}), decisions.ByDefault, "direct", nil))
+	ruled := AsRoutingRoute(&RoutingContext{InboundTag: "socks", TargetDomain: "example.com", TargetPort: 443, OutboundTag: "proxy", RuleIndex: proto.Int32(2)})
+	feed.Publish(decisions.Snapshot(ruled.Context, decisions.ByRule, "proxy", ruled))
+	feed.Publish(decisions.Snapshot(AsRoutingContext(&RoutingContext{TargetPort: 80}), decisions.ByDefault, "direct", nil))
 
 	msg, err := stream.Recv()
 	if err != nil {
@@ -138,12 +131,12 @@ func TestTestRouteReportsTheMatchedRule(t *testing.T) {
 }
 
 func TestDroppedDecisionIsMarked(t *testing.T) {
-	d := decisions.Snapshot(AsRoutingRoute(&RoutingContext{TargetPort: 80}), decisions.ByRule, "missing", nil)
+	d := decisions.Snapshot(AsRoutingContext(&RoutingContext{TargetPort: 80}), decisions.ByRule, "missing", nil)
 	d.Dropped = true
-	if msg := AsProtobufMessage(nil)(d); !msg.Dropped || msg.OutboundTag != "missing" {
+	if msg := DecisionAsProtobufMessage(nil)(d); !msg.Dropped || msg.OutboundTag != "missing" {
 		t.Errorf("message = dropped %v, outbound %q", msg.Dropped, msg.OutboundTag)
 	}
-	if msg := AsProtobufMessage([]string{"rule"})(d); !msg.Dropped {
+	if msg := DecisionAsProtobufMessage([]string{"rule"})(d); !msg.Dropped {
 		t.Error("the rule selector leaves out Dropped")
 	}
 }

@@ -8,7 +8,7 @@ import (
 
 	appdns "github.com/xtls/xray-core/app/dns"
 	"github.com/xtls/xray-core/app/dns/localdns"
-	routingsession "github.com/xtls/xray-core/app/router/session"
+	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/common/errors"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
@@ -58,8 +58,7 @@ var verifyDNSRouting = func(ctx context.Context, inboundTag, source, address str
 		}
 	}
 
-	router := deps.Router
-	if router == nil {
+	if deps.Router == nil {
 		return errors.New("router feature unavailable")
 	}
 
@@ -75,7 +74,7 @@ var verifyDNSRouting = func(ctx context.Context, inboundTag, source, address str
 	}})
 
 	// A probe, not a query: it must not fire webhooks or move balancers on.
-	route, err := router.EvaluateRoute(routingsession.AsRoutingContext(queryCtx))
+	route, err := deps.Router.EvaluateRoute(router.ContextFromSession(queryCtx))
 	if err != nil {
 		return errors.New("no route for ", address, ":53").Base(err)
 	}
@@ -85,12 +84,12 @@ var verifyDNSRouting = func(ctx context.Context, inboundTag, source, address str
 		return errors.New("outbound manager unavailable")
 	}
 
-	handler := manager.GetHandler(route.GetOutboundTag())
+	handler := manager.GetHandler(route.OutboundTag)
 	if handler == nil {
-		return errors.New("outbound ", route.GetOutboundTag(), " does not exist")
+		return errors.New("outbound ", route.OutboundTag, " does not exist")
 	}
 	if settings := handler.ProxySettings(); settings == nil || settings.Type != serial.GetMessageType(&dns.Config{}) {
-		return errors.New("outbound ", route.GetOutboundTag(), " does not handle DNS")
+		return errors.New("outbound ", route.OutboundTag, " does not handle DNS")
 	}
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/xtls/xray-core/app/stats"
+	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
@@ -45,6 +46,16 @@ func (r *TimeoutWrapperReader) takeResult() (MultiBuffer, error) {
 		r.Counter.Add(int64(mb.Len()))
 	}
 	return mb, err
+}
+
+// Interrupt implements common.Interruptible.
+func (r *TimeoutWrapperReader) Interrupt() {
+	common.Interrupt(r.Reader)
+}
+
+// Close implements io.Closer.
+func (r *TimeoutWrapperReader) Close() error {
+	return common.Close(r.Reader)
 }
 
 func (r *TimeoutWrapperReader) ReadMultiBuffer() (MultiBuffer, error) {

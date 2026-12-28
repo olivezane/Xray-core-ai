@@ -4,8 +4,6 @@ import (
 	"time"
 
 	"github.com/xtls/xray-core/app/dns"
-	routing_session "github.com/xtls/xray-core/app/router/session"
-	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/geodata"
@@ -66,7 +64,7 @@ func (e *scriptEngine) close() {
 // diagnostics, whose balancer picks must not move on.
 const luaEvaluateKey = "xray.router.evaluate"
 
-func (e *scriptEngine) pickRoute(ctx routing.Context, commit bool) (routing.Route, error) {
+func (e *scriptEngine) pickRoute(ctx *Context, commit bool) (*Route, error) {
 	var outboundTag, ruleTag string
 	var routeErr error
 
@@ -77,8 +75,8 @@ func (e *scriptEngine) pickRoute(ctx routing.Context, commit bool) (routing.Rout
 	// call as nested when the connection being routed comes from another
 	// Lua call, such as a DNS query a script made.
 	callCtx := e.pool.Context()
-	if rc, ok := ctx.(*routing_session.Context); ok && rc.Ctx != nil {
-		callCtx = xlua.PropagateCall(callCtx, rc.Ctx)
+	if ctx.ctx != nil {
+		callCtx = xlua.PropagateCall(callCtx, ctx.ctx)
 	}
 	if err := e.pool.WithState(callCtx, 0, func(L *lua.LState) error {
 		L.G.Registry.RawSetString(luaEvaluateKey, lua.LBool(!commit))
@@ -99,5 +97,5 @@ func (e *scriptEngine) pickRoute(ctx routing.Context, commit bool) (routing.Rout
 		return nil, common.ErrNoClue
 	}
 
-	return &Route{Context: ctx, outboundTag: outboundTag, ruleTag: ruleTag, ruleIndex: -1}, nil
+	return &Route{Context: ctx, OutboundTag: outboundTag, RuleTag: ruleTag, RuleIndex: -1}, nil
 }

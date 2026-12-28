@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	routingsession "github.com/xtls/xray-core/app/router/session"
+	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
@@ -61,15 +61,15 @@ func TestDispatchPublishesDecisions(t *testing.T) {
 			dispatchEntries["Dispatch"](t, f, ctx, tc.dest, []byte("hello"))
 			select {
 			case d := <-sub.C():
-				if d.Via != tc.via || d.GetOutboundTag() != tc.outbound || d.RuleIndex != tc.ruleIndex {
+				if d.Via != tc.via || d.OutboundTag != tc.outbound || d.RuleIndex != tc.ruleIndex {
 					t.Errorf("decision = via %v, outbound %q, rule %d; want via %v, outbound %q, rule %d",
-						d.Via, d.GetOutboundTag(), d.RuleIndex, tc.via, tc.outbound, tc.ruleIndex)
+						d.Via, d.OutboundTag, d.RuleIndex, tc.via, tc.outbound, tc.ruleIndex)
 				}
 				if d.Dropped != tc.dropped {
 					t.Errorf("dropped = %v, want %v", d.Dropped, tc.dropped)
 				}
-				if d.GetInboundTag() != "socks" || d.GetTargetDomain() != tc.domain || d.GetTargetPort() != 80 {
-					t.Errorf("decision context = inbound %q, domain %q, port %d", d.GetInboundTag(), d.GetTargetDomain(), d.GetTargetPort())
+				if d.InboundTag != "socks" || d.TargetDomain != tc.domain || d.TargetPort != 80 {
+					t.Errorf("decision context = inbound %q, domain %q, port %d", d.InboundTag, d.TargetDomain, d.TargetPort)
 				}
 			case <-time.After(2 * time.Second):
 				t.Fatal("no decision published")
@@ -80,7 +80,7 @@ func TestDispatchPublishesDecisions(t *testing.T) {
 
 func TestPublishDecisionWithoutWatchersDoesNotAllocate(t *testing.T) {
 	ctx := session.ContextWithInbound(context.Background(), &session.Inbound{Tag: "socks"})
-	link := routingsession.AsRoutingContext(session.ContextWithOutbounds(ctx, []*session.Outbound{{}}))
+	link := router.ContextFromSession(session.ContextWithOutbounds(ctx, []*session.Outbound{{}}))
 	for name, feed := range map[string]*decisions.Feed{"nil feed": nil, "no watcher": new(decisions.Feed)} {
 		d := &DefaultDispatcher{feed: feed}
 		if allocs := testing.AllocsPerRun(100, func() {

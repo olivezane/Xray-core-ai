@@ -213,6 +213,7 @@ func decisionJSON(at time.Time, msg *routerService.RoutingContext) string {
 		RuleTag  string   `json:"ruleTag,omitempty"`
 		Protocol string   `json:"protocol,omitempty"`
 		User     string   `json:"user,omitempty"`
+		Level    uint32   `json:"userLevel,omitempty"`
 		Dropped  bool     `json:"dropped,omitempty"`
 	}{
 		Time:     at.Format(time.RFC3339Nano),
@@ -227,6 +228,7 @@ func decisionJSON(at time.Time, msg *routerService.RoutingContext) string {
 		RuleTag:  msg.RuleTag,
 		Protocol: msg.Protocol,
 		User:     msg.User,
+		Level:    msg.UserLevel,
 		Dropped:  msg.Dropped,
 	}
 	if len(out.IPs) == 0 {

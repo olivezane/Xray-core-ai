@@ -10,17 +10,15 @@ import (
 	"testing"
 	"time"
 
-	routing_session "github.com/xtls/xray-core/app/router/session"
-	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
 )
 
-func webhookRoutingContext() routing.Context {
+func webhookRoutingContext() *Context {
 	ctx := session.ContextWithOutbounds(context.Background(), []*session.Outbound{{
 		Target: net.TCPDestination(net.DomainAddress("example.com"), 80),
 	}})
-	return routing_session.AsRoutingContext(ctx)
+	return ContextFromSession(ctx)
 }
 
 func TestWebhookSlowServerBoundsGoroutines(t *testing.T) {

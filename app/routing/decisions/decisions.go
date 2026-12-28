@@ -5,14 +5,12 @@
 package decisions
 
 import (
-	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/xtls/xray-core/app/routing"
-	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/app/router"
 )
 
 // Via says how the outbound of a decision was chosen.
@@ -40,94 +38,31 @@ func (v Via) String() string {
 }
 
 // Decision is a copy of one routing decision, taken when it was made, so it
-// can be read later from another goroutine. It implements routing.Route.
+// can be read later from another goroutine.
 type Decision struct {
+	// Route is the connection and the outbound it was sent to, with the rule
+	// that chose it, if one did.
+	*router.Route
 	Time time.Time
 	Via  Via
-	// RuleIndex is the position of the matched rule in the router's rule
-	// list at the time, or -1 when no rule matched.
-	RuleIndex int
 	// Dropped tells that the chosen outbound does not exist (or there is no
 	// default outbound), so the connection was closed.
 	Dropped bool
-
-	inboundTag, targetDomain, protocol, user string
-	sourceIPs, targetIPs, localIPs           []net.IP
-	sourcePort, targetPort, localPort        net.Port
-	vlessRoute                               net.Port
-	network                                  net.Network
-	attributes                               map[string]string
-	skipDNSResolve                           bool
-	outboundGroupTags                        []string
-	outboundTag, ruleTag                     string
 }
 
 // Snapshot copies a decision to send conn to outboundTag via v. The
 // connection is read from conn only: the router's route may wrap it in a
 // context that resolves the target on demand, and a watcher must not make
 // the decision query DNS. rule, the route a rule or the script chose (nil
-// otherwise), gives the rule tag, the rule index if it has one, and the
-// outbound group tags.
-func Snapshot(conn routing.Context, v Via, outboundTag string, rule routing.Route) *Decision {
-	d := &Decision{
-		Time:           time.Now(),
-		Via:            v,
-		RuleIndex:      -1,
-		inboundTag:     conn.GetInboundTag(),
-		targetDomain:   conn.GetTargetDomain(),
-		protocol:       conn.GetProtocol(),
-		user:           conn.GetUser(),
-		sourceIPs:      cloneIPs(conn.GetSourceIPs()),
-		targetIPs:      cloneIPs(conn.GetTargetIPs()),
-		localIPs:       cloneIPs(conn.GetLocalIPs()),
-		sourcePort:     conn.GetSourcePort(),
-		targetPort:     conn.GetTargetPort(),
-		localPort:      conn.GetLocalPort(),
-		vlessRoute:     conn.GetVlessRoute(),
-		network:        conn.GetNetwork(),
-		attributes:     maps.Clone(conn.GetAttributes()),
-		skipDNSResolve: conn.GetSkipDNSResolve(),
-		outboundTag:    outboundTag,
-	}
+// otherwise), gives the rule tag, the rule index and the outbound group tags.
+func Snapshot(conn *router.Context, v Via, outboundTag string, rule *router.Route) *Decision {
+	route := &router.Route{Context: conn.Detach(), OutboundTag: outboundTag, RuleIndex: -1}
 	if rule != nil {
-		d.ruleTag = rule.GetRuleTag()
-		d.outboundGroupTags = slices.Clone(rule.GetOutboundGroupTags())
-		if indexed, ok := rule.(interface{ GetRuleIndex() int }); ok {
-			d.RuleIndex = indexed.GetRuleIndex()
-		}
+		route.RuleTag, route.RuleIndex = rule.RuleTag, rule.RuleIndex
+		route.OutboundGroupTags = slices.Clone(rule.OutboundGroupTags)
 	}
-	return d
+	return &Decision{Route: route, Time: time.Now(), Via: v}
 }
-
-func cloneIPs(ips []net.IP) []net.IP {
-	if ips == nil {
-		return nil
-	}
-	out := make([]net.IP, len(ips))
-	for i, ip := range ips {
-		out[i] = slices.Clone(ip)
-	}
-	return out
-}
-
-func (d *Decision) GetInboundTag() string            { return d.inboundTag }
-func (d *Decision) GetSourceIPs() []net.IP           { return d.sourceIPs }
-func (d *Decision) GetSourcePort() net.Port          { return d.sourcePort }
-func (d *Decision) GetTargetIPs() []net.IP           { return d.targetIPs }
-func (d *Decision) GetTargetPort() net.Port          { return d.targetPort }
-func (d *Decision) GetLocalIPs() []net.IP            { return d.localIPs }
-func (d *Decision) GetLocalPort() net.Port           { return d.localPort }
-func (d *Decision) GetTargetDomain() string          { return d.targetDomain }
-func (d *Decision) GetNetwork() net.Network          { return d.network }
-func (d *Decision) GetProtocol() string              { return d.protocol }
-func (d *Decision) GetUser() string                  { return d.user }
-func (d *Decision) GetVlessRoute() net.Port          { return d.vlessRoute }
-func (d *Decision) GetAttributes() map[string]string { return d.attributes }
-func (d *Decision) GetSkipDNSResolve() bool          { return d.skipDNSResolve }
-func (d *Decision) GetOutboundGroupTags() []string   { return d.outboundGroupTags }
-func (d *Decision) GetOutboundTag() string           { return d.outboundTag }
-func (d *Decision) GetRuleTag() string               { return d.ruleTag }
-func (d *Decision) GetRuleIndex() int                { return d.RuleIndex }
 
 // Feed hands each published decision to every subscriber. The zero value is
 // ready to use; a nil *Feed is inactive and ignores publishes.

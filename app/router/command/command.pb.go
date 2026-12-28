@@ -24,8 +24,6 @@ const (
 )
 
 // RoutingContext is the context with information relative to routing process.
-// It conforms to the structure of xray.features.routing.Context and
-// xray.features.routing.Route.
 type RoutingContext struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	InboundTag        string                 `protobuf:"bytes,1,opt,name=InboundTag,proto3" json:"InboundTag,omitempty"`
@@ -43,17 +41,18 @@ type RoutingContext struct {
 	LocalIPs          [][]byte               `protobuf:"bytes,13,rep,name=LocalIPs,proto3" json:"LocalIPs,omitempty"`
 	LocalPort         uint32                 `protobuf:"varint,14,opt,name=LocalPort,proto3" json:"LocalPort,omitempty"`
 	VlessRoute        uint32                 `protobuf:"varint,15,opt,name=VlessRoute,proto3" json:"VlessRoute,omitempty"`
+	UserLevel         uint32                 `protobuf:"varint,16,opt,name=UserLevel,proto3" json:"UserLevel,omitempty"`
 	// RuleTag is the tag of the matched routing rule, if it has one.
-	RuleTag string `protobuf:"bytes,16,opt,name=RuleTag,proto3" json:"RuleTag,omitempty"`
+	RuleTag string `protobuf:"bytes,101,opt,name=RuleTag,proto3" json:"RuleTag,omitempty"`
 	// RuleIndex is the position of the matched rule in the router's rule list
 	// at the time; unset when no rule matched or it is not known.
-	RuleIndex *int32 `protobuf:"varint,17,opt,name=RuleIndex,proto3,oneof" json:"RuleIndex,omitempty"`
+	RuleIndex *int32 `protobuf:"varint,102,opt,name=RuleIndex,proto3,oneof" json:"RuleIndex,omitempty"`
 	// Via says how a watched decision chose its outbound: "rule", "default"
 	// (no rule matched) or "forced" (by the platform); empty otherwise.
-	Via string `protobuf:"bytes,18,opt,name=Via,proto3" json:"Via,omitempty"`
+	Via string `protobuf:"bytes,103,opt,name=Via,proto3" json:"Via,omitempty"`
 	// Dropped tells that the chosen outbound does not exist, or there is no
 	// default outbound, so the connection was closed.
-	Dropped       bool `protobuf:"varint,19,opt,name=Dropped,proto3" json:"Dropped,omitempty"`
+	Dropped       bool `protobuf:"varint,104,opt,name=Dropped,proto3" json:"Dropped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -193,6 +192,13 @@ func (x *RoutingContext) GetVlessRoute() uint32 {
 	return 0
 }
 
+func (x *RoutingContext) GetUserLevel() uint32 {
+	if x != nil {
+		return x.UserLevel
+	}
+	return 0
+}
+
 func (x *RoutingContext) GetRuleTag() string {
 	if x != nil {
 		return x.RuleTag
@@ -234,6 +240,7 @@ func (x *RoutingContext) GetDropped() bool {
 //   - domain: Selects target domain.
 //   - protocol: Select connection's protocol.
 //   - user: Select connection's inbound user email.
+//   - user_level: Selects connection's inbound user level.
 //   - attributes: Select connection's additional attributes.
 //   - outbound: Equivalent as "outbound" and "outbound_group", select both
 //     outbound tag and outbound group tags.
@@ -1006,7 +1013,7 @@ var File_app_router_command_command_proto protoreflect.FileDescriptor
 
 const file_app_router_command_command_proto_rawDesc = "" +
 	"\n" +
-	" app/router/command/command.proto\x12\x17xray.app.router.command\x1a\x18common/net/network.proto\x1a!common/serial/typed_message.proto\"\xed\x05\n" +
+	" app/router/command/command.proto\x12\x17xray.app.router.command\x1a\x18common/net/network.proto\x1a!common/serial/typed_message.proto\"\x8b\x06\n" +
 	"\x0eRoutingContext\x12\x1e\n" +
 	"\n" +
 	"InboundTag\x18\x01 \x01(\tR\n" +
@@ -1033,11 +1040,12 @@ const file_app_router_command_command_proto_rawDesc = "" +
 	"\tLocalPort\x18\x0e \x01(\rR\tLocalPort\x12\x1e\n" +
 	"\n" +
 	"VlessRoute\x18\x0f \x01(\rR\n" +
-	"VlessRoute\x12\x18\n" +
-	"\aRuleTag\x18\x10 \x01(\tR\aRuleTag\x12!\n" +
-	"\tRuleIndex\x18\x11 \x01(\x05H\x00R\tRuleIndex\x88\x01\x01\x12\x10\n" +
-	"\x03Via\x18\x12 \x01(\tR\x03Via\x12\x18\n" +
-	"\aDropped\x18\x13 \x01(\bR\aDropped\x1a=\n" +
+	"VlessRoute\x12\x1c\n" +
+	"\tUserLevel\x18\x10 \x01(\rR\tUserLevel\x12\x18\n" +
+	"\aRuleTag\x18e \x01(\tR\aRuleTag\x12!\n" +
+	"\tRuleIndex\x18f \x01(\x05H\x00R\tRuleIndex\x88\x01\x01\x12\x10\n" +
+	"\x03Via\x18g \x01(\tR\x03Via\x12\x18\n" +
+	"\aDropped\x18h \x01(\bR\aDropped\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\f\n" +

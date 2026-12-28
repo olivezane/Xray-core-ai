@@ -5,6 +5,7 @@ import (
 
 	dnstypes "github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/app/outbound"
+	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/proxy"
 )
@@ -12,7 +13,7 @@ import (
 // RouteEvaluator tells which outbound a request would take, without the
 // side effects of routing it.
 type RouteEvaluator interface {
-	EvaluateRoute(ctx routing.Context) (routing.Route, error)
+	EvaluateRoute(ctx *router.Context) (*router.Route, error)
 }
 
 // OutboundFinder finds an outbound handler by its tag, and the one that takes what no routing rule matches.

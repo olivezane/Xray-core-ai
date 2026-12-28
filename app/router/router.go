@@ -9,7 +9,6 @@ import (
 	"github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/app/observatory"
 	"github.com/xtls/xray-core/app/outbound"
-	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/serial"
@@ -38,13 +37,15 @@ type routingSnapshot struct {
 	balancers map[string]*Balancer
 }
 
-// Route is an implementation of routing.Route.
+// Route records the selected outbound and the rule that matched.
 type Route struct {
-	routing.Context
-	outboundGroupTags []string
-	outboundTag       string
-	ruleTag           string
-	ruleIndex         int
+	*Context
+	OutboundGroupTags []string
+	OutboundTag       string
+	RuleTag           string
+	// RuleIndex is the position of the matched rule in the router's rule list
+	// at the time, or -1 when no rule matched or it is not known.
+	RuleIndex int
 }
 
 // Init initializes the Router.
@@ -71,7 +72,7 @@ func (r *Router) Init(ctx context.Context, config *Config, d dns.Client, ohm out
 // deciding, it acts on the decision: it fires the webhook of the matched rule
 // and moves balancing strategies that take turns, such as round robin, on to
 // the next outbound.
-func (r *Router) PickRoute(ctx routing.Context) (routing.Route, error) {
+func (r *Router) PickRoute(ctx *Context) (*Route, error) {
 	return r.pickRoute(ctx, true)
 }
 
@@ -80,12 +81,12 @@ func (r *Router) PickRoute(ctx routing.Context) (routing.Route, error) {
 // strategies where they are, so the next connection is routed as if it had not
 // been called. For a balancer that picks at random, or a routing script, the
 // outbound it reports is one possible pick, not a promise.
-func (r *Router) EvaluateRoute(ctx routing.Context) (routing.Route, error) {
+func (r *Router) EvaluateRoute(ctx *Context) (*Route, error) {
 	return r.pickRoute(ctx, false)
 }
 
 // pickRoute picks the route of ctx, and acts on it when commit is set.
-func (r *Router) pickRoute(ctx routing.Context, commit bool) (routing.Route, error) {
+func (r *Router) pickRoute(ctx *Context, commit bool) (*Route, error) {
 	if r.routing.Load() == nil {
 		return nil, common.ErrNoClue
 	}
@@ -105,7 +106,7 @@ func (r *Router) pickRoute(ctx routing.Context, commit bool) (routing.Route, err
 	if commit && rule.Webhook != nil {
 		rule.Webhook.Fire(originalCtx, tag)
 	}
-	return &Route{Context: ctx, outboundTag: tag, ruleTag: rule.RuleTag, ruleIndex: index}, nil
+	return &Route{Context: ctx, OutboundTag: tag, RuleTag: rule.RuleTag, RuleIndex: index}, nil
 }
 
 func (r *Router) AddRule(config *serial.TypedMessage, shouldAppend bool) error {
@@ -232,28 +233,27 @@ func (r *Router) RemoveRule(tag string) error {
 	return nil
 }
 
-func (r *Router) ListRule() []routing.Route {
+func (r *Router) ListRule() []*Route {
 	snapshot := r.routing.Load()
 	if snapshot == nil {
 		return nil
 	}
-	rules := snapshot.rules
-	ruleList := make([]routing.Route, 0, len(rules))
-	for _, rule := range rules {
+	ruleList := make([]*Route, 0, len(snapshot.rules))
+	for i, rule := range snapshot.rules {
 		ruleList = append(ruleList, &Route{
-			outboundTag: rule.Tag,
-			ruleTag:     rule.RuleTag,
-			ruleIndex:   -1,
+			OutboundTag: rule.Tag,
+			RuleTag:     rule.RuleTag,
+			RuleIndex:   i,
 		})
 	}
 	return ruleList
 }
 
-func (r *Router) pickRouteInternal(ctx routing.Context) (*Rule, routing.Context, int, error) {
+func (r *Router) pickRouteInternal(ctx *Context) (*Rule, *Context, int, error) {
 	// SkipDNSResolve is set from DNS module.
 	// the DOH remote server maybe a domain name,
 	// this prevents cycle resolving dead loop
-	skipDNSResolve := ctx.GetSkipDNSResolve()
+	skipDNSResolve := ctx.SkipDNSResolve
 
 	if r.domainStrategy == Config_IpOnDemand && !skipDNSResolve {
 		ctx = contextWithDNSClient(r.ctx, ctx, r.dns)
@@ -267,7 +267,7 @@ func (r *Router) pickRouteInternal(ctx routing.Context) (*Rule, routing.Context,
 		}
 	}
 
-	if r.domainStrategy != Config_IpIfNonMatch || len(ctx.GetTargetDomain()) == 0 || skipDNSResolve {
+	if r.domainStrategy != Config_IpIfNonMatch || len(ctx.TargetDomain) == 0 || skipDNSResolve {
 		return nil, ctx, -1, common.ErrNoClue
 	}
 
@@ -313,26 +313,6 @@ func (r *Router) Close() error {
 		closeWebhooks(snapshot.rules)
 	}
 	return nil
-}
-
-// GetOutboundGroupTags implements routing.Route.
-func (r *Route) GetOutboundGroupTags() []string {
-	return r.outboundGroupTags
-}
-
-// GetOutboundTag implements routing.Route.
-func (r *Route) GetOutboundTag() string {
-	return r.outboundTag
-}
-
-func (r *Route) GetRuleTag() string {
-	return r.ruleTag
-}
-
-// GetRuleIndex returns the index of the matched rule in the router's current
-// rule list, or -1 when no rule matched.
-func (r *Route) GetRuleIndex() int {
-	return r.ruleIndex
 }
 
 // Enabled reports whether routing was configured.

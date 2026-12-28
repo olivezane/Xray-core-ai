@@ -12,7 +12,7 @@ import (
 
 	dns "github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/app/proxyman"
-	routingsession "github.com/xtls/xray-core/app/router/session"
+	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/common/buf"
 	c "github.com/xtls/xray-core/common/ctx"
 	"github.com/xtls/xray-core/common/errors"
@@ -217,8 +217,8 @@ func (t *Handler) echoWay(source, destination netip.Addr) echoWay {
 	handler := t.deps.Outbounds.GetDefaultHandler()
 	if t.deps.Router != nil {
 		// as the dispatcher does: what no rule matches takes the default outbound
-		if route, err := t.deps.Router.EvaluateRoute(routingsession.AsRoutingContext(ctx)); err == nil {
-			handler = t.deps.Outbounds.GetHandler(route.GetOutboundTag())
+		if route, err := t.deps.Router.EvaluateRoute(router.ContextFromSession(ctx)); err == nil {
+			handler = t.deps.Outbounds.GetHandler(route.OutboundTag)
 		}
 	}
 	if handler == nil {

@@ -10,7 +10,7 @@ import (
 	dnstypes "github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/app/proxyman"
-	"github.com/xtls/xray-core/app/routing"
+	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/net"
@@ -123,14 +123,10 @@ type echoRouting struct {
 	byDefault outbound.Handler
 }
 
-type echoRoute struct{ routing.Route }
-
-func (echoRoute) GetOutboundTag() string { return "routed" }
-
-func (r *echoRouting) EvaluateRoute(ctx routing.Context) (routing.Route, error) {
+func (r *echoRouting) EvaluateRoute(ctx *router.Context) (*router.Route, error) {
 	ips := ctx.GetTargetIPs()
-	if ctx.GetTargetDomain() == "example.com" || len(ips) == 1 && ips[0].String() == "192.0.2.1" {
-		return echoRoute{}, nil
+	if ctx.TargetDomain == "example.com" || len(ips) == 1 && ips[0].String() == "192.0.2.1" {
+		return &router.Route{Context: ctx, OutboundTag: "routed"}, nil
 	}
 	return nil, common.ErrNoClue
 }

@@ -18,7 +18,6 @@ import (
 	"github.com/xtls/xray-core/app/proxyman"
 	"github.com/xtls/xray-core/app/router"
 	routercommand "github.com/xtls/xray-core/app/router/command"
-	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/cmdarg"
 	"github.com/xtls/xray-core/common/errors"
@@ -345,7 +344,7 @@ func lookup(inst *core.Instance, c *core.Config, target string, network net.Netw
 			result.Notes = append(result.Notes, "routing.script decides the outbound, the matched rule may be bypassed")
 		}
 		for _, i := range unverifiableRules(rc) {
-			result.Notes = append(result.Notes, fmt.Sprintf("rule #%d needs process/localOS/sourcePort/localPort/vlessRoute, not simulated by lookup", i))
+			result.Notes = append(result.Notes, fmt.Sprintf("rule #%d needs process/localOS/sourcePort/localPort/vlessRoute/userLevel, not simulated by lookup", i))
 		}
 	}
 	for _, note := range sniffingNotes(c) {
@@ -354,12 +353,8 @@ func lookup(inst *core.Instance, c *core.Config, target string, network net.Netw
 	return result
 }
 
-func (r *lookupResult) fillRule(c *core.Config, route routing.Route) {
-	r.Rule = &lookupRule{Index: -1}
-	if rr, ok := route.(*router.Route); ok {
-		r.Rule.Index = rr.GetRuleIndex()
-	}
-	r.Rule.Tag = route.GetRuleTag()
+func (r *lookupResult) fillRule(c *core.Config, route *router.Route) {
+	r.Rule = &lookupRule{Index: route.RuleIndex, Tag: route.RuleTag}
 	if rc := routerConfig(c); rc != nil && r.Rule.Index >= 0 && r.Rule.Index < len(rc.Rule) {
 		r.Rule.Match = describeRule(rc.Rule[r.Rule.Index])
 		if tag := rc.Rule[r.Rule.Index].GetBalancingTag(); tag != "" {
@@ -368,7 +363,7 @@ func (r *lookupResult) fillRule(c *core.Config, route routing.Route) {
 	}
 }
 
-func (r *lookupResult) fillOutbound(inst *core.Instance, c *core.Config, route routing.Route) {
+func (r *lookupResult) fillOutbound(inst *core.Instance, c *core.Config, route *router.Route) {
 	ohm := inst.Outbound
 	if b := r.Balancer; b != nil && ohm != nil {
 		if tags := ohm.Select(b.Members); len(tags) > 0 {
@@ -383,13 +378,13 @@ func (r *lookupResult) fillOutbound(inst *core.Instance, c *core.Config, route r
 		r.Outbound, r.OutboundState = ohm.GetDefaultHandler().Tag(), "default outbound"
 		return
 	}
-	r.Outbound = route.GetOutboundTag()
+	r.Outbound = route.OutboundTag
 	// A rule whose outbound tag does not exist closes the connection instead
 	// of falling back to the default outbound.
 	if r.Outbound != "" && ohm != nil && ohm.GetHandler(r.Outbound) == nil {
 		r.OutboundState = "tag not found, connection closed"
 	}
-	if ips := route.GetTargetIPs(); len(ips) > 0 && route.GetTargetDomain() != "" {
+	if ips := route.GetTargetIPs(); len(ips) > 0 && route.TargetDomain != "" {
 		for _, ip := range ips {
 			r.Resolved = append(r.Resolved, ip.String())
 		}
@@ -597,7 +592,7 @@ func unverifiableRules(rc *router.Config) []int {
 	var indices []int
 	for i, rule := range rc.Rule {
 		if rule.GetProcess() != nil || rule.GetLocalOs() != nil || rule.GetSourcePortList() != nil ||
-			rule.GetLocalPortList() != nil || rule.GetVlessRouteList() != nil {
+			rule.GetLocalPortList() != nil || rule.GetVlessRouteList() != nil || rule.GetUserLevelList() != nil {
 			indices = append(indices, i)
 		}
 	}
@@ -699,7 +694,7 @@ func ofOutbound(tag string) string {
 	return " of outbound " + tag
 }
 
-func pickRoute(inst *core.Instance, ctx *routercommand.RoutingContext) (routing.Route, error) {
+func pickRoute(inst *core.Instance, ctx *routercommand.RoutingContext) (*router.Route, error) {
 	r := inst.Router
 	if !r.Enabled() {
 		return nil, nil
@@ -730,6 +725,7 @@ func describeRule(r *router.RoutingRule) string {
 	add("sourcePort", describePortList(r.GetSourcePortList()))
 	add("localPort", describePortList(r.GetLocalPortList()))
 	add("vlessRoute", describePortList(r.GetVlessRouteList()))
+	add("userLevel", describePortList(r.GetUserLevelList()))
 	add("network", describeAll(r.GetNetworks(), func(n net.Network) string { return strings.ToLower(n.String()) }))
 	add("inboundTag", strings.Join(r.GetInboundTag(), ","))
 	add("protocol", strings.Join(r.GetProtocol(), ","))

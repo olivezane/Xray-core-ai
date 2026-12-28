@@ -10,8 +10,6 @@ import (
 	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/app/router"
-	routing_session "github.com/xtls/xray-core/app/router/session"
-	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/app/routing/decisions"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
@@ -122,7 +120,7 @@ func (d *DefaultDispatcher) Init(om outbound.Manager, router *router.Router, pm 
 // watchers, if there are any; rule is the route a rule chose, or nil, and
 // dropped tells that no such outbound exists. It takes no snapshot and
 // allocates nothing while nobody watches.
-func (d *DefaultDispatcher) publishDecision(conn routing.Context, via decisions.Via, outboundTag string, rule routing.Route, dropped bool) {
+func (d *DefaultDispatcher) publishDecision(conn *router.Context, via decisions.Via, outboundTag string, rule *router.Route, dropped bool) {
 	if d.feed.Active() {
 		decision := decisions.Snapshot(conn, via, outboundTag, rule)
 		decision.Dropped = dropped
@@ -406,8 +404,8 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 
 	var handler outbound.Handler
 
-	routingLink := routing_session.AsRoutingContext(ctx)
-	inTag := routingLink.GetInboundTag()
+	routingLink := router.ContextFromSession(ctx)
+	inTag := routingLink.InboundTag
 	// routeDesc says why handler was chosen, for the routing line and the
 	// access log; empty until a route is picked.
 	var routeDesc string
@@ -426,15 +424,11 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 		}
 	} else if d.router != nil {
 		if route, err := d.router.PickRoute(routingLink); err == nil {
-			outTag := route.GetOutboundTag()
+			outTag := route.OutboundTag
 			h := d.ohm.GetHandler(outTag)
 			d.publishDecision(routingLink, decisions.ByRule, outTag, route, h == nil)
 			if h != nil {
-				ruleIndex := -1
-				if indexed, ok := route.(interface{ GetRuleIndex() int }); ok {
-					ruleIndex = indexed.GetRuleIndex()
-				}
-				routeDesc = describeRoute(decisions.ByRule, route.GetRuleTag(), ruleIndex)
+				routeDesc = describeRoute(decisions.ByRule, route.RuleTag, route.RuleIndex)
 				handler = h
 			} else {
 				errors.LogWarning(ctx, "non existing outTag: ", outTag)
