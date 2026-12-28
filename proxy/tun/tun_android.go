@@ -213,12 +213,12 @@ func (t *AndroidTun) Close() error {
 	return t.closeFile()
 }
 
-// Name returns the TUN interface name.
 // setUpdater hands this TUN the updater of its own inbound, see Handler.Start.
 func (t *AndroidTun) setUpdater(u *InterfaceUpdater) {
 	t.updater = u
 }
 
+// Name returns the TUN interface name.
 func (t *AndroidTun) Name() (string, error) {
 	if t.tunLink != nil {
 		return t.tunLink.Attrs().Name, nil

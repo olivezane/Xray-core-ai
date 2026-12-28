@@ -52,8 +52,8 @@ func (updater *InterfaceUpdater) Get() *net.Interface {
 }
 
 // IsClosed reports whether the TUN inbound owning this updater is gone.
-// transport/internet has no way to unregister a dialer controller, so the
-// controller asks this instead of failing every dial of the process.
+// Its dialer controller is unregistered then, but a dial that started before may
+// still run it, and must not fail for want of an interface.
 func (updater *InterfaceUpdater) IsClosed() bool {
 	updater.Lock()
 	defer updater.Unlock()

@@ -109,7 +109,7 @@ type Handler struct {
 // New creates a new VMess inbound handler.
 func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
 	if deps.Policy == nil {
-		return nil, errors.New("VMess outbound requires a policy manager")
+		return nil, errors.New("VMess inbound requires a policy manager")
 	}
 	handler := &Handler{
 		policyManager:  deps.Policy,

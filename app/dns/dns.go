@@ -368,7 +368,7 @@ func (s *DNS) plan(domain string, option dns.IPOption) queryPlan {
 	}
 
 	if s.script == nil {
-		p.clients, p.domainRules, _ = s.sortClientsWithReasons(p.domain)
+		p.clients, p.domainRules = s.sortClientsWithReasons(p.domain)
 	}
 	return p
 }
@@ -412,7 +412,7 @@ func (s *DNS) Explain(domain string) Explanation {
 		return e
 	}
 	if e.Scripted {
-		p.clients, e.Rules, _ = s.sortClientsWithReasons(p.domain)
+		p.clients, e.Rules = s.sortClientsWithReasons(p.domain)
 	}
 	for _, client := range p.clients {
 		e.NameServers = append(e.NameServers, client.Describe())
@@ -420,7 +420,9 @@ func (s *DNS) Explain(domain string) Explanation {
 	return e
 }
 
-func (s *DNS) sortClientsWithReasons(domain string) ([]*Client, []string, []string) {
+// sortClientsWithReasons returns the name servers to ask for domain, in query
+// order, and the domain rules that matched it.
+func (s *DNS) sortClientsWithReasons(domain string) ([]*Client, []string) {
 	clients := make([]*Client, 0, len(s.clients))
 	clientUsed := make([]bool, len(s.clients))
 	clientNames := make([]string, 0, len(s.clients))
@@ -447,7 +449,7 @@ func (s *DNS) sortClientsWithReasons(domain string) ([]*Client, []string, []stri
 			hasMatch = true
 			if client.finalQuery {
 				logDecision(s.ctx, domain, domainRules, clientNames)
-				return clients, domainRules, clientNames
+				return clients, domainRules
 			}
 		}
 	}
@@ -463,7 +465,7 @@ func (s *DNS) sortClientsWithReasons(domain string) ([]*Client, []string, []stri
 			clientNames = append(clientNames, client.Name())
 			if client.finalQuery {
 				logDecision(s.ctx, domain, domainRules, clientNames)
-				return clients, domainRules, clientNames
+				return clients, domainRules
 			}
 		}
 	}
@@ -480,7 +482,7 @@ func (s *DNS) sortClientsWithReasons(domain string) ([]*Client, []string, []stri
 		}
 	}
 
-	return clients, domainRules, clientNames
+	return clients, domainRules
 }
 
 func logDecision(ctx context.Context, domain string, domainRules []string, clientNames []string) {
