@@ -33,7 +33,10 @@ message Config {
   // is closed, when their earlier values come back. Building a JSON, YAML or
   // TOML config puts its "env" settings here, with any other variable that
   // building set.
-  map<string, string> env = 7;
+  //
+  // The fields of this fork are numbered from 101, away from those upstream
+  // goes on to add.
+  map<string, string> env = 101;
 }
 
 // InboundHandlerConfig is the configuration for inbound handler.

@@ -89,22 +89,22 @@ type Config struct {
 	GUID                   string                 `protobuf:"bytes,11,opt,name=GUID,proto3" json:"GUID,omitempty"`
 	// The apps whose traffic the routes of auto_system_routing_table take, on
 	// Android when Xray creates the TUN itself, see android_apps.go.
-	AutoSystemIncludePackage []string `protobuf:"bytes,12,rep,name=auto_system_include_package,json=autoSystemIncludePackage,proto3" json:"auto_system_include_package,omitempty"`
-	AutoSystemExcludePackage []string `protobuf:"bytes,13,rep,name=auto_system_exclude_package,json=autoSystemExcludePackage,proto3" json:"auto_system_exclude_package,omitempty"`
-	AutoSystemAndroidUser    []uint32 `protobuf:"varint,14,rep,packed,name=auto_system_android_user,json=autoSystemAndroidUser,proto3" json:"auto_system_android_user,omitempty"`
+	AutoSystemIncludePackage []string `protobuf:"bytes,101,rep,name=auto_system_include_package,json=autoSystemIncludePackage,proto3" json:"auto_system_include_package,omitempty"`
+	AutoSystemExcludePackage []string `protobuf:"bytes,102,rep,name=auto_system_exclude_package,json=autoSystemExcludePackage,proto3" json:"auto_system_exclude_package,omitempty"`
+	AutoSystemAndroidUser    []uint32 `protobuf:"varint,103,rep,packed,name=auto_system_android_user,json=autoSystemAndroidUser,proto3" json:"auto_system_android_user,omitempty"`
 	// Whose traffic the routes of auto_system_routing_table take on Linux, see
 	// tun_linux_rules.go. The sources are CIDRs.
-	AutoSystemIncludeUser       []*UserRange     `protobuf:"bytes,15,rep,name=auto_system_include_user,json=autoSystemIncludeUser,proto3" json:"auto_system_include_user,omitempty"`
-	AutoSystemExcludeUser       []*UserRange     `protobuf:"bytes,16,rep,name=auto_system_exclude_user,json=autoSystemExcludeUser,proto3" json:"auto_system_exclude_user,omitempty"`
-	AutoSystemIncludeInterface  []string         `protobuf:"bytes,17,rep,name=auto_system_include_interface,json=autoSystemIncludeInterface,proto3" json:"auto_system_include_interface,omitempty"`
-	AutoSystemExcludeInterface  []string         `protobuf:"bytes,18,rep,name=auto_system_exclude_interface,json=autoSystemExcludeInterface,proto3" json:"auto_system_exclude_interface,omitempty"`
-	AutoSystemIncludeSource     []string         `protobuf:"bytes,19,rep,name=auto_system_include_source,json=autoSystemIncludeSource,proto3" json:"auto_system_include_source,omitempty"`
-	AutoSystemExcludeSource     []string         `protobuf:"bytes,20,rep,name=auto_system_exclude_source,json=autoSystemExcludeSource,proto3" json:"auto_system_exclude_source,omitempty"`
-	AutoSystemExcludePort       []*net.PortRange `protobuf:"bytes,21,rep,name=auto_system_exclude_port,json=autoSystemExcludePort,proto3" json:"auto_system_exclude_port,omitempty"`
-	AutoSystemExcludeSourcePort []*net.PortRange `protobuf:"bytes,22,rep,name=auto_system_exclude_source_port,json=autoSystemExcludeSourcePort,proto3" json:"auto_system_exclude_source_port,omitempty"`
+	AutoSystemIncludeUser       []*UserRange     `protobuf:"bytes,104,rep,name=auto_system_include_user,json=autoSystemIncludeUser,proto3" json:"auto_system_include_user,omitempty"`
+	AutoSystemExcludeUser       []*UserRange     `protobuf:"bytes,105,rep,name=auto_system_exclude_user,json=autoSystemExcludeUser,proto3" json:"auto_system_exclude_user,omitempty"`
+	AutoSystemIncludeInterface  []string         `protobuf:"bytes,106,rep,name=auto_system_include_interface,json=autoSystemIncludeInterface,proto3" json:"auto_system_include_interface,omitempty"`
+	AutoSystemExcludeInterface  []string         `protobuf:"bytes,107,rep,name=auto_system_exclude_interface,json=autoSystemExcludeInterface,proto3" json:"auto_system_exclude_interface,omitempty"`
+	AutoSystemIncludeSource     []string         `protobuf:"bytes,108,rep,name=auto_system_include_source,json=autoSystemIncludeSource,proto3" json:"auto_system_include_source,omitempty"`
+	AutoSystemExcludeSource     []string         `protobuf:"bytes,109,rep,name=auto_system_exclude_source,json=autoSystemExcludeSource,proto3" json:"auto_system_exclude_source,omitempty"`
+	AutoSystemExcludePort       []*net.PortRange `protobuf:"bytes,110,rep,name=auto_system_exclude_port,json=autoSystemExcludePort,proto3" json:"auto_system_exclude_port,omitempty"`
+	AutoSystemExcludeSourcePort []*net.PortRange `protobuf:"bytes,111,rep,name=auto_system_exclude_source_port,json=autoSystemExcludeSourcePort,proto3" json:"auto_system_exclude_source_port,omitempty"`
 	// Send echo requests on to where a freedom outbound would connect to, see
 	// echo.go.
-	ForwardEcho   bool `protobuf:"varint,23,opt,name=forward_echo,json=forwardEcho,proto3" json:"forward_echo,omitempty"`
+	ForwardEcho   bool `protobuf:"varint,112,opt,name=forward_echo,json=forwardEcho,proto3" json:"forward_echo,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -322,18 +322,18 @@ const file_proxy_tun_config_proto_rawDesc = "" +
 	"\x1aauto_system_wfp_block_leak\x18\n" +
 	" \x03(\tR\x16autoSystemWfpBlockLeak\x12\x12\n" +
 	"\x04GUID\x18\v \x01(\tR\x04GUID\x12=\n" +
-	"\x1bauto_system_include_package\x18\f \x03(\tR\x18autoSystemIncludePackage\x12=\n" +
-	"\x1bauto_system_exclude_package\x18\r \x03(\tR\x18autoSystemExcludePackage\x127\n" +
-	"\x18auto_system_android_user\x18\x0e \x03(\rR\x15autoSystemAndroidUser\x12R\n" +
-	"\x18auto_system_include_user\x18\x0f \x03(\v2\x19.xray.proxy.tun.UserRangeR\x15autoSystemIncludeUser\x12R\n" +
-	"\x18auto_system_exclude_user\x18\x10 \x03(\v2\x19.xray.proxy.tun.UserRangeR\x15autoSystemExcludeUser\x12A\n" +
-	"\x1dauto_system_include_interface\x18\x11 \x03(\tR\x1aautoSystemIncludeInterface\x12A\n" +
-	"\x1dauto_system_exclude_interface\x18\x12 \x03(\tR\x1aautoSystemExcludeInterface\x12;\n" +
-	"\x1aauto_system_include_source\x18\x13 \x03(\tR\x17autoSystemIncludeSource\x12;\n" +
-	"\x1aauto_system_exclude_source\x18\x14 \x03(\tR\x17autoSystemExcludeSource\x12S\n" +
-	"\x18auto_system_exclude_port\x18\x15 \x03(\v2\x1a.xray.common.net.PortRangeR\x15autoSystemExcludePort\x12`\n" +
-	"\x1fauto_system_exclude_source_port\x18\x16 \x03(\v2\x1a.xray.common.net.PortRangeR\x1bautoSystemExcludeSourcePort\x12!\n" +
-	"\fforward_echo\x18\x17 \x01(\bR\vforwardEchoBL\n" +
+	"\x1bauto_system_include_package\x18e \x03(\tR\x18autoSystemIncludePackage\x12=\n" +
+	"\x1bauto_system_exclude_package\x18f \x03(\tR\x18autoSystemExcludePackage\x127\n" +
+	"\x18auto_system_android_user\x18g \x03(\rR\x15autoSystemAndroidUser\x12R\n" +
+	"\x18auto_system_include_user\x18h \x03(\v2\x19.xray.proxy.tun.UserRangeR\x15autoSystemIncludeUser\x12R\n" +
+	"\x18auto_system_exclude_user\x18i \x03(\v2\x19.xray.proxy.tun.UserRangeR\x15autoSystemExcludeUser\x12A\n" +
+	"\x1dauto_system_include_interface\x18j \x03(\tR\x1aautoSystemIncludeInterface\x12A\n" +
+	"\x1dauto_system_exclude_interface\x18k \x03(\tR\x1aautoSystemExcludeInterface\x12;\n" +
+	"\x1aauto_system_include_source\x18l \x03(\tR\x17autoSystemIncludeSource\x12;\n" +
+	"\x1aauto_system_exclude_source\x18m \x03(\tR\x17autoSystemExcludeSource\x12S\n" +
+	"\x18auto_system_exclude_port\x18n \x03(\v2\x1a.xray.common.net.PortRangeR\x15autoSystemExcludePort\x12`\n" +
+	"\x1fauto_system_exclude_source_port\x18o \x03(\v2\x1a.xray.common.net.PortRangeR\x1bautoSystemExcludeSourcePort\x12!\n" +
+	"\fforward_echo\x18p \x01(\bR\vforwardEchoBL\n" +
 	"\x12com.xray.proxy.tunP\x01Z#github.com/xtls/xray-core/proxy/tun\xaa\x02\x0eXray.Proxy.Tunb\x06proto3"
 
 var (

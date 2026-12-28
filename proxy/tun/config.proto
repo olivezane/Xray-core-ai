@@ -25,22 +25,26 @@ message Config {
   bool auto_system_dns_to_gateway = 9;
   repeated string auto_system_wfp_block_leak = 10;
   string GUID = 11;
+
+  // The fields of this fork are numbered from 101, away from those upstream
+  // goes on to add.
+
   // The apps whose traffic the routes of auto_system_routing_table take, on
   // Android when Xray creates the TUN itself, see android_apps.go.
-  repeated string auto_system_include_package = 12;
-  repeated string auto_system_exclude_package = 13;
-  repeated uint32 auto_system_android_user = 14;
+  repeated string auto_system_include_package = 101;
+  repeated string auto_system_exclude_package = 102;
+  repeated uint32 auto_system_android_user = 103;
   // Whose traffic the routes of auto_system_routing_table take on Linux, see
   // tun_linux_rules.go. The sources are CIDRs.
-  repeated UserRange auto_system_include_user = 15;
-  repeated UserRange auto_system_exclude_user = 16;
-  repeated string auto_system_include_interface = 17;
-  repeated string auto_system_exclude_interface = 18;
-  repeated string auto_system_include_source = 19;
-  repeated string auto_system_exclude_source = 20;
-  repeated xray.common.net.PortRange auto_system_exclude_port = 21;
-  repeated xray.common.net.PortRange auto_system_exclude_source_port = 22;
+  repeated UserRange auto_system_include_user = 104;
+  repeated UserRange auto_system_exclude_user = 105;
+  repeated string auto_system_include_interface = 106;
+  repeated string auto_system_exclude_interface = 107;
+  repeated string auto_system_include_source = 108;
+  repeated string auto_system_exclude_source = 109;
+  repeated xray.common.net.PortRange auto_system_exclude_port = 110;
+  repeated xray.common.net.PortRange auto_system_exclude_source_port = 111;
   // Send echo requests on to where a freedom outbound would connect to, see
   // echo.go.
-  bool forward_echo = 23;
+  bool forward_echo = 112;
 }

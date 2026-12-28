@@ -42,7 +42,10 @@ type Config struct {
 	// is closed, when their earlier values come back. Building a JSON, YAML or
 	// TOML config puts its "env" settings here, with any other variable that
 	// building set.
-	Env           map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	//
+	// The fields of this fork are numbered from 101, away from those upstream
+	// goes on to add.
+	Env           map[string]string `protobuf:"bytes,101,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -269,7 +272,7 @@ const file_core_configpb_config_proto_rawDesc = "" +
 	"\boutbound\x18\x02 \x03(\v2 .xray.core.OutboundHandlerConfigR\boutbound\x122\n" +
 	"\x03app\x18\x04 \x03(\v2 .xray.common.serial.TypedMessageR\x03app\x12>\n" +
 	"\textension\x18\x06 \x03(\v2 .xray.common.serial.TypedMessageR\textension\x12,\n" +
-	"\x03env\x18\a \x03(\v2\x1a.xray.core.Config.EnvEntryR\x03env\x1a6\n" +
+	"\x03env\x18e \x03(\v2\x1a.xray.core.Config.EnvEntryR\x03env\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x03\x10\x04\"\xc0\x01\n" +
