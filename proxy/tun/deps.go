@@ -41,13 +41,21 @@ type Deps struct {
 
 type systemDNSDepsKey struct{}
 
-// contextWithSystemDNSDeps passes the dependencies of the system resolver
-// takeover check down to the platform code that runs it.
-func contextWithSystemDNSDeps(ctx context.Context, deps Deps) context.Context {
-	return context.WithValue(ctx, systemDNSDepsKey{}, deps)
+// systemDNSDeps are what the system resolver takeover check needs to route a
+// query as the inbound would.
+type systemDNSDeps struct {
+	Deps
+	// userLevel is that of the inbound's connections: rules may match on it.
+	userLevel uint32
 }
 
-func systemDNSDepsFromContext(ctx context.Context) Deps {
-	deps, _ := ctx.Value(systemDNSDepsKey{}).(Deps)
+// contextWithSystemDNSDeps passes the dependencies of the system resolver
+// takeover check down to the platform code that runs it.
+func contextWithSystemDNSDeps(ctx context.Context, deps Deps, userLevel uint32) context.Context {
+	return context.WithValue(ctx, systemDNSDepsKey{}, systemDNSDeps{Deps: deps, userLevel: userLevel})
+}
+
+func systemDNSDepsFromContext(ctx context.Context) systemDNSDeps {
+	deps, _ := ctx.Value(systemDNSDepsKey{}).(systemDNSDeps)
 	return deps
 }

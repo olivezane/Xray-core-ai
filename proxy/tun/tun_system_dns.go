@@ -11,6 +11,7 @@ import (
 	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/common/errors"
 	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/proxy/dns"
@@ -62,12 +63,14 @@ var verifyDNSRouting = func(ctx context.Context, inboundTag, source, address str
 		return errors.New("router feature unavailable")
 	}
 
-	// A real query from this interface carries a source address, and rules may
-	// match on it, so the probe has to carry one too.
+	// A real query from this interface carries a source address and the user
+	// level of the inbound, and rules may match on them, so the probe has to
+	// carry them too.
 	queryCtx := session.ContextWithInbound(ctx, &session.Inbound{
 		Name:   "tun",
 		Tag:    inboundTag,
 		Source: xnet.UDPDestination(xnet.IPAddress(src.AsSlice()), probeSourcePort),
+		User:   &protocol.MemoryUser{Level: deps.userLevel},
 	})
 	queryCtx = session.ContextWithOutbounds(queryCtx, []*session.Outbound{{
 		Target: xnet.UDPDestination(xnet.IPAddress(ip.AsSlice()), 53),

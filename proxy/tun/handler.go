@@ -353,7 +353,7 @@ func New(ctx context.Context, config *Config, deps Deps) (*Handler, error) {
 		t.uplinkCounter = parent.UplinkCounter
 		t.downlinkCounter = parent.DownlinkCounter
 	}
-	t.ctx, t.cancel = context.WithCancel(contextWithSystemDNSDeps(ctx, deps))
+	t.ctx, t.cancel = context.WithCancel(contextWithSystemDNSDeps(ctx, deps, config.UserLevel))
 	t.policyManager = deps.Policy
 	t.dispatcher = deps.Dispatcher
 	t.deps = deps

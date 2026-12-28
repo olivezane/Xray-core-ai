@@ -24,6 +24,7 @@ const (
 	routeTestInboundTag = "tun"
 	routeTestSource     = "192.168.100.1"
 	routeTestDNSAddress = "192.168.100.2"
+	routeTestUserLevel  = 7
 )
 
 // port53Rule sends DNS queries arriving from the interface to the dns outbound.
@@ -47,6 +48,13 @@ func sourceBlockRule(ip []byte) *router.RoutingRule {
 			},
 		}},
 		TargetTag: &router.RoutingRule_Tag{Tag: "block"},
+	}
+}
+
+func userLevelBlockRule(level uint32) *router.RoutingRule {
+	return &router.RoutingRule{
+		UserLevelList: &net.PortList{Range: []*net.PortRange{{From: level, To: level}}},
+		TargetTag:     &router.RoutingRule_Tag{Tag: "block"},
 	}
 }
 
@@ -162,6 +170,24 @@ func TestVerifyDNSRoutingDecisions(t *testing.T) {
 			wantErr: "",
 		},
 		{
+			name:       "a rule on the user level of the inbound diverts the real query",
+			withDNSApp: true, nameServers: udpNameServer([]byte{9, 9, 9, 9}),
+			rules: []*router.RoutingRule{
+				userLevelBlockRule(routeTestUserLevel),
+				port53Rule(),
+			},
+			wantErr: "does not handle DNS",
+		},
+		{
+			name:       "a rule on another user level does not match it",
+			withDNSApp: true, nameServers: udpNameServer([]byte{9, 9, 9, 9}),
+			rules: []*router.RoutingRule{
+				userLevelBlockRule(routeTestUserLevel + 1),
+				port53Rule(),
+			},
+			wantErr: "",
+		},
+		{
 			name:       "no rule matches the query",
 			withDNSApp: true, nameServers: udpNameServer([]byte{9, 9, 9, 9}),
 			wantErr: "no route",
@@ -171,7 +197,7 @@ func TestVerifyDNSRoutingDecisions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := newRouteTestContext(t, tt.withDNSApp, tt.nameServers, tt.rules)
-			err := tun.VerifyDNSRoutingForTest(ctx, routeTestInboundTag, routeTestSource, routeTestDNSAddress)
+			err := tun.VerifyDNSRoutingForTest(ctx, routeTestInboundTag, routeTestSource, routeTestDNSAddress, routeTestUserLevel)
 
 			if tt.wantErr == "" {
 				if err != nil {
@@ -193,10 +219,10 @@ func TestVerifyDNSRoutingDecisions(t *testing.T) {
 // carries IPv6 addresses.
 func TestVerifyDNSRoutingIPv6(t *testing.T) {
 	ctx := newRouteTestContext(t, true, udpNameServer([]byte{9, 9, 9, 9}), []*router.RoutingRule{port53Rule()})
-	if err := tun.VerifyDNSRoutingForTest(ctx, routeTestInboundTag, "fc00::1", "fc00::2"); err != nil {
+	if err := tun.VerifyDNSRoutingForTest(ctx, routeTestInboundTag, "fc00::1", "fc00::2", 0); err != nil {
 		t.Fatalf("expected the takeover to be accepted, got: %v", err)
 	}
-	if err := tun.VerifyDNSRoutingForTest(ctx, routeTestInboundTag, routeTestSource, "fc00::2"); err == nil {
+	if err := tun.VerifyDNSRoutingForTest(ctx, routeTestInboundTag, routeTestSource, "fc00::2", 0); err == nil {
 		t.Fatal("expected mixed IPv4 and IPv6 addresses to be refused")
 	}
 }

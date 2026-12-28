@@ -448,9 +448,9 @@ func TestBuildResolvectlArgs(t *testing.T) {
 // VerifyDNSRoutingForTest lets external tests exercise the same routing check
 // that ConfigureSystemDNS uses.
 // ctx is that of a runtime instance, whose DNS client, router and outbounds
-// the check is given, as the TUN inbound would be.
-func VerifyDNSRoutingForTest(ctx context.Context, inboundTag, source, address string) error {
+// the check is given, as the TUN inbound would be, with its user level.
+func VerifyDNSRoutingForTest(ctx context.Context, inboundTag, source, address string, userLevel uint32) error {
 	instance := runtime.MustFromContext(ctx)
-	ctx = contextWithSystemDNSDeps(ctx, Deps{DNS: instance.DNS, Router: instance.Router, Outbounds: instance.Outbound})
+	ctx = contextWithSystemDNSDeps(ctx, Deps{DNS: instance.DNS, Router: instance.Router, Outbounds: instance.Outbound}, userLevel)
 	return verifyDNSRouting(ctx, inboundTag, source, address)
 }
