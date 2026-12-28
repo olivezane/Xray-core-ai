@@ -15,14 +15,13 @@ import (
 // queueLink is a tun for benchmarks: what is written to it waits in a queue that its reader takes as a whole,
 // so that the stacks and not the link are measured
 type queueLink struct {
-	mu      sync.Mutex
-	queue   [][]byte
-	taken   [][]byte
-	ready   chan struct{}
-	done    chan struct{}
-	once    sync.Once
-	other   *queueLink
-	segment bool
+	mu    sync.Mutex
+	queue [][]byte
+	taken [][]byte
+	ready chan struct{}
+	done  chan struct{}
+	once  sync.Once
+	other *queueLink
 }
 
 func newQueueLink() *queueLink {

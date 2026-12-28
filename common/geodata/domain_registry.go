@@ -30,20 +30,6 @@ func (r *DomainRegistry) BuildDomainMatcher(rules []*DomainRule) (DomainMatcher,
 	return d, nil
 }
 
-// Reload rebuilds every domain matcher from the current GeoSite data. If any
-// fails to build, every matcher keeps its data.
-func (r *DomainRegistry) Reload() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	commit, err := r.prepareLocked()
-	if err != nil {
-		return err
-	}
-	commit()
-	return nil
-}
-
 // prepareLocked builds new data for every domain matcher without using it, and
 // returns the commit that swaps it in, which cannot fail. r.mu must be held
 // until the commit has run, so that no matcher is added in between.

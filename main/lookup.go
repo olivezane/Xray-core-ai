@@ -347,9 +347,7 @@ func lookup(inst *core.Instance, c *core.Config, target string, network net.Netw
 			result.Notes = append(result.Notes, fmt.Sprintf("rule #%d needs process/localOS/sourcePort/localPort/vlessRoute/userLevel, not simulated by lookup", i))
 		}
 	}
-	for _, note := range sniffingNotes(c) {
-		result.Notes = append(result.Notes, note)
-	}
+	result.Notes = append(result.Notes, sniffingNotes(c)...)
 	return result
 }
 

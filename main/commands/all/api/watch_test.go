@@ -115,7 +115,7 @@ func TestDecisionJSONIsOneReadableLine(t *testing.T) {
 	line := decisionJSON(watchTime, &routerService.RoutingContext{
 		Network: net.Network_TCP, InboundTag: "socks", OutboundTag: "proxy",
 		TargetDomain: "example.com", TargetIPs: [][]byte{{1, 2, 3, 4}}, TargetPort: 443,
-		RuleTag: "ads", RuleIndex: ruleIndex(0), Via: "rule",
+		RuleTag: "ads", RuleIndex: ruleIndex(0), Via: "rule", UserLevel: 42,
 	})
 	if strings.Contains(line, "\n") {
 		t.Fatalf("not one line: %q", line)
@@ -125,7 +125,7 @@ func TestDecisionJSONIsOneReadableLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got["domain"] != "example.com" || got["ips"].([]any)[0] != "1.2.3.4" || got["rule"] != float64(0) ||
-		got["via"] != "rule" || got["outbound"] != "proxy" || got["network"] != "tcp" || got["port"] != float64(443) {
+		got["via"] != "rule" || got["outbound"] != "proxy" || got["network"] != "tcp" || got["port"] != float64(443) || got["userLevel"] != float64(42) {
 		t.Errorf("decoded = %v", got)
 	}
 	var dropped map[string]any
