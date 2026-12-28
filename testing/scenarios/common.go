@@ -226,6 +226,38 @@ func testTCPConn(port net.Port, payloadSize int, timeout time.Duration) func() e
 	}
 }
 
+// testTCPConnToEnd is testTCPConn, and returns only after the server closed the
+// connection for its part. Xray does so once it is done with the connection, so
+// that one no longer counts for its limits then.
+func testTCPConnToEnd(port net.Port, payloadSize int, timeout time.Duration) func() error {
+	return func() error {
+		conn, err := net.DialTCP("tcp", nil, &net.TCPAddr{
+			IP:   []byte{127, 0, 0, 1},
+			Port: int(port),
+		})
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+
+		if err := testTCPConn2(conn, payloadSize, timeout)(); err != nil {
+			return err
+		}
+		if err := conn.CloseWrite(); err != nil {
+			return err
+		}
+		conn.SetReadDeadline(time.Now().Add(timeout))
+		rest, err := io.ReadAll(conn)
+		if err != nil {
+			return errors.New("connection was not closed").Base(err)
+		}
+		if len(rest) > 0 {
+			return errors.New("received ", len(rest), " bytes more than expected")
+		}
+		return nil
+	}
+}
+
 func testUDPConn(port net.Port, payloadSize int, timeout time.Duration) func() error {
 	return func() error {
 		conn, err := net.DialUDP("udp", nil, &net.UDPAddr{

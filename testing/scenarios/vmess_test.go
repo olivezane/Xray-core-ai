@@ -726,13 +726,15 @@ func TestVMessGCMMux(t *testing.T) {
 	common.Must(err)
 	defer CloseAllServers(servers)
 
-	if err := testTCPConn(clientPort, 10240, 10*time.Second)(); err != nil {
+	// A connection still being closed takes one of the 4 places, so each round
+	// starts after the one before has given them back.
+	if err := testTCPConnToEnd(clientPort, 10240, 10*time.Second)(); err != nil {
 		t.Fatal(err)
 	}
 	for range 4 {
 		var errg errgroup.Group
 		for range 3 {
-			errg.Go(testTCPConn(clientPort, 10240, time.Second*20))
+			errg.Go(testTCPConnToEnd(clientPort, 10240, time.Second*20))
 		}
 		if err := errg.Wait(); err != nil {
 			t.Fatal(err)
