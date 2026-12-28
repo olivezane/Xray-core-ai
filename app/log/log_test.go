@@ -3,6 +3,10 @@ package log_test
 import (
 	"context"
 	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/golang/mock/gomock"
@@ -89,6 +93,65 @@ func TestMaskAddress(t *testing.T) {
 	maskedAddr.Message = net.ParseIP("11:45:14:19:19:81:0::")
 	if maskedAddr.String() != "11:45:14:19::/64" {
 		t.Fatal("expected '11:45:14:19::/64', but actually", maskedAddr.String())
+	}
+}
+
+func TestMaskAddressBounds(t *testing.T) {
+	for _, mask := range []string{"/33", "/12", "-8", "/16+/129", "/16+-1", "some"} {
+		if _, _, err := log.ParseMaskAddress(mask); err == nil {
+			t.Errorf("mask %q was taken", mask)
+		}
+	}
+}
+
+// Colors must not keep an address from being masked.
+func TestMaskAddressColored(t *testing.T) {
+	escapes := regexp.MustCompile("\x1b\\[[0-9;]*m")
+	for _, msg := range []clog.ColorMessage{
+		&clog.AccessMessage{ID: 594128059, From: "11.45.1.4:443", To: "tcp:[2001:db8::1]:443", Status: clog.AccessRejected},
+		&clog.GeneralMessage{Severity: clog.Severity_Error, ID: 7, Content: "11.45.1.4 2001:db8::1"},
+	} {
+		for _, mask := range []string{"half", "full"} {
+			m4, m6, err := log.ParseMaskAddress(mask)
+			common.Must(err)
+			masked := &log.MaskedMsgWrapper{Message: msg, Mask4: m4, Mask6: m6}
+			colored, plain := masked.ColorString(), masked.String()
+			if colored == plain {
+				t.Errorf("no colors in %q", colored)
+			}
+			if got := escapes.ReplaceAllString(colored, ""); got != plain || strings.Contains(got, "11.45.1.4") {
+				t.Errorf("mask %s: %q in color, %q without", mask, got, plain)
+			}
+		}
+	}
+}
+
+func TestLogWithoutTimestamp(t *testing.T) {
+	for _, disabled := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "error.log")
+		logger, err := log.New(context.Background(), &log.Config{
+			ErrorLogLevel:    clog.Severity_Warning,
+			ErrorLogType:     log.LogType_File,
+			ErrorLogPath:     path,
+			DisableTimestamp: disabled,
+		})
+		common.Must(err)
+		clog.Record(&clog.GeneralMessage{Severity: clog.Severity_Warning, Content: "test"})
+		common.Must(logger.Close())
+		content, err := os.ReadFile(path)
+		common.Must(err)
+		if got := strings.HasPrefix(string(content), "[Warning] test"); got != disabled {
+			t.Errorf("DisableTimestamp %v: wrote %q", disabled, content)
+		}
+	}
+}
+
+func TestSeverityWithoutErrorLog(t *testing.T) {
+	logger, err := log.New(context.Background(), &log.Config{ErrorLogLevel: clog.Severity_Debug})
+	common.Must(err)
+	defer logger.Close()
+	if s := clog.GetSeverity(); s != clog.Severity_Unknown {
+		t.Errorf("messages up to %v are put together for no log", s)
 	}
 }
 

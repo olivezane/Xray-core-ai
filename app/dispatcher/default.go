@@ -474,7 +474,11 @@ func logRoute(ctx context.Context, destination net.Destination, inTag, tag, rout
 		errors.LogInfo(ctx, "routing ", destination, " to the untagged outbound: ", routeDesc)
 	}
 
-	if accessMessage := log.AccessMessageFromContext(ctx); accessMessage != nil {
+	if inContext := log.AccessMessageFromContext(ctx); inContext != nil {
+		// The line is written later, and the context may come here again
+		// before that, by way of a loopback outbound: each time has its own.
+		accessMessage := new(log.AccessMessage)
+		*accessMessage = *inContext
 		accessMessage.ID = uint32(c.IDFromContext(ctx))
 		if tag != "" {
 			if inTag == "" {

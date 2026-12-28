@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/xtls/xray-core/app/log"
+	"github.com/xtls/xray-core/common/errors"
 	clog "github.com/xtls/xray-core/common/log"
 )
 
@@ -21,16 +22,20 @@ type LogConfig struct {
 	LogLevel    string `json:"logLevel"`
 	DNSLog      bool   `json:"dnsLog"`
 	MaskAddress string `json:"maskAddress"`
+	// Timestamp is whether lines start with the time; without it they do.
+	Timestamp *bool `json:"timestamp"`
 }
 
-func (v *LogConfig) Build() *log.Config {
+func (v *LogConfig) Build() (*log.Config, error) {
 	if v == nil {
-		return nil
+		return nil, nil
 	}
 	config := &log.Config{
 		ErrorLogType:  log.LogType_Console,
 		AccessLogType: log.LogType_Console,
 		EnableDnsLog:  v.DNSLog,
+
+		DisableTimestamp: v.Timestamp != nil && !*v.Timestamp,
 	}
 
 	if v.AccessLog == "none" {
@@ -46,8 +51,7 @@ func (v *LogConfig) Build() *log.Config {
 		config.ErrorLogType = log.LogType_File
 	}
 
-	level := strings.ToLower(v.LogLevel)
-	switch level {
+	switch strings.ToLower(v.LogLevel) {
 	case "debug":
 		config.ErrorLogLevel = clog.Severity_Debug
 	case "info":
@@ -57,9 +61,15 @@ func (v *LogConfig) Build() *log.Config {
 	case "none":
 		config.ErrorLogType = log.LogType_None
 		config.AccessLogType = log.LogType_None
-	default:
+	case "", "warning", "warn":
 		config.ErrorLogLevel = clog.Severity_Warning
+	default:
+		return nil, errors.New(`unknown log "loglevel": `, v.LogLevel, `, want "debug", "info", "warning", "error" or "none"`)
+	}
+
+	if _, _, err := log.ParseMaskAddress(v.MaskAddress); err != nil {
+		return nil, errors.New(`invalid log "maskAddress": `, v.MaskAddress).Base(err)
 	}
 	config.MaskAddress = v.MaskAddress
-	return config
+	return config, nil
 }

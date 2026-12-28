@@ -56,13 +56,15 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
 // openHandlers opens the access and error log writers the config names.
 func (g *Instance) openHandlers() (access, general log.Handler, err error) {
 	access, err = createHandler(g.config.AccessLogType, HandlerCreatorOptions{
-		Path: g.config.AccessLogPath,
+		Path:             g.config.AccessLogPath,
+		DisableTimestamp: g.config.DisableTimestamp,
 	})
 	if err != nil {
 		return nil, nil, errors.New("failed to initialize access logger").Base(err)
 	}
 	general, err = createHandler(g.config.ErrorLogType, HandlerCreatorOptions{
-		Path: g.config.ErrorLogPath,
+		Path:             g.config.ErrorLogPath,
+		DisableTimestamp: g.config.DisableTimestamp,
 	})
 	if err != nil {
 		common.Close(access)
@@ -156,7 +158,12 @@ func (g *Instance) Handle(msg log.Message) {
 	}
 }
 
+// Severity implements log.SeverityLogger. Without an error log it lets
+// nothing through, so that messages for it are not even put together.
 func (g *Instance) Severity() log.Severity {
+	if g.config.ErrorLogType == LogType_None {
+		return log.Severity_Unknown
+	}
 	return g.config.ErrorLogLevel
 }
 
@@ -221,6 +228,9 @@ func ParseMaskAddress(c string) (int, int, error) {
 	if m4%8 != 0 || m4 > 32 || m4 < 0 {
 		return 32, 128, errors.New("Log Mask: ipv4 mask must be divisible by 8 and between 0-32")
 	}
+	if m6 > 128 || m6 < 0 {
+		return 32, 128, errors.New("Log Mask: ipv6 mask must be between 0-128")
+	}
 
 	return m4, m6, nil
 }
@@ -239,8 +249,21 @@ var (
 	ipv6Regex = regexp.MustCompile(`(?:[\da-fA-F]{0,4}:[\da-fA-F]{0,4}){2,7}`)
 )
 
+// String implements log.Message.
 func (m *MaskedMsgWrapper) String() string {
-	masked := m.Message.String()
+	return m.mask(m.Message.String())
+}
+
+// ColorString implements log.ColorMessage. The colors of a message are never
+// next to an address, so they do not get in the way of finding it.
+func (m *MaskedMsgWrapper) ColorString() string {
+	if msg, ok := m.Message.(log.ColorMessage); ok {
+		return m.mask(msg.ColorString())
+	}
+	return m.String()
+}
+
+func (m *MaskedMsgWrapper) mask(masked string) string {
 	if m.Mask4 != 32 {
 		masked = ipv4Regex.ReplaceAllStringFunc(masked, m.maskIPv4)
 	}

@@ -71,7 +71,7 @@ func (s *ServerUDPSession) EnsureLink(
 		return nil, err
 	}
 	sessCtx, cancel := context.WithCancel(owner)
-	sessCtx = c.ContextWithID(sessCtx, c.IDFromContext(ctx))
+	sessCtx = c.ContextWithIDSince(sessCtx, c.IDFromContext(ctx), c.SinceFromContext(ctx))
 	if content := session.ContentFromContext(ctx); content != nil {
 		newContent := *content
 		newContent.Attributes = maps.Clone(content.Attributes)

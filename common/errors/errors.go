@@ -5,6 +5,7 @@ import (
 	"context"
 	"runtime"
 	"strings"
+	"time"
 
 	c "github.com/xtls/xray-core/common/ctx"
 	"github.com/xtls/xray-core/common/log"
@@ -20,7 +21,6 @@ type hasInnerError interface {
 
 // Error is an error object with underlying error.
 type Error struct {
-	prefix  []interface{}
 	message []interface{}
 	caller  string
 	inner   error
@@ -29,12 +29,6 @@ type Error struct {
 // Error implements error.Error().
 func (err *Error) Error() string {
 	builder := strings.Builder{}
-	for _, prefix := range err.prefix {
-		builder.WriteByte('[')
-		builder.WriteString(serial.ToString(prefix))
-		builder.WriteString("] ")
-	}
-
 	if len(err.caller) > 0 {
 		builder.WriteString(err.caller)
 		builder.WriteString(": ")
@@ -159,18 +153,19 @@ func doLog(ctx context.Context, inner error, severity log.Severity, msg ...inter
 	recordWithID(ctx, severity, err)
 }
 
-// recordWithID records err, prefixed with the connection ID ctx carries.
+// recordWithID records err, with the ID and the age of the connection ctx is of.
 func recordWithID(ctx context.Context, severity log.Severity, err *Error) {
-	if ctx != nil && ctx != context.Background() {
-		id := uint32(c.IDFromContext(ctx))
-		if id > 0 {
-			err.prefix = append(err.prefix, id)
-		}
-	}
-	log.Record(&log.GeneralMessage{
+	msg := &log.GeneralMessage{
 		Severity: severity,
 		Content:  err,
-	})
+	}
+	if ctx != nil && ctx != context.Background() {
+		if id := c.IDFromContext(ctx); id != 0 {
+			msg.ID = uint32(id)
+			msg.Elapsed = time.Since(c.SinceFromContext(ctx))
+		}
+	}
+	log.Record(msg)
 }
 
 // Cause returns the root cause of this error.

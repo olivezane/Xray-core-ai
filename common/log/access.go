@@ -2,7 +2,6 @@ package log
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/xtls/xray-core/common/serial"
@@ -41,11 +40,17 @@ type netAddrer interface {
 	NetAddr() string
 }
 
-func (m *AccessMessage) String() string {
+// String implements Message.
+func (m *AccessMessage) String() string { return m.format(false) }
+
+// ColorString implements ColorMessage.
+func (m *AccessMessage) ColorString() string { return m.format(true) }
+
+func (m *AccessMessage) format(color bool) string {
 	builder := strings.Builder{}
 	if m.ID != 0 {
 		builder.WriteByte('[')
-		builder.WriteString(strconv.FormatUint(uint64(m.ID), 10))
+		writeID(&builder, color, m.ID)
 		builder.WriteString("] ")
 	}
 	builder.WriteString("from")
@@ -56,7 +61,11 @@ func (m *AccessMessage) String() string {
 		builder.WriteString(serial.ToString(m.From))
 	}
 	builder.WriteByte(' ')
-	builder.WriteString(string(m.Status))
+	if m.Status == AccessRejected {
+		writeColored(&builder, color, colorRed, string(m.Status))
+	} else {
+		builder.WriteString(string(m.Status))
+	}
 	builder.WriteByte(' ')
 	builder.WriteString(serial.ToString(m.To))
 

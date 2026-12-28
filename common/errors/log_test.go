@@ -6,11 +6,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	c "github.com/xtls/xray-core/common/ctx"
 	. "github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/log"
-	"github.com/xtls/xray-core/common/serial"
 )
 
 type captureHandler struct {
@@ -21,7 +21,9 @@ type captureHandler struct {
 func (h *captureHandler) Handle(msg log.Message) {
 	if m, ok := msg.(*log.GeneralMessage); ok {
 		h.Lock()
-		h.lines = append(h.lines, serial.ToString(m.Content))
+		m := *m
+		m.Elapsed = m.Elapsed.Truncate(time.Minute) // the tests do not take that long
+		h.lines = append(h.lines, strings.TrimPrefix(m.String(), "["+m.Severity.String()+"] "))
 		h.Unlock()
 	}
 }
@@ -35,7 +37,7 @@ func capture(t *testing.T) *captureHandler {
 func TestLogLoneErrorHasOneCaller(t *testing.T) {
 	h := capture(t)
 	LogInfo(c.ContextWithID(context.Background(), 5), New("a").Base(New("b")))
-	want := "[5] common/errors_test: a > common/errors_test: b"
+	want := "[5 0ms] common/errors_test: a > common/errors_test: b"
 	if len(h.lines) != 1 || h.lines[0] != want {
 		t.Errorf("logged %q, want [%q]", h.lines, want)
 	}
@@ -49,7 +51,7 @@ func TestLogLoneErrorDoesNotMutate(t *testing.T) {
 	if got := err.Error(); got != "common/errors_test: a" {
 		t.Errorf("logged error now prints %q", got)
 	}
-	if len(h.lines) != 2 || h.lines[1] != "[6] common/errors_test: a" {
+	if len(h.lines) != 2 || h.lines[1] != "[6 0ms] common/errors_test: a" {
 		t.Errorf("logged %q", h.lines)
 	}
 }
@@ -81,8 +83,31 @@ func TestLogLoneErrorTextAtLogTime(t *testing.T) {
 	inner := New("b")
 	LogInfo(c.ContextWithID(context.Background(), 5), New("a").Base(inner))
 	inner.Base(io.EOF)
-	want := "[5] common/errors_test: a > common/errors_test: b"
-	if len(h.msgs) != 1 || h.msgs[0].String() != "[Info] "+want {
+	want := "common/errors_test: a > common/errors_test: b"
+	if len(h.msgs) != 1 || !strings.HasSuffix(h.msgs[0].String(), "ms] "+want) {
 		t.Errorf("logged %v, want %q", h.msgs, want)
+	}
+}
+
+func TestLogConnectionAge(t *testing.T) {
+	h := &keepHandler{}
+	t.Cleanup(log.PushHandler(h))
+	ctx := c.ContextWithIDSince(context.Background(), 5, time.Now().Add(-90*time.Second))
+	LogInfo(ctx, "a")
+	// Taken over by another context, the connection is no younger.
+	LogInfo(c.ContextWithIDSince(context.Background(), c.IDFromContext(ctx), c.SinceFromContext(ctx)), "b")
+	LogInfo(context.Background(), "c")
+	want := []string{
+		"[Info] [5 1m30s] common/errors_test: a",
+		"[Info] [5 1m30s] common/errors_test: b",
+		"[Info] common/errors_test: c",
+	}
+	if len(h.msgs) != len(want) {
+		t.Fatalf("logged %v", h.msgs)
+	}
+	for i, msg := range h.msgs {
+		if msg.String() != want[i] {
+			t.Errorf("logged %q, want %q", msg, want[i])
+		}
 	}
 }

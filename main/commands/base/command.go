@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	"github.com/xtls/xray-core/common/log"
 )
 
 // A Command is an implementation of a xray command
@@ -88,8 +90,9 @@ func (c *Command) Runnable() bool {
 	return c.Run != nil
 }
 
-// Exit exits with code set with SetExitStatus()
+// Exit exits with code set with SetExitStatus(), after what was logged is written
 func Exit() {
+	log.CloseHandlers()
 	os.Exit(exitStatus)
 }
 

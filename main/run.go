@@ -82,6 +82,7 @@ func executeRun(cmd *base.Command, args []string) {
 		clog.ReplaceWithSeverityLogger(clog.Severity_Warning)
 		config, err := core.GetMergedConfigWithFormat(getConfigFormat(), getConfigFilePath(false))
 		if err != nil {
+			clog.CloseHandlers()
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(23)
 		}
@@ -93,17 +94,20 @@ func executeRun(cmd *base.Command, args []string) {
 	printVersion()
 	server, err := startXray()
 	if err != nil {
+		clog.CloseHandlers() // warnings about the config come before the error
 		fmt.Println("Failed to start:", err)
 		// Configuration error. Exit with a special value to prevent systemd from restarting.
 		os.Exit(23)
 	}
 
 	if *test {
+		clog.CloseHandlers()
 		fmt.Println("Configuration OK.")
 		os.Exit(0)
 	}
 
 	if err := server.Start(); err != nil {
+		clog.CloseHandlers()
 		fmt.Println("Failed to start:", err)
 		os.Exit(-1)
 	}

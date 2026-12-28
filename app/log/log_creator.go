@@ -7,6 +7,15 @@ import (
 
 type HandlerCreatorOptions struct {
 	Path string
+	// DisableTimestamp leaves the time out of the lines.
+	DisableTimestamp bool
+}
+
+func (o HandlerCreatorOptions) writerOptions() []log.WriterOption {
+	if o.DisableTimestamp {
+		return []log.WriterOption{log.WithoutTimestamp()}
+	}
+	return nil
 }
 
 type HandlerCreator func(LogType, HandlerCreatorOptions) (log.Handler, error)
@@ -14,10 +23,10 @@ type HandlerCreator func(LogType, HandlerCreatorOptions) (log.Handler, error)
 // HandlerCreators maps log types to their log.Handler constructors.
 var HandlerCreators = map[LogType]HandlerCreator{
 	LogType_Console: func(lt LogType, options HandlerCreatorOptions) (log.Handler, error) {
-		return log.NewLogger(log.CreateStdoutLogWriter()), nil
+		return log.NewLogger(log.CreateStdoutLogWriter(options.writerOptions()...)), nil
 	},
 	LogType_File: func(lt LogType, options HandlerCreatorOptions) (log.Handler, error) {
-		creator, err := log.CreateFileLogWriter(options.Path)
+		creator, err := log.CreateFileLogWriter(options.Path, options.writerOptions()...)
 		if err != nil {
 			return nil, err
 		}

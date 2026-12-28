@@ -24,4 +24,10 @@ message Config {
   string access_log_path = 5;
   bool enable_dns_log = 6;
   string mask_address= 7;
+
+  // The fields of this fork are numbered from 101, away from those upstream
+  // goes on to add.
+
+  // disable_timestamp leaves the time out of the lines of both logs.
+  bool disable_timestamp = 101;
 }

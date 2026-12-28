@@ -149,8 +149,9 @@ func TestPreMatch(t *testing.T) {
 			if test.ctx != nil {
 				ctx = test.ctx(ctx)
 			}
-			access := &log.AccessMessage{To: test.dest, Status: log.AccessAccepted}
-			ctx = log.ContextWithAccessMessage(ctx, access)
+			access := &accessCapture{}
+			defer log.PushHandler(access)()
+			ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{To: test.dest, Status: log.AccessAccepted})
 			delay, refused := f.dispatcher.PreMatch(ctx, test.dest, test.payload)
 			if refused != test.refused || refused && delay != time.Minute {
 				t.Fatal("refused: ", refused, " after ", delay)
@@ -160,7 +161,7 @@ func TestPreMatch(t *testing.T) {
 			}
 			if !refused {
 				// all of it is still to be told by dispatch
-				if len(sub.C()) != 0 || access.Detour != "" {
+				if len(sub.C()) != 0 || len(access.messages) != 0 {
 					t.Fatal("told about a connection that was not refused")
 				}
 				return
@@ -180,8 +181,11 @@ func TestPreMatch(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("no decision published")
 			}
-			if access.Detour != "tun -> block" || access.Route != test.route {
-				t.Fatalf("access message: detour %q, route %q", access.Detour, access.Route)
+			if len(access.messages) != 1 {
+				t.Fatalf("%d access messages, want 1", len(access.messages))
+			}
+			if line := access.messages[0]; line.Detour != "tun -> block" || line.Route != test.route {
+				t.Fatalf("access message: detour %q, route %q", line.Detour, line.Route)
 			}
 		})
 	}

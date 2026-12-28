@@ -113,7 +113,7 @@ func (d *dialer) getGrpcClient(ctx context.Context, dest net.Destination) (*grpc
 	}
 
 	// Reconnects need the dial metadata, not the first stream's context.
-	id := c.IDFromContext(ctx)
+	id, since := c.IDFromContext(ctx), c.SinceFromContext(ctx)
 	chain := session.OutboundsFromContext(ctx)
 	outbounds := make([]*session.Outbound, len(chain))
 	for i, ob := range chain {
@@ -151,7 +151,7 @@ func (d *dialer) getGrpcClient(ctx context.Context, dest net.Destination) (*grpc
 			}
 			address := net.ParseAddress(rawHost)
 
-			gctx = c.ContextWithID(gctx, id)
+			gctx = c.ContextWithIDSince(gctx, id, since)
 			gctx = session.ContextWithOutbounds(gctx, outbounds)
 
 			c, err := streamSettings.FinalMask.DialTCP(gctx, net.TCPDestination(address, port))
