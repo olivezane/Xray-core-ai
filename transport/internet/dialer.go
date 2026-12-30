@@ -293,12 +293,8 @@ type result struct {
 	index int
 }
 
-// TcpRaceDial dials the ips in turn, as RFC 8305 describes, and returns the
+// tcpRaceDial dials the ips in turn, as RFC 8305 describes, and returns the
 // first connection made.
-func TcpRaceDial(ctx context.Context, src net.Address, ips []net.IP, port net.Port, sockopt *SocketConfig, domain string) (net.Conn, error) {
-	return tcpRaceDial(ctx, dialDeps(ctx).System, src, ips, port, sockopt, domain)
-}
-
 func tcpRaceDial(ctx context.Context, dialer SystemDialer, src net.Address, ips []net.IP, port net.Port, sockopt *SocketConfig, domain string) (net.Conn, error) {
 	if len(ips) < 2 {
 		panic("at least 2 ips is required to race dial")

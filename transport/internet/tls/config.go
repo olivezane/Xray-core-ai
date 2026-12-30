@@ -47,17 +47,6 @@ func (c *Config) loadSelfCertPool() (*x509.CertPool, error) {
 	return root, nil
 }
 
-// BuildCertificates builds the TLS certificates of the config that are used
-// for encipherment, as they are now.
-func (c *Config) BuildCertificates() []*tls.Certificate {
-	slots := c.buildCertificates()
-	certs := make([]*tls.Certificate, len(slots))
-	for i, s := range slots {
-		certs[i] = s.Load()
-	}
-	return certs
-}
-
 // buildCertificates builds the certificates used for encipherment, each in a
 // slot that a reload from its files or a new OCSP staple replaces. A
 // certificate is never changed once stored, since a handshake may be using it.

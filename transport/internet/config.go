@@ -67,15 +67,6 @@ func (c *StreamConfig) GetEffectiveProtocol() string {
 	return normalizeProtocolName(c.ProtocolName)
 }
 
-func (c *StreamConfig) GetEffectiveTransportSettings() (interface{}, error) {
-	protocol := c.GetEffectiveProtocol()
-	return c.GetTransportSettingsFor(protocol)
-}
-
-func (c *StreamConfig) GetTransportSettingsFor(protocol string) (interface{}, error) {
-	return c.transportSettingsFor(protocol, nil)
-}
-
 func (c *StreamConfig) transportSettingsFor(protocol string, table *TransportTable) (interface{}, error) {
 	if c != nil {
 		for _, settings := range c.TransportSettings {

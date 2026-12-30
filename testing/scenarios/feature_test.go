@@ -451,7 +451,7 @@ func TestSTUNSniffing(t *testing.T) {
 	common.Must(err)
 	defer udpServer.Close()
 
-	port := udp.PickPort()
+	port := pickPort(t)
 	config := &core.Config{
 		Inbound: []*core.InboundHandlerConfig{
 			{
@@ -539,7 +539,7 @@ func TestDNSSniffing(t *testing.T) {
 			}),
 		}
 	}
-	udpPort, tcpPort := udp.PickPort(), tcp.PickPort()
+	udpPort, tcpPort := pickPort(t), pickPort(t)
 	config := &core.Config{
 		Inbound: []*core.InboundHandlerConfig{inbound(udpPort, udpDest), inbound(tcpPort, tcpDest)},
 		Outbound: []*core.OutboundHandlerConfig{
@@ -603,7 +603,7 @@ func TestSSHSniffing(t *testing.T) {
 	common.Must(err)
 	defer tcpServer.Close()
 
-	port := tcp.PickPort()
+	port := pickPort(t)
 	config := &core.Config{
 		Inbound: []*core.InboundHandlerConfig{
 			{
