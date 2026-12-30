@@ -92,7 +92,7 @@ func TestRefuse(t *testing.T) {
 				t.Fatal("may refuse: ", may)
 			}
 			ctx := session.ContextWithInbound(context.Background(), &session.Inbound{Name: test.inbound})
-			ctx = session.ContextWithOutbounds(ctx, []*session.Outbound{{Target: tcp("original.invalid", 443)}})
+			ctx = session.ContextWithOutbound(ctx, &session.Outbound{Target: tcp("original.invalid", 443)})
 			delay, refused := h.Refuse(ctx, test.target)
 			if refused != test.refused || delay < test.min || delay > test.max {
 				t.Fatal("refused: ", refused, " after ", delay)

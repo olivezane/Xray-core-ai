@@ -15,9 +15,9 @@ import (
 )
 
 func webhookRoutingContext() *Context {
-	ctx := session.ContextWithOutbounds(context.Background(), []*session.Outbound{{
+	ctx := session.ContextWithOutbound(context.Background(), &session.Outbound{
 		Target: net.TCPDestination(net.DomainAddress("example.com"), 80),
-	}})
+	})
 	return ContextFromSession(ctx)
 }
 

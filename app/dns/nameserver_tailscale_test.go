@@ -29,6 +29,8 @@ type fakeTailnet struct {
 	asked []string
 }
 
+func (*fakeTailnet) Name() string { return "tailscale" }
+
 func (f *fakeTailnet) Process(context.Context, *buf.Link) error { return nil }
 
 // takeAsked returns the queries asked since the last call and forgets them.
@@ -84,6 +86,8 @@ type outboundTable struct {
 func (m outboundTable) GetHandler(tag string) outbound.Handler { return m.handlers[tag] }
 
 type notTailscale struct{}
+
+func (notTailscale) Name() string { return "other" }
 
 func (notTailscale) Process(context.Context, *buf.Link) error { return nil }
 

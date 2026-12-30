@@ -252,15 +252,16 @@ func (h *Handler) dial(ctx context.Context, timeout time.Duration, dest net.Dest
 	return conn, nil
 }
 
+func (h *Handler) Name() string {
+	return "tailscale"
+}
+
 // Process implements proxy.Outbound.Process.
 func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
-	outbounds := session.OutboundsFromContext(ctx)
-	ob := outbounds[len(outbounds)-1]
+	ob := session.OutboundFromContext(ctx)
 	if !ob.Target.IsValid() {
 		return errors.New("target not specified")
 	}
-	ob.Name = "tailscale"
-	ob.CanSpliceCopy = 3
 	destination := ob.Target
 
 	if err := h.waitReady(ctx); err != nil {

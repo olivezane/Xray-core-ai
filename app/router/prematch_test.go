@@ -35,7 +35,7 @@ func preMatchIP(t *testing.T, rule string) []*geodata.IPRule {
 func preMatchContext(target net.Destination) *Context {
 	ctx := session.ContextWithInbound(context.Background(), &session.Inbound{Tag: "tun", Source: net.TCPDestination(net.ParseAddress("10.0.0.2"), 1234)})
 	ctx = session.ContextWithContent(ctx, new(session.Content))
-	return ContextFromSession(session.ContextWithOutbounds(ctx, []*session.Outbound{{Target: target}}))
+	return ContextFromSession(session.ContextWithOutbound(ctx, &session.Outbound{Target: target}))
 }
 
 func TestPreMatch(t *testing.T) {

@@ -25,9 +25,9 @@ func TestRouterScriptReentryUsesNestedBudget(t *testing.T) {
 		}
 		// As the dispatcher builds it for the query's UDP connection.
 		ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: "dns"})
-		reentry := ContextFromSession(session.ContextWithOutbounds(ctx, []*session.Outbound{{
+		reentry := ContextFromSession(session.ContextWithOutbound(ctx, &session.Outbound{
 			Target: net.UDPDestination(net.LocalHostIP, 53),
-		}}))
+		}))
 		started := time.Now()
 		_, inner = r.PickRoute(reentry)
 		if elapsed := time.Since(started); elapsed > time.Second {

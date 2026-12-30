@@ -418,8 +418,7 @@ func (h *Handler) Refuse(ctx context.Context, target net.Destination) (time.Dura
 		return 0, false
 	}
 	delay := rule.blockDuration()
-	outbounds := session.OutboundsFromContext(ctx)
-	rule.log(ctx, "target blocked by a firewall rule: ", outbounds[len(outbounds)-1].Target, ", refusing the connection after ", delay)
+	rule.log(ctx, "target blocked by a firewall rule: ", session.OutboundFromContext(ctx).Target, ", refusing the connection after ", delay)
 	return delay, true
 }
 
@@ -441,15 +440,16 @@ func (h *Handler) certainRule(target net.Destination, defaultRule *Firewall) *Fi
 	return nil
 }
 
+func (h *Handler) Name() string {
+	return "freedom"
+}
+
 // Process implements proxy.Outbound.
 func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
-	outbounds := session.OutboundsFromContext(ctx)
-	ob := outbounds[len(outbounds)-1]
+	ob := session.OutboundFromContext(ctx)
 	if !ob.Target.IsValid() {
 		return errors.New("target not specified.")
 	}
-	ob.Name = "freedom"
-	ob.CanSpliceCopy = 1
 
 	if !h.usesDialerProxy && len(h.firewall) > 0 {
 		rule := h.firewall[0]
@@ -609,13 +609,7 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 	responseDone := func() error {
 		defer timer.SetTimeout(plcy.Timeouts.UplinkOnly)
 		if destination.Network == net.Network_TCP && useSplice.Load() && proxy.IsRAWTransportWithoutSecurity(conn) { // it would be tls conn in special use case of MITM, we need to let link handle traffic
-			var writeConn net.Conn
-			var inTimer *signal.ActivityTimer
-			if inbound := session.InboundFromContext(ctx); inbound != nil && inbound.Conn != nil {
-				writeConn = inbound.Conn
-				inTimer = inbound.Timer
-			}
-			return proxy.CopyRawConnIfExist(ctx, conn, writeConn, link.Writer, timer, inTimer)
+			return proxy.CopyRawConnIfExist(ctx, conn, output, timer)
 		}
 		var reader buf.Reader
 		if destination.Network == net.Network_TCP {

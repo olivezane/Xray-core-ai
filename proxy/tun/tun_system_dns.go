@@ -72,9 +72,9 @@ var verifyDNSRouting = func(ctx context.Context, inboundTag, source, address str
 		Source: xnet.UDPDestination(xnet.IPAddress(src.AsSlice()), probeSourcePort),
 		User:   &protocol.MemoryUser{Level: deps.userLevel},
 	})
-	queryCtx = session.ContextWithOutbounds(queryCtx, []*session.Outbound{{
+	queryCtx = session.ContextWithOutbound(queryCtx, &session.Outbound{
 		Target: xnet.UDPDestination(xnet.IPAddress(ip.AsSlice()), 53),
-	}})
+	})
 
 	// A probe, not a query: it must not fire webhooks or move balancers on.
 	route, err := deps.Router.EvaluateRoute(router.ContextFromSession(queryCtx))

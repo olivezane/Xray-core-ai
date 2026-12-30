@@ -108,7 +108,7 @@ func process(t *testing.T, h *Handler, dest net.Destination) (*pipe.Writer, *pip
 	t.Helper()
 	upReader, upWriter := pipe.New(pipe.WithoutSizeLimit())
 	downReader, downWriter := pipe.New(pipe.WithoutSizeLimit())
-	ctx := session.ContextWithOutbounds(context.Background(), []*session.Outbound{{Target: dest}})
+	ctx := session.ContextWithOutbound(context.Background(), &session.Outbound{Target: dest})
 	done := make(chan error, 1)
 	go func() {
 		done <- h.Process(ctx, &buf.Link{Reader: upReader, Writer: downWriter})

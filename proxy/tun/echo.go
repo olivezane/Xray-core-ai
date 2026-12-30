@@ -210,7 +210,7 @@ func (t *Handler) echoWay(source, destination netip.Addr) echoWay {
 	ctx := session.ContextWithInbound(c.ContextWithID(t.ctx, session.NewID()), &session.Inbound{
 		Name: "tun", Tag: t.tag, Source: from, User: &protocol.MemoryUser{Level: t.config.UserLevel},
 	})
-	ctx = session.ContextWithOutbounds(ctx, []*session.Outbound{{OriginalTarget: to, Target: net.TCPDestination(address, echoPort)}})
+	ctx = session.ContextWithOutbound(ctx, &session.Outbound{OriginalTarget: to, Target: net.TCPDestination(address, echoPort)})
 	if t.deps.Outbounds == nil {
 		return local
 	}

@@ -260,12 +260,11 @@ func prepareSession(ctx context.Context, destination net.Destination) (context.C
 	if !destination.IsValid() {
 		return ctx, nil, nil, errors.New("dispatcher: invalid destination ", destination)
 	}
-	outbounds := session.OutboundsFromContext(ctx)
-	if len(outbounds) == 0 {
-		outbounds = []*session.Outbound{{}}
-		ctx = session.ContextWithOutbounds(ctx, outbounds)
+	ob := session.OutboundFromContext(ctx)
+	if ob == nil {
+		ob = new(session.Outbound)
+		ctx = session.ContextWithOutbound(ctx, ob)
 	}
-	ob := outbounds[len(outbounds)-1]
 	ob.OriginalTarget = destination
 	ob.Target = destination
 	content := session.ContentFromContext(ctx)
@@ -404,8 +403,7 @@ func joinSniffed(metaresult SniffResult, metadataErr error, contentResult SniffR
 }
 
 func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, destination net.Destination) {
-	outbounds := session.OutboundsFromContext(ctx)
-	ob := outbounds[len(outbounds)-1]
+	ob := session.OutboundFromContext(ctx)
 
 	var handler outbound.Handler
 

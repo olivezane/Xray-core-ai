@@ -80,7 +80,7 @@ func TestDispatchPublishesDecisions(t *testing.T) {
 
 func TestPublishDecisionWithoutWatchersDoesNotAllocate(t *testing.T) {
 	ctx := session.ContextWithInbound(context.Background(), &session.Inbound{Tag: "socks"})
-	link := router.ContextFromSession(session.ContextWithOutbounds(ctx, []*session.Outbound{{}}))
+	link := router.ContextFromSession(session.ContextWithOutbound(ctx, &session.Outbound{}))
 	for name, feed := range map[string]*decisions.Feed{"nil feed": nil, "no watcher": new(decisions.Feed)} {
 		d := &DefaultDispatcher{feed: feed}
 		if allocs := testing.AllocsPerRun(100, func() {

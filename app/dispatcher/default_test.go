@@ -48,8 +48,7 @@ func (h *recordingHandler) SenderSettings() *serial.TypedMessage { return nil }
 func (h *recordingHandler) ProxySettings() *serial.TypedMessage  { return nil }
 
 func (h *recordingHandler) Dispatch(ctx context.Context, link *buf.Link) {
-	outbounds := session.OutboundsFromContext(ctx)
-	ob := outbounds[len(outbounds)-1]
+	ob := session.OutboundFromContext(ctx)
 	record := dispatchRecord{
 		handler:     h.tag,
 		original:    ob.OriginalTarget,

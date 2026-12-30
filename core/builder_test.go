@@ -19,6 +19,8 @@ import (
 
 type nopOutbound struct{}
 
+func (nopOutbound) Name() string { return "nop" }
+
 func (nopOutbound) Process(context.Context, *buf.Link) error { return nil }
 
 // customOutbound is an outbound whose configuration type, stats.Config, no

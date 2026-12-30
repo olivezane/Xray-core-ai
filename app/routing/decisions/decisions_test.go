@@ -91,7 +91,7 @@ func TestSnapshotKeepsValuesAfterSourceChanges(t *testing.T) {
 	outbound := &session.Outbound{Target: net.TCPDestination(net.IPAddress([]byte{1, 2, 3, 4}), 443)}
 	content := &session.Content{Attributes: map[string]string{":method": "GET"}}
 	ctx := session.ContextWithInbound(context.Background(), inbound)
-	ctx = session.ContextWithOutbounds(ctx, []*session.Outbound{outbound})
+	ctx = session.ContextWithOutbound(ctx, outbound)
 	ctx = session.ContextWithContent(ctx, content)
 	conn := router.ContextFromSession(ctx)
 	rule := &router.Route{Context: conn, OutboundTag: "proxy", OutboundGroupTags: []string{"balancer"}, RuleTag: "ads", RuleIndex: 3}
