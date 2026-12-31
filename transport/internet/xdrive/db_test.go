@@ -18,7 +18,7 @@ import (
 
 func TestDBConfig(t *testing.T) {
 	c := &Config{Service: "db", Endpoint: "mysql://localhost/test/objects", Secrets: []string{"user", "p?@:/#"}}
-	store, err := newDBStorage(nil, c)
+	store, err := newDBStorage(t.Context(), nil, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestDBConfig(t *testing.T) {
 	if n := dbOptions(c.Db); !n.GetAutoCreateTable() {
 		t.Fatal("expected automatic table creation")
 	}
-	if other, err := newDBStorage(&internet.MemoryStreamConfig{SecurityType: "invalid"}, c); err == nil {
+	if other, err := newDBStorage(t.Context(), &internet.MemoryStreamConfig{SecurityType: "invalid"}, c); err == nil {
 		other.Close()
 		t.Fatal("unexpected plaintext fallback")
 	}
@@ -117,7 +117,7 @@ func testDB(t testing.TB) (*dbStorage, *internet.MemoryStreamConfig) {
 	}
 	config := &Config{Service: "db", Endpoint: endpoint, Secrets: []string{os.Getenv("XRAY_XDRIVE_DB_USER"), os.Getenv("XRAY_XDRIVE_DB_PASSWORD")}}
 	stream.ProtocolSettings = config
-	store, err := newDBStorage(stream, config)
+	store, err := newDBStorage(t.Context(), stream, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestRedisTransport(t *testing.T) {
 	if os.Getenv("XRAY_XDRIVE_REDIS_PLAINTEXT") != "1" {
 		settings.SecuritySettings = &tls.Config{UseSystemCa: true}
 	}
-	store, err := newDBStorage(settings, config)
+	store, err := newDBStorage(t.Context(), settings, config)
 	if err != nil {
 		t.Fatal(err)
 	}

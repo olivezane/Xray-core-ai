@@ -44,11 +44,16 @@ type Storage interface {
 	Get(ctx context.Context, name string) ([]byte, error)
 }
 
-func newStorage(streamSettings *internet.MemoryStreamConfig, config *Config) (*storageOwner, error) {
-	var key string
+// newStorage shares a backend between the users of one profile in one instance:
+// its connections are dialed with the DNS client and outbounds of that instance.
+func newStorage(ctx context.Context, streamSettings *internet.MemoryStreamConfig, config *Config) (*storageOwner, error) {
+	var key storageKey
 	// Local stores and opaque masks do not share a transport profile.
 	if config.Service != "local" && (streamSettings == nil || !streamSettings.FinalMask.HasMasks()) {
-		key = shareKey(streamSettings, config)
+		key.profile = shareKey(streamSettings, config)
+		if key.scope = internet.DialScopeFromContext(ctx); key.scope == nil {
+			key.scope = internet.DefaultDialScope()
+		}
 		sharedMu.Lock()
 		defer sharedMu.Unlock()
 		if cached := shared[key]; cached != nil {
@@ -62,7 +67,7 @@ func newStorage(streamSettings *internet.MemoryStreamConfig, config *Config) (*s
 	case "google-drive", "Google Drive":
 		owner.backend, err = newDriveStorage(streamSettings, config)
 	case "db":
-		owner.backend, err = newDBStorage(streamSettings, config)
+		owner.backend, err = newDBStorage(ctx, streamSettings, config)
 	case "local":
 		owner.backend, err = newLocalStorage(config.Endpoint)
 	case "template":
@@ -75,7 +80,7 @@ func newStorage(streamSettings *internet.MemoryStreamConfig, config *Config) (*s
 	if err != nil {
 		return nil, err
 	}
-	if key != "" {
+	if key.profile != "" {
 		shared[key] = owner
 	}
 	return owner, nil
@@ -83,8 +88,13 @@ func newStorage(streamSettings *internet.MemoryStreamConfig, config *Config) (*s
 
 var (
 	sharedMu sync.Mutex
-	shared   = make(map[string]*storageOwner)
+	shared   = make(map[storageKey]*storageOwner)
 )
+
+type storageKey struct {
+	scope   *internet.DialScope
+	profile string
+}
 
 func shareKey(streamSettings *internet.MemoryStreamConfig, config *Config) string {
 	stream := cmp.Or(streamSettings, &internet.MemoryStreamConfig{})
@@ -115,7 +125,7 @@ func shareKey(streamSettings *internet.MemoryStreamConfig, config *Config) strin
 // Under sharedMu, the empty ID counts roots; session IDs count connections or mark exclusive cleanup (-1).
 type storageOwner struct {
 	backend
-	key      string
+	key      storageKey
 	sessions map[string]int
 }
 

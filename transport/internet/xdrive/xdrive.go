@@ -114,7 +114,7 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
 		streamSettings.Destination = new(net.TCPDestination(dest.Address, dest.Port))
 	}
 
-	root, err := newStorage(streamSettings, config)
+	root, err := newStorage(ctx, streamSettings, config)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func Serve(ctx context.Context, address net.Address, port net.Port, streamSettin
 		return nil, err
 	}
 
-	storage, err := newStorage(streamSettings, config)
+	storage, err := newStorage(ctx, streamSettings, config)
 	if err != nil {
 		return nil, err
 	}

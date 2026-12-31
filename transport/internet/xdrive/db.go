@@ -80,7 +80,7 @@ func validDBPart(part string) bool {
 	return part != "" && part != "." && part != ".." && len(part) <= 128 && utf8.ValidString(part) && !strings.ContainsAny(part, "/\\{}\x00\r\n ")
 }
 
-func newDBStorage(stream *internet.MemoryStreamConfig, config *Config) (backend, error) {
+func newDBStorage(ctx context.Context, stream *internet.MemoryStreamConfig, config *Config) (backend, error) {
 	u, n, err := parseDB(config)
 	if err != nil {
 		return nil, err
@@ -96,7 +96,14 @@ func newDBStorage(stream *internet.MemoryStreamConfig, config *Config) (backend,
 	connect := serviceDial(context.Background(), stream, func(_ context.Context, conn net.Conn, _ xnet.Destination) (net.Conn, error) {
 		return conn, nil
 	})
-	dial := func(ctx context.Context) (net.Conn, error) { return connect(ctx, "tcp", u.Host) }
+	// database/sql opens connections with a context of its own once the pool is full.
+	scope := internet.DialScopeFromContext(ctx)
+	dial := func(ctx context.Context) (net.Conn, error) {
+		if scope != nil {
+			ctx = internet.ContextWithDialScope(ctx, scope)
+		}
+		return connect(ctx, "tcp", u.Host)
+	}
 	postgres := u.Scheme == "postgres"
 	var handshake func(context.Context, net.Conn) (net.Conn, error)
 	if cfg := xtls.ConfigFromStreamSettings(stream); cfg != nil {
