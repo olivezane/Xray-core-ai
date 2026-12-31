@@ -8,12 +8,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"sync"
-	"time"
 
-	"github.com/gorilla/websocket"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/common/uuid"
+	"github.com/xtls/xray-core/common/websocket"
 )
 
 //go:embed dialer.html
@@ -37,15 +36,6 @@ var (
 	reloaded       bool
 	mu             sync.Mutex
 )
-
-var upgrader = &websocket.Upgrader{
-	ReadBufferSize:   0,
-	WriteBufferSize:  0,
-	HandshakeTimeout: time.Second * 4,
-	CheckOrigin: func(r *http.Request) bool {
-		return true
-	},
-}
 
 // Reload reads the address from the environment and runs the server on it
 // now, as external projects using Xray as a Go module expect. Instances use
@@ -127,7 +117,7 @@ func serveLocked(addr string) {
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/websocket" {
 					if r.URL.Query().Get("token") == csrfToken {
-						if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+						if conn, err := websocket.Upgrade(w, r, ""); err == nil {
 							pending <- conn
 						} else {
 							errors.LogError(context.Background(), "Browser dialer http upgrade unexpected error")
@@ -230,8 +220,7 @@ func dialWithBody(method string, uri string, headers http.Header, cookies []*htt
 		return err
 	}
 
-	err = conn.WriteMessage(websocket.BinaryMessage, payload)
-	if err != nil {
+	if _, err = conn.Write(payload); err != nil {
 		return err
 	}
 
@@ -259,7 +248,7 @@ func dialTask(task task) (*websocket.Conn, error) {
 	var conn *websocket.Conn
 	for {
 		conn = <-pending
-		if conn.WriteMessage(websocket.TextMessage, data) != nil {
+		if conn.WriteText(data) != nil {
 			conn.Close()
 		} else {
 			break
@@ -274,10 +263,11 @@ func dialTask(task task) (*websocket.Conn, error) {
 }
 
 func CheckOK(conn *websocket.Conn) error {
-	if _, p, err := conn.ReadMessage(); err != nil {
+	b := make([]byte, 1024)
+	if n, err := conn.Read(b); err != nil {
 		conn.Close()
 		return err
-	} else if s := string(p); s != "ok" {
+	} else if s := string(b[:n]); s != "ok" {
 		conn.Close()
 		return errors.New(s)
 	}

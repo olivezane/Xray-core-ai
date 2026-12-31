@@ -98,7 +98,7 @@ func findProcess(network, srcIP string, srcPort uint16, destIP string, destPort 
 		}
 	}
 	if !found {
-		return 0, "", "", errors.New("no process owns the ", network, " socket ", srcIP, ":", srcPort)
+		return 0, "", "", errors.New("no process owns the ", network, " socket ", srcIP, ":", srcPort).Base(ErrProcessNotFound)
 	}
 
 	path, err := getExecPathFromPID(pid)

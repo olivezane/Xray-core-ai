@@ -396,7 +396,9 @@ func (m *ProcessNameMatcher) Apply(ctx *Context) bool {
 	}
 	pid, name, absPath, err := net.FindProcess(network, srcIP, srcPort, dstIP, dstPort)
 	if err != nil {
-		if err != net.ErrNotLocal {
+		if errors.Cause(err) == net.ErrProcessNotFound {
+			errors.LogInfo(context.Background(), "Unable to find the local process: ", err)
+		} else if err != net.ErrNotLocal {
 			errors.LogError(context.Background(), "Unable to find the local process: ", err)
 		}
 		return false

@@ -72,6 +72,7 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
 
 	var conn net.Conn
 	var requestURL url.URL
+	variant := "ws"
 	tConfig := tls.ConfigFromStreamSettings(streamSettings)
 	if tConfig != nil {
 		tlsConfig := tConfig.GetTLSConfig(tls.WithDestination(dest), tls.WithNextProto("http/1.1"))
@@ -84,6 +85,7 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
 			conn = tls.Client(pconn, tlsConfig)
 		}
 		requestURL.Scheme = "https"
+		variant = "wss"
 	} else {
 		conn = pconn
 		requestURL.Scheme = "http"
@@ -105,7 +107,7 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
 	for key, value := range transportConfiguration.Header {
 		AddHeader(req.Header, key, value)
 	}
-	utils.TryDefaultHeadersWith(req.Header, "ws")
+	utils.TryDefaultHeadersWith(req.Header, variant)
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "websocket")
 
