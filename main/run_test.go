@@ -83,3 +83,81 @@ func TestRunConfigCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestRunTestFlag(t *testing.T) {
+	if os.Getenv("XRAY_TEST_RUN_TEST_FLAG") == "1" && len(flag.Args()) > 0 {
+		os.Args = append([]string{os.Args[0]}, flag.Args()...)
+		main()
+		return
+	}
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	good := write("good.json", `{
+  // comments are fine
+  "outbounds": [{"protocol": "freedom"}]
+}`)
+	typo := write("typo.json", `{"outbounds": [{"protocol": "freedom", "setings": {}}]}`)
+	yaml := write("typo.yaml", "outbounds:\n  - protocol: freedom\n    setings: {}\n")
+	toml := write("typo.toml", "[[outbounds]]\nprotocol = \"freedom\"\nsetings = \"\"\n")
+	invalid := write("invalid.json", `{"outbounds": [{"protocl": "freedom"}]}`)
+	tags := write("tags.json", `{"outbounds": [{"protocol": "freedom", "tag": "a"}, {"protocol": "freedom", "tag": "a"}]}`)
+	script := write("script.json", `{"routing": {"script": "not lua ("}}`)
+	protobuf := write("config.pb", "")
+	const unknown = `Unknown field "outbounds[0].setings" in `
+
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		code   int
+		output []string
+	}{
+		{"good", []string{"-test", "-strict", "-c", good}, 0, nil},
+		{"unknown field", []string{"-test", "-c", typo}, 0, []string{unknown + typo}},
+		{"unknown field strict", []string{"-test", "-strict", "-c", typo}, 23, []string{unknown + typo, "1 unknown field"}},
+		{"yaml", []string{"-test", "-c", yaml}, 0, []string{unknown + yaml}},
+		{"toml", []string{"-test", "-c", toml}, 0, []string{unknown + toml}},
+		{"multiple files", []string{"-test", "-c", good, "-c", typo}, 0, []string{unknown + typo}},
+		{"stdin", []string{"-test", "-c", "stdin:"}, 0, []string{unknown + "stdin:"}},
+		{"unknown field with error", []string{"-test", "-c", invalid}, 23, []string{`Unknown field "outbounds[0].protocl"`, "failed to load config files"}},
+		{"instance error", []string{"-test", "-c", tags}, 23, []string{"failed to create server", "existing tag"}},
+		{"script error", []string{"-test", "-c", script}, 23, []string{"script"}},
+		{"protobuf", []string{"-test", "-c", protobuf}, 0, nil},
+		{"missing file", []string{"-test", "-c", filepath.Join(dir, "none.json")}, 23, []string{"none.json"}},
+		{"strict without test", []string{"-strict", "-c", good}, 2, []string{"-strict is only for -test"}},
+		{"strict with dump", []string{"-test", "-dump", "-strict", "-c", typo}, 2, []string{"-strict is only for -test"}},
+		{"argument", []string{"-test", good}, 2, []string{"unexpected argument"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			args := append([]string{"-test.run=^TestRunTestFlag$", "--", "run"}, tc.args...)
+			cmd := exec.CommandContext(ctx, os.Args[0], args...)
+			cmd.Env = append(os.Environ(), "XRAY_TEST_RUN_TEST_FLAG=1")
+			cmd.Stdin = strings.NewReader(`{"outbounds": [{"protocol": "freedom", "setings": {}}]}`)
+			output, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil {
+				t.Fatal(err)
+			}
+			if code := cmd.ProcessState.ExitCode(); code != tc.code {
+				t.Fatalf("exit code = %d, want %d\n%s", code, tc.code, output)
+			}
+			if ok := strings.Contains(string(output), "Configuration OK."); ok != (tc.code == 0) {
+				t.Errorf("unexpected output: %s", output)
+			}
+			for _, want := range tc.output {
+				if !strings.Contains(string(output), want) {
+					t.Errorf("output misses %q:\n%s", want, output)
+				}
+			}
+			if tc.output == nil && strings.Contains(string(output), "Unknown field") {
+				t.Errorf("unexpected output: %s", output)
+			}
+		})
+	}
+}

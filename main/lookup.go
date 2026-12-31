@@ -183,30 +183,9 @@ func executeLookup(cmd *base.Command, args []string) {
 			usageError(cmd, "unknown inbound tag %q", *lookupInbound)
 		}
 	}
-	// Scripts are compiled when their component starts. Start only those two:
-	// starting the instance would open listeners and schedule updates.
-	if dc := dnsConfig(c); dc != nil && dc.GetScript() != "" {
-		dnsClient, ok := inst.DNS.(*appdns.DNS)
-		if !ok {
-			inst.Close()
-			base.Fatalf("failed to initialize DNS script: no DNS")
-		}
-		if err := dnsClient.Start(); err != nil {
-			inst.Close()
-			base.Fatalf("failed to initialize DNS script: %s", err)
-		}
-	}
-	if rc := routerConfig(c); rc != nil && rc.GetScript() != "" {
-		// Router.Start only compiles the routing script, no listener is opened.
-		r := inst.Router
-		if r == nil {
-			inst.Close()
-			base.Fatalf("failed to initialize routing script: no router")
-		}
-		if err := r.Start(); err != nil {
-			inst.Close()
-			base.Fatalf("failed to initialize routing script: %s", err)
-		}
+	if err := startScripts(inst, c); err != nil {
+		inst.Close()
+		base.Fatalf("%s", err)
 	}
 
 	out := bufio.NewWriter(os.Stdout)
@@ -230,6 +209,31 @@ func executeLookup(cmd *base.Command, args []string) {
 func usageError(cmd *base.Command, format string, args ...any) {
 	base.Errorf(format, args...)
 	cmd.Usage()
+}
+
+// startScripts loads the DNS and routing scripts of the config, which their
+// components do when they start: it compiles them and runs their top level.
+// Only those two are started: starting the instance would open listeners and
+// schedule updates.
+func startScripts(inst *core.Instance, c *core.Config) error {
+	if dc := dnsConfig(c); dc != nil && dc.GetScript() != "" {
+		dnsClient, ok := inst.DNS.(*appdns.DNS)
+		if !ok {
+			return errors.New("failed to initialize DNS script: no DNS")
+		}
+		if err := dnsClient.Start(); err != nil {
+			return err
+		}
+	}
+	if rc := routerConfig(c); rc != nil && rc.GetScript() != "" {
+		if inst.Router == nil {
+			return errors.New("failed to initialize routing script: no router")
+		}
+		if err := inst.Router.Start(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // silenceInstanceLog keeps the instance from logging to stdout or to the log

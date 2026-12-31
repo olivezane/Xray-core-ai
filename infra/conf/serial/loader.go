@@ -75,6 +75,14 @@ func LoadJSONConfig(reader io.Reader) (*configpb.Config, error) {
 // DecodeTOMLConfig reads from reader and decode the config into *conf.Config
 // using github.com/pelletier/go-toml and map to convert toml to json.
 func DecodeTOMLConfig(reader io.Reader) (*conf.Config, error) {
+	jsonFile, err := tomlToJSON(reader)
+	if err != nil {
+		return nil, err
+	}
+	return decodeJSON(jsonFile)
+}
+
+func tomlToJSON(reader io.Reader) ([]byte, error) {
 	tomlFile, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, errors.New("failed to read config file").Base(err)
@@ -90,7 +98,7 @@ func DecodeTOMLConfig(reader io.Reader) (*conf.Config, error) {
 		return nil, errors.New("failed to convert map to json").Base(err)
 	}
 
-	return decodeJSON(jsonFile)
+	return jsonFile, nil
 }
 
 func LoadTOMLConfig(reader io.Reader) (*configpb.Config, error) {
@@ -110,6 +118,14 @@ func LoadTOMLConfig(reader io.Reader) (*configpb.Config, error) {
 // DecodeYAMLConfig reads from reader and decode the config into *conf.Config
 // using github.com/ghodss/yaml to convert yaml to json.
 func DecodeYAMLConfig(reader io.Reader) (*conf.Config, error) {
+	jsonFile, err := yamlToJSON(reader)
+	if err != nil {
+		return nil, err
+	}
+	return decodeJSON(jsonFile)
+}
+
+func yamlToJSON(reader io.Reader) ([]byte, error) {
 	yamlFile, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, errors.New("failed to read config file").Base(err)
@@ -130,7 +146,7 @@ func DecodeYAMLConfig(reader io.Reader) (*conf.Config, error) {
 		}
 	}
 
-	return decodeJSON(jsonFile)
+	return jsonFile, nil
 }
 
 func LoadYAMLConfig(reader io.Reader) (*configpb.Config, error) {

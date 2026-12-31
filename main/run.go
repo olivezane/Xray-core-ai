@@ -16,6 +16,7 @@ import (
 	clog "github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/infra/conf/serial"
 	"github.com/xtls/xray-core/infra/conf/source"
 	"github.com/xtls/xray-core/main/commands/base"
 )
@@ -35,7 +36,12 @@ The -format=json flag sets the format of config files.
 Default "auto".
 
 The -test flag tells Xray to test config files only,
-without launching the server.
+without launching the server. It also reports fields that Xray
+does not know and ignores, such as misspelled ones, and loads
+the DNS and routing scripts. Keys that start with "_", "$", "#"
+or "//" are taken as comments.
+
+The -strict flag, used with -test, makes unknown fields an error.
 
 The -dump flag tells Xray to print the merged config.
 	`,
@@ -54,6 +60,7 @@ var (
 	configDir   string
 	dump        = cmdRun.Flag.Bool("dump", false, "Dump merged config only, without launching Xray server.")
 	test        = cmdRun.Flag.Bool("test", false, "Test config file only, without launching Xray server.")
+	strict      = cmdRun.Flag.Bool("strict", false, "With -test, fail on unknown fields.")
 	format      = cmdRun.Flag.String("format", "auto", "Format of input file.")
 	// TODO: Restore this flag and its help text when Lua privileged signature authorization is re-enabled.
 	// luaPrivilegedPublicKey = cmdRun.Flag.String("lua-privileged-pubkey", "", "Unpadded Base64URL Ed25519 public key for privileged local Lua scripts.")
@@ -74,6 +81,9 @@ func executeRun(cmd *base.Command, args []string) {
 	if len(args) > 0 {
 		base.Errorf("unexpected argument %q (use -c for each config file)", args[0])
 		cmd.Usage()
+	}
+	if *strict && (!*test || *dump) {
+		usageError(cmd, "-strict is only for -test, without -dump")
 	}
 	// Only files with a config extension are read as configs, as they always
 	// were by run; -test and -dump read them the same way.
@@ -222,7 +232,17 @@ func startXray() (core.Server, error) {
 
 	configFiles := getConfigFilePath(true)
 
-	c, err := core.LoadConfig(getConfigFormat(), configFiles)
+	var c *core.Config
+	var unknown []serial.UnknownField
+	var err error
+	if *test {
+		c, unknown, err = core.CheckConfig(getConfigFormat(), configFiles)
+		for _, field := range unknown {
+			fmt.Printf("Unknown field %q in %s\n", field.Path, field.File)
+		}
+	} else {
+		c, err = core.LoadConfig(getConfigFormat(), configFiles)
+	}
 	if err != nil {
 		return nil, errors.New("failed to load config files: [", configFiles.String(), "]").Base(err)
 	}
@@ -230,6 +250,16 @@ func startXray() (core.Server, error) {
 	server, err := core.New(c)
 	if err != nil {
 		return nil, errors.New("failed to create server").Base(err)
+	}
+
+	if *test {
+		// Otherwise a script error only shows when the server starts.
+		if err := startScripts(server, c); err != nil {
+			return nil, err
+		}
+		if *strict && len(unknown) > 0 {
+			return nil, errors.New(len(unknown), " unknown field(s) in config files")
+		}
 	}
 
 	return server, nil
