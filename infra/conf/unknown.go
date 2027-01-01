@@ -22,18 +22,25 @@ import (
 // unknown fields: decoding it reports the error.
 func UnknownFields(data []byte) []string {
 	var unknown []string
-	findUnknownFields(data, []reflect.Type{reflect.TypeFor[Config]()}, "", &unknown)
+	walker := fieldWalker{field: func(owners []rawField, path string, _ json.RawMessage) bool {
+		if len(owners) == 0 {
+			unknown = append(unknown, path)
+		}
+		return true
+	}}
+	walker.walk(data, []reflect.Type{reflect.TypeFor[Config]()}, "")
 	return unknown
 }
 
-// rawField names a json.RawMessage field, or a list of them.
+// rawField is a field of a config struct, by its JSON name.
 type rawField struct {
 	owner reflect.Type
 	name  string
 }
 
-// rawFieldTypes tells which types a raw field is decoded into, given the
-// object the field is in. Raw fields not listed are not checked.
+// rawFieldTypes tells which types a json.RawMessage field, or each item of a
+// list of them, is decoded into, given the object the field is in. Raw fields
+// not listed are not checked.
 var rawFieldTypes = map[rawField]func(owner, raw json.RawMessage) []reflect.Type{
 	{reflect.TypeFor[InboundDetourConfig](), "settings"}:  typesByOwner(inboundConfigLoader),
 	{reflect.TypeFor[OutboundDetourConfig](), "settings"}: typesByOwner(outboundConfigLoader),
@@ -104,9 +111,17 @@ var (
 	unmarshalerType = reflect.TypeFor[json.Unmarshaler]()
 )
 
-// findUnknownFields checks a value that is decoded into each of types. A field
-// is known if any of them has it.
-func findUnknownFields(raw json.RawMessage, types []reflect.Type, path string, unknown *[]string) {
+// fieldWalker visits the fields that a JSON config has, parents first.
+type fieldWalker struct {
+	// object, if not nil, gets each object and the structs it is decoded into.
+	object func(types []reflect.Type, path string, raw json.RawMessage)
+	// field gets each field and the structs that have it, none if it is not
+	// known. Comments are left out. It tells whether to walk the value.
+	field func(owners []rawField, path string, value json.RawMessage) bool
+}
+
+// walk visits a value that is decoded into each of types.
+func (w *fieldWalker) walk(raw json.RawMessage, types []reflect.Type, path string) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || (raw[0] != '{' && raw[0] != '[') {
 		return
@@ -129,7 +144,7 @@ func findUnknownFields(raw json.RawMessage, types []reflect.Type, path string, u
 			return
 		}
 		for i, item := range items {
-			findUnknownFields(item, elems, path+"["+strconv.Itoa(i)+"]", unknown)
+			w.walk(item, elems, path+"["+strconv.Itoa(i)+"]")
 		}
 		return
 	}
@@ -149,6 +164,9 @@ func findUnknownFields(raw json.RawMessage, types []reflect.Type, path string, u
 	if len(owners) == 0 || json.Unmarshal(raw, &fields) != nil {
 		return
 	}
+	if w.object != nil {
+		w.object(owners, path, raw)
+	}
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		value := fields[key]
 		fieldPath := key
@@ -156,10 +174,11 @@ func findUnknownFields(raw json.RawMessage, types []reflect.Type, path string, u
 			fieldPath = path + "." + key
 		}
 		var fieldTypes []reflect.Type
-		known, checked := false, true
+		var fieldOwners []rawField
+		checked := true
 		for _, owner := range owners {
 			if owner.Kind() == reflect.Map {
-				known = true
+				fieldOwners = append(fieldOwners, rawField{owner, key})
 				fieldTypes = append(fieldTypes, owner.Elem())
 				continue
 			}
@@ -167,7 +186,7 @@ func findUnknownFields(raw json.RawMessage, types []reflect.Type, path string, u
 			if t == nil {
 				continue
 			}
-			known = true
+			fieldOwners = append(fieldOwners, rawField{owner, name})
 			if !holdsRaw(t) {
 				fieldTypes = append(fieldTypes, t)
 				continue
@@ -186,13 +205,11 @@ func findUnknownFields(raw json.RawMessage, types []reflect.Type, path string, u
 				fieldTypes = append(fieldTypes, r)
 			}
 		}
-		switch {
-		case !known:
-			if !isCommentKey(key) {
-				*unknown = append(*unknown, fieldPath)
-			}
-		case checked:
-			findUnknownFields(value, fieldTypes, fieldPath, unknown)
+		if len(fieldOwners) == 0 && isCommentKey(key) {
+			continue
+		}
+		if w.field(fieldOwners, fieldPath, value) && len(fieldOwners) > 0 && checked {
+			w.walk(value, fieldTypes, fieldPath)
 		}
 	}
 }

@@ -163,6 +163,14 @@ func (c *InboundDetourConfig) Build() (*configpb.InboundHandlerConfig, error) {
 			return nil, err
 		}
 		receiverSettings.StreamSettings = ss
+		if strings.Contains(ss.SecurityType, "reality") && c.StreamSetting.REALITYSettings.Dest == nil {
+			switch strings.ToLower(c.Protocol) {
+			case "tun", "ebpf", "wireguard": // these do not listen through the transport
+			default:
+				// These are the settings of a client, a listener would panic on them.
+				return nil, errors.New(`REALITY: an inbound needs a "target" in "realitySettings"`)
+			}
+		}
 		if strings.Contains(ss.SecurityType, "reality") && (receiverSettings.PortList == nil ||
 			len(receiverSettings.PortList.Ports()) != 1 || receiverSettings.PortList.Ports()[0] != 443) {
 			errors.LogWarning(context.Background(), `REALITY: Listening on non-443 ports will increase the likelihood of your server's IP being blocked by the GFW`)

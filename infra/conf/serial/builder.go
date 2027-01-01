@@ -3,6 +3,7 @@ package serial
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/xtls/xray-core/common/errors"
@@ -84,17 +85,28 @@ func BuildConfig(files []*configpb.ConfigSource) (*configpb.Config, error) {
 	return config.Build()
 }
 
-// UnknownField is a field of a config file that Xray does not know and ignores.
-type UnknownField struct {
+// IgnoredField is a field of a config file that Xray ignores.
+type IgnoredField struct {
 	File string
 	Path string
+	// Reason tells why a known field has no effect. It is empty if Xray does
+	// not know the field.
+	Reason string
+}
+
+func (f IgnoredField) String() string {
+	if f.Reason == "" {
+		return fmt.Sprintf("Unknown field %q in %s", f.Path, f.File)
+	}
+	return fmt.Sprintf("Ineffective field %q in %s: %s", f.Path, f.File, f.Reason)
 }
 
 // CheckConfig is BuildConfig that also returns the fields of the files that
-// Xray does not know. They are returned with an error too: a misspelled field
-// can be the reason for it.
-func CheckConfig(files []*configpb.ConfigSource) (*configpb.Config, []UnknownField, error) {
-	var unknown []UnknownField
+// Xray ignores. They are returned with an error too: a misspelled or misplaced
+// field can be the reason for it.
+func CheckConfig(files []*configpb.ConfigSource) (*configpb.Config, []IgnoredField, error) {
+	var ignored []IgnoredField
+	var contents []conf.ConfigFile
 	config, err := mergeConfigs(files, func(file *configpb.ConfigSource, content []byte) {
 		var data []byte
 		var err error
@@ -115,14 +127,18 @@ func CheckConfig(files []*configpb.ConfigSource) (*configpb.Config, []UnknownFie
 			return // the decoder reports it
 		}
 		for _, path := range conf.UnknownFields(data) {
-			unknown = append(unknown, UnknownField{File: file.Name, Path: path})
+			ignored = append(ignored, IgnoredField{File: file.Name, Path: path})
 		}
+		contents = append(contents, conf.ConfigFile{Name: file.Name, Data: data})
 	})
 	if err != nil {
-		return nil, unknown, err
+		return nil, ignored, err
+	}
+	for _, field := range conf.IneffectiveFields(contents, config) {
+		ignored = append(ignored, IgnoredField(field))
 	}
 	built, err := config.Build()
-	return built, unknown, err
+	return built, ignored, err
 }
 
 type readerDecoder func(io.Reader) (*conf.Config, error)

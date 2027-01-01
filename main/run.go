@@ -36,12 +36,14 @@ The -format=json flag sets the format of config files.
 Default "auto".
 
 The -test flag tells Xray to test config files only,
-without launching the server. It also reports fields that Xray
-does not know and ignores, such as misspelled ones, and loads
-the DNS and routing scripts. Keys that start with "_", "$", "#"
-or "//" are taken as comments.
+without launching the server. It also loads the DNS and routing
+scripts, and reports the fields that Xray ignores: unknown ones,
+such as misspelled ones, and ineffective ones, such as inbound
+settings in an outbound, settings of a transport that is not used,
+or tags that do not exist. Keys that start with "_", "$", "#" or
+"//" are taken as comments.
 
-The -strict flag, used with -test, makes unknown fields an error.
+The -strict flag, used with -test, makes ignored fields an error.
 
 The -dump flag tells Xray to print the merged config.
 	`,
@@ -60,7 +62,7 @@ var (
 	configDir   string
 	dump        = cmdRun.Flag.Bool("dump", false, "Dump merged config only, without launching Xray server.")
 	test        = cmdRun.Flag.Bool("test", false, "Test config file only, without launching Xray server.")
-	strict      = cmdRun.Flag.Bool("strict", false, "With -test, fail on unknown fields.")
+	strict      = cmdRun.Flag.Bool("strict", false, "With -test, fail on unknown and ineffective fields.")
 	format      = cmdRun.Flag.String("format", "auto", "Format of input file.")
 	// TODO: Restore this flag and its help text when Lua privileged signature authorization is re-enabled.
 	// luaPrivilegedPublicKey = cmdRun.Flag.String("lua-privileged-pubkey", "", "Unpadded Base64URL Ed25519 public key for privileged local Lua scripts.")
@@ -233,12 +235,12 @@ func startXray() (core.Server, error) {
 	configFiles := getConfigFilePath(true)
 
 	var c *core.Config
-	var unknown []serial.UnknownField
+	var ignored []serial.IgnoredField
 	var err error
 	if *test {
-		c, unknown, err = core.CheckConfig(getConfigFormat(), configFiles)
-		for _, field := range unknown {
-			fmt.Printf("Unknown field %q in %s\n", field.Path, field.File)
+		c, ignored, err = core.CheckConfig(getConfigFormat(), configFiles)
+		for _, field := range ignored {
+			fmt.Println(field)
 		}
 	} else {
 		c, err = core.LoadConfig(getConfigFormat(), configFiles)
@@ -257,8 +259,8 @@ func startXray() (core.Server, error) {
 		if err := startScripts(server, c); err != nil {
 			return nil, err
 		}
-		if *strict && len(unknown) > 0 {
-			return nil, errors.New(len(unknown), " unknown field(s) in config files")
+		if *strict && len(ignored) > 0 {
+			return nil, errors.New(len(ignored), " ignored field(s) in config files")
 		}
 	}
 

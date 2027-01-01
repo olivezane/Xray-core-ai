@@ -105,6 +105,11 @@ func TestRunTestFlag(t *testing.T) {
 	typo := write("typo.json", `{"outbounds": [{"protocol": "freedom", "setings": {}}]}`)
 	yaml := write("typo.yaml", "outbounds:\n  - protocol: freedom\n    setings: {}\n")
 	toml := write("typo.toml", "[[outbounds]]\nprotocol = \"freedom\"\nsetings = \"\"\n")
+	ineffective := write("ineffective.json", `{"outbounds": [{"protocol": "freedom", "streamSettings": {"sockopt": {"v6only": true}}}]}`)
+	reality := write("reality.json", `{"inbounds": [{"protocol": "vless", "port": 443, "settings": {"decryption": "none"}, "streamSettings": {
+  "security": "reality", "realitySettings": {"fingerprint": "chrome", "password": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}]}`)
+	unusedReality := write("unused_reality.json", `{"inbounds": [{"protocol": "wireguard", "port": 443, "settings": {"secretKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE="}, "streamSettings": {
+  "security": "reality", "realitySettings": {"fingerprint": "chrome", "password": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}]}`)
 	invalid := write("invalid.json", `{"outbounds": [{"protocl": "freedom"}]}`)
 	tags := write("tags.json", `{"outbounds": [{"protocol": "freedom", "tag": "a"}, {"protocol": "freedom", "tag": "a"}]}`)
 	script := write("script.json", `{"routing": {"script": "not lua ("}}`)
@@ -119,7 +124,11 @@ func TestRunTestFlag(t *testing.T) {
 	}{
 		{"good", []string{"-test", "-strict", "-c", good}, 0, nil},
 		{"unknown field", []string{"-test", "-c", typo}, 0, []string{unknown + typo}},
-		{"unknown field strict", []string{"-test", "-strict", "-c", typo}, 23, []string{unknown + typo, "1 unknown field"}},
+		{"unknown field strict", []string{"-test", "-strict", "-c", typo}, 23, []string{unknown + typo, "1 ignored field"}},
+		{"ineffective field", []string{"-test", "-c", ineffective}, 0, []string{`Ineffective field "outbounds[0].streamSettings.sockopt.v6only" in ` + ineffective + ": only inbounds use it"}},
+		{"ineffective field strict", []string{"-test", "-strict", "-c", ineffective}, 23, []string{"1 ignored field"}},
+		{"client reality in inbound", []string{"-test", "-c", reality}, 23, []string{`realitySettings.password" in ` + reality + ": only outbounds use it", `needs a "target"`}},
+		{"client reality not used", []string{"-test", "-c", unusedReality}, 0, []string{`streamSettings.realitySettings" in ` + unusedReality + ": wireguard only uses"}},
 		{"yaml", []string{"-test", "-c", yaml}, 0, []string{unknown + yaml}},
 		{"toml", []string{"-test", "-c", toml}, 0, []string{unknown + toml}},
 		{"multiple files", []string{"-test", "-c", good, "-c", typo}, 0, []string{unknown + typo}},
@@ -155,7 +164,7 @@ func TestRunTestFlag(t *testing.T) {
 					t.Errorf("output misses %q:\n%s", want, output)
 				}
 			}
-			if tc.output == nil && strings.Contains(string(output), "Unknown field") {
+			if tc.output == nil && strings.Contains(string(output), "field \"") {
 				t.Errorf("unexpected output: %s", output)
 			}
 		})

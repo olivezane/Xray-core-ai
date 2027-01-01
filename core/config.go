@@ -141,9 +141,9 @@ func LoadConfig(formatName string, input interface{}) (*Config, error) {
 }
 
 // CheckConfig loads the config files as LoadConfig does, and also returns the
-// fields in them that Xray does not know, whether or not loading succeeds.
+// fields in them that Xray ignores, whether or not loading succeeds.
 // A protobuf config has no field names to check.
-func CheckConfig(formatName string, args cmdarg.Arg) (*Config, []serial.UnknownField, error) {
+func CheckConfig(formatName string, args cmdarg.Arg) (*Config, []serial.IgnoredField, error) {
 	files := configSources(formatName, args)
 	for _, file := range files {
 		if serial.ReaderDecoderByFormat[file.Format] == nil {
